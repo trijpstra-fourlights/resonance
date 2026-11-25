@@ -1,0 +1,851 @@
+package com.resonance.music.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.resonance.music.data.Repository
+import com.resonance.music.data.Settings
+import com.resonance.music.taste.ShelfEntry
+import com.resonance.music.taste.Tuning
+import com.resonance.music.model.Kind
+import com.resonance.music.model.PlaySource
+import com.resonance.music.model.Song
+import com.resonance.music.net.Credentials
+import com.resonance.music.net.OAuth
+import com.resonance.music.net.QobuzApi
+import com.resonance.music.search.SearchResults
+import com.resonance.music.taste.AlbumSuggestion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Tab { FOR_YOU, SEARCH, LIBRARY, PLAYLISTS, ACCOUNT }
+
+sealed interface Route {
+    data object Main : Route
+    data class Album(val key: Int) : Route
+    data class Artist(val key: Int) : Route
+    data object Player : Route
+    /** The queue, in the open: what is playing, what is coming, and what has
+     *  already been played, with every row movable. */
+    data object Queue : Route
+    data object Settings : Route
+    data object SignIn : Route
+}
+
+/** What a held-down row belongs to. The original's own long-press menus carry
+ *  "Play", "Play next", "Add to play queue" and then either "See Release"
+ *  (`track_option_seeAlbum`), "Go to artist page" (`library_go_to_artist_page`)
+ *  or "See Artist" (`album_view_artist_button`) — the same entries, on the same
+ *  rows, as the desktop copy's row menus. */
+sealed interface MenuTarget {
+    data class Track(val key: Int) : MenuTarget
+    data class Album(val key: Int) : MenuTarget
+    data class Artist(val key: Int) : MenuTarget
+    /** A row of the play queue, by its place in it — the queue screen's rows
+     *  carry the same menu as everywhere else. */
+    data class Queued(val index: Int) : MenuTarget
+}
+
+/** The open row menu: what it is about, and the title it shows at the top. */
+data class RowMenu(val target: MenuTarget, val title: String)
+
+/** One place where the screens' state lives: what is on screen, what the
+ *  search box holds, and the two long jobs (library sync, discovery) with their
+ *  status lines. */
+class AppModel(app: Application) : AndroidViewModel(app) {
+
+    val repo = Repository.get(app)
+    val playback = Playback(app)
+
+    var tab by mutableStateOf(Tab.FOR_YOU)
+    var route by mutableStateOf<Route>(Route.Main)
+
+    var query by mutableStateOf("")
+    var results by mutableStateOf(SearchResults())
+    var kindFilter by mutableStateOf<Kind?>(null)
+    var remoteSearching by mutableStateOf(false)
+
+    var exploration by mutableStateOf(0.5f)
+    var version by mutableIntStateOf(0)
+    var recent by mutableStateOf<List<String>>(emptyList())
+
+    /** The search list is rebuilt when the query, the filter or the buttons
+     *  change — never on every frame the screen draws. The count is kept so the
+     *  difference is visible on the screen itself. */
+    var searchRebuilds by mutableIntStateOf(0)
+
+    /** The engine's settings in use, and the templates kept here. */
+    val settings: Settings get() = repo.store.settings()
+
+    /** A template being shared out, held between the chooser opening and the
+     *  file being written. */
+    var pendingExport by mutableStateOf<String?>(null)
+
+    var busy by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+
+    var signInUrl by mutableStateOf<String?>(null)
+    var signInError by mutableStateOf<String?>(null)
+    private var pendingState: String? = null
+    private var pendingCreds: Credentials? = null
+    private var remoteJob: Job? = null
+
+    init {
+        playback.connect()
+        // Whatever the player holds is what the engine must not offer back —
+        // the original's own filter, `Lfr4;->a`, fed from the play queue by
+        // `Lcx8;->f`. Publishing it here (and never on the drawing thread) is
+        // what keeps a fresh page from repeating the records already queued.
+        playback.onQueueChanged = { ids -> publishQueue(ids) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.ensureLoaded() }
+            exploration = repo.store.exploration
+            recent = repo.store.recentSearches()
+            version++
+            // a signed-in account with no cached library yet: read it now, so
+            // the first screen is the person's own music rather than the sample
+            if (repo.isSignedIn && repo.demo) syncLibrary()
+        }
+    }
+
+    /** The engine's own re-rank is a real pass over the catalogue, so it is kept
+     *  off the drawing thread; the screen is redrawn when it lands. */
+    private var queuePublish: Job? = null
+
+    private fun publishQueue(mediaIds: List<String>) {
+        val songIds = mediaIds.mapNotNull { id ->
+            repo.songByQid(id.removePrefix(com.resonance.music.play.PlaybackService.TRACK_PREFIX))?.id
+        }.toSet()
+        queuePublish?.cancel()
+        queuePublish = viewModelScope.launch {
+            withContext(Dispatchers.Default) { repo.setQueueExclusions(songIds) }
+            version++
+        }
+    }
+
+    fun bump() {
+        version++
+    }
+
+    private fun refresh() {
+        exploration = repo.store.exploration
+        recent = repo.store.recentSearches()
+        version++
+    }
+
+    // ── search ───────────────────────────────────────────────────────────────
+
+    fun onQueryChange(q: String) {
+        query = q
+        runLocalSearch()
+        remoteJob?.cancel()
+        if (q.trim().length >= 2 && repo.isSignedIn) {
+            remoteJob = viewModelScope.launch {
+                delay(650)
+                remoteSearching = true
+                val found = withContext(Dispatchers.IO) { repo.searchRemote(q.trim()) }
+                remoteSearching = false
+                if (found.isSuccess && found.getOrDefault(0) > 0) runLocalSearch()
+            }
+        }
+    }
+
+    private fun runLocalSearch() {
+        results = repo.search(query, kindFilter)
+        searchRebuilds++
+    }
+
+    fun chooseKind(k: Kind?) {
+        kindFilter = k
+        runLocalSearch()
+    }
+
+    fun submitSearch() {
+        if (query.trim().length >= 2) repo.store.addRecentSearch(query.trim())
+        refresh()
+    }
+
+    fun useRecent(q: String) {
+        query = q
+        onQueryChange(q)
+    }
+
+    fun clearRecent() {
+        repo.store.clearRecentSearches()
+        refresh()
+    }
+
+    // ── playback ─────────────────────────────────────────────────────────────
+
+    fun playSong(song: Song) {
+        if (!canPlay()) return
+        val list = resolvedSongsFor(song)
+        val index = list.indexOfFirst { it.qid == song.qid }.coerceAtLeast(0)
+        playback.play(list, index)
+    }
+
+    /**
+     * A play from For you takes the rest of the batch with it.
+     *
+     * This is the person's own report turned into a rule ("the for you plays
+     * don't seem to enqueue the rest at all suggestions"): pressing play on a
+     * suggestion queues the whole page behind the track that was pressed, so
+     * something always follows. The page is the original's own hundred
+     * (`SUGGESTION_LIMIT_MIX`), which is what the desktop copy does too.
+     */
+    fun playSuggestions(startQid: String) {
+        if (!canPlay()) return
+        val list = repo.pageSongs()
+        if (list.isEmpty()) {
+            notice = "Nothing to play — the For you page is empty."
+            return
+        }
+        val index = list.indexOfFirst { it.qid == startQid }.coerceIn(0, list.lastIndex)
+        playback.play(list, index)
+        repo.recordPlay(list[index].qid, PlaySource.SUGGESTION, false)
+        if (list.size > 1) {
+            notice = "${list.size} tracks queued from this For you page (the whole batch, from #${index + 1} on)"
+        }
+    }
+
+    /** Play the whole page from its top — the For you playlist's own Play. */
+    fun playPage() {
+        if (!canPlay()) return
+        val list = repo.pageSongs()
+        if (list.isEmpty()) {
+            notice = "Nothing to play — the For you page is empty."
+            return
+        }
+        playback.play(list, 0)
+        repo.recordPlay(list.first().qid, PlaySource.SUGGESTION, false)
+    }
+
+    /** Queue the page without starting it, so it is there when the current
+     *  music ends. */
+    fun queuePage() {
+        val list = repo.pageSongs()
+        if (list.isEmpty()) {
+            notice = "Nothing to queue — the For you page is empty."
+            return
+        }
+        playback.enqueue(list)
+        notice = "${list.size} tracks added to the queue (this For you page)"
+    }
+
+    /**
+     * Autoplay: the original's own other suggestion request, whose switch reads
+     * "Continue playing similar content at the end of the queue." Its size is
+     * `AUTOPLAY_LIMIT` — the fifty of `Lcx8;->f` (`const/16 v6, 0x32`) — while
+     * the page itself keeps its hundred.
+     */
+    fun autoplay() {
+        if (!canPlay()) return
+        val list = repo.suggestionSongs().map { it.first }.take(com.resonance.music.taste.AUTOPLAY_LIMIT)
+        if (list.isEmpty()) {
+            notice = "No autoplay tracks found. Try adding new tracks to your queue."
+            return
+        }
+        playback.play(list, 0)
+        repo.recordPlay(list.first().qid, PlaySource.SUGGESTION, false)
+        notice = "Autoplay: ${list.size} tracks queued — similar content at the end of the queue."
+    }
+
+    /** A play from the album shelf takes the releases behind it along, so the
+     *  session does not end with the one record. */
+    fun playAlbumShelfFrom(albumKey: Int) {
+        if (!canPlay()) return
+        val shelf = repo.albumShelf()
+        val start = shelf.indexOfFirst { it.albumKey == albumKey }.coerceIn(0, (shelf.size - 1).coerceAtLeast(0))
+        val songs = ArrayList<Song>()
+        for (i in start until shelf.size) songs.addAll(repo.suggestedAlbumSongs(shelf[i].albumKey))
+        if (songs.isEmpty()) {
+            notice = "That release has no tracks the app can queue yet."
+            return
+        }
+        playback.play(songs, 0)
+        repo.recordPlay(songs.first().qid, PlaySource.SUGGESTION, false)
+        val behind = (shelf.size - start - 1).coerceAtLeast(0)
+        notice = "${songs.size} tracks queued: this release and the $behind behind it on the album shelf"
+    }
+
+    /** The batch's own pages: step back and forth through the batches already
+     *  built instead of losing the one that was on screen. */
+    fun stepPage(by: Int) {
+        if (repo.stepPage(by)) {
+            notice = "For you page ${repo.pageIndex + 1} of ${repo.pageCount}"
+            version++
+        } else {
+            notice = if (by < 0) "This is the first For you page built." else "This is the newest For you page."
+        }
+    }
+
+    fun playList(songs: List<Song>, index: Int = 0) {
+        if (canPlay()) playback.play(songs, index)
+    }
+
+    // ── a row's own menu ─────────────────────────────────────────────────────
+    //
+    // The original opens these on a long press (its rows carry `onTrackLongClick`
+    // and `onAlbumLongClick`); a phone's long press is the same gesture, so the
+    // entries are the original's own and the gesture is the original's own.
+
+    /** The row menu that is open, if any. */
+    var menu by mutableStateOf<RowMenu?>(null)
+
+    fun openMenu(target: MenuTarget, title: String) {
+        menu = RowMenu(target, title)
+    }
+
+    fun closeMenu() {
+        menu = null
+    }
+
+    /** "Play" on a row: for a suggestion it takes its whole page; for anything
+     *  else, the release or the artist it belongs to. */
+    fun menuPlay(target: MenuTarget) {
+        closeMenu()
+        when (target) {
+            is MenuTarget.Queued -> playback.jumpTo(target.index)
+            is MenuTarget.Track -> {
+                val song = repo.catalog.songs.getOrNull(target.key) ?: return
+                if (repo.suggestions.any { it.songId == song.id }) playSuggestions(song.qid)
+                else playSong(song)
+            }
+            is MenuTarget.Album -> {
+                val songs = repo.albumSongsOrdered(target.key)
+                playList(songs)
+                if (songs.isNotEmpty()) repo.recordPlay(songs.first().qid, PlaySource.LIBRARY, false)
+            }
+            is MenuTarget.Artist -> {
+                val songs = artistSongs(target.key)
+                playList(songs)
+                if (songs.isNotEmpty()) repo.recordPlay(songs.first().qid, PlaySource.LIBRARY, false)
+            }
+        }
+    }
+
+    /** "Play next" — `options_action_readAfter`, next after what is playing. */
+    fun menuPlayNext(target: MenuTarget) {
+        closeMenu()
+        val songs = songsFor(target)
+        if (songs.isEmpty()) return
+        playback.playNext(songs)
+        notice = "Playing next… ${songs.first().title}"
+    }
+
+    /** "Add to play queue" — `options_action_addToQueue`. */
+    fun menuEnqueue(target: MenuTarget) {
+        closeMenu()
+        val songs = songsFor(target)
+        if (songs.isEmpty()) return
+        playback.enqueue(songs)
+        notice = if (songs.size == 1) "Added to queue." else "Added to queue. (${songs.size} tracks)"
+    }
+
+    /** "See Release" (`track_option_seeAlbum`) on a track; on an album it opens
+     *  the release itself; on an artist, the first release of theirs. */
+    fun menuSeeRelease(target: MenuTarget) {
+        closeMenu()
+        val key = when (target) {
+            is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.albumKey
+            is MenuTarget.Album -> target.key
+            is MenuTarget.Artist -> repo.catalog.songs.firstOrNull { it.artistKey == target.key }?.albumKey
+            is MenuTarget.Queued -> queuedSong(target.index)?.albumKey
+        } ?: return
+        route = Route.Album(key)
+    }
+
+    /** "Go to artist page" / "See Artist" (`album_view_artist_button`). */
+    fun menuGoArtist(target: MenuTarget) {
+        closeMenu()
+        val key = when (target) {
+            is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.artistKey
+            is MenuTarget.Album -> repo.catalog.songs.firstOrNull { it.albumKey == target.key }?.artistKey
+            is MenuTarget.Artist -> target.key
+            is MenuTarget.Queued -> queuedSong(target.index)?.artistKey
+        } ?: return
+        route = Route.Artist(key)
+    }
+
+    /** "Add to favorite" / "Remove from favorites" — the account's own saved
+     *  music, through `favorite/create` and `favorite/delete`. */
+    fun menuFavourite(target: MenuTarget, add: Boolean) {
+        closeMenu()
+        val songs = songsFor(target)
+        if (songs.isEmpty()) return
+        val song = songs.first()
+        viewModelScope.launch {
+            val r = repo.toggleFavourite(song, add)
+            notice = r.fold(
+                { if (add) "Added to favorites." else "Removed from favorites." },
+                { e -> "Qobuz refused that: ${e.message}" }
+            )
+        }
+    }
+
+    private fun songsFor(target: MenuTarget): List<Song> = when (target) {
+        is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.let { listOf(it) } ?: emptyList()
+        is MenuTarget.Album -> repo.albumSongsOrdered(target.key)
+        is MenuTarget.Artist -> artistSongs(target.key)
+        is MenuTarget.Queued -> queuedSong(target.index)?.let { listOf(it) } ?: emptyList()
+    }
+
+    /** The catalogue's own record of a queued row, when it is one the app knows
+     *  (a track added straight from a search may not be). */
+    private fun queuedSong(index: Int): Song? =
+        playback.rowAt(index)?.let { row -> repo.songByQid(row.qid) }
+
+    // ── the queue, in the open ───────────────────────────────────────────────
+
+    fun queueJump(index: Int) {
+        playback.jumpTo(index)
+    }
+
+    fun queueMove(index: Int, by: Int) {
+        if (!playback.moveItem(index, by)) {
+            notice = if (by < 0) "That is the top of the queue." else "That is the end of the queue."
+        }
+    }
+
+    fun queueRemove(index: Int) {
+        val row = playback.rowAt(index)
+        if (playback.removeItem(index)) {
+            notice = if (row != null) "“${row.title}” taken out of the queue." else "Taken out of the queue."
+        }
+    }
+
+    /** "Clear queue?" — `player_queue_clear_title`, whose own warning reads
+     *  "This will empty your queue, stop playback, and close the player." */
+    fun queueClear() {
+        playback.clearQueue()
+        notice = "Queue emptied — nothing else is queued up."
+    }
+
+    // ── what is kept on the card ─────────────────────────────────────────────
+
+    /** The streamed songs kept on the card, and how much room they take. */
+    fun songCacheUsage(): Pair<Int, Long> =
+        com.resonance.music.play.SongCache.usage(getApplication())
+
+    fun allCacheUsage(): Pair<Int, Long> =
+        com.resonance.music.play.SongCache.allUsage(getApplication())
+
+    /** "Clear cache" — the songs only: the downloads and the library copy are
+     *  not touched, as the original's own screen promises. */
+    fun clearSongCache() {
+        val (files, bytes) = com.resonance.music.play.SongCache.clearSongs(getApplication())
+        notice = "Cleared the song cache: $files files, ${com.resonance.music.play.SongCache.humanBytes(bytes)} freed."
+        version++
+    }
+
+    /** "Clear app cache?" — every cached copy, and still not the sign-in: the
+     *  token is not in the cache folder at all. */
+    fun clearAllCached() {
+        val (files, bytes) = com.resonance.music.play.SongCache.clearAll(getApplication())
+        notice = "Cleared all cached data: $files files, ${com.resonance.music.play.SongCache.humanBytes(bytes)} freed. You are still signed in."
+        version++
+    }
+
+    /** Queue a whole suggested release and start it — what the dial's centre
+     *  button and a card's "Play album" both do. The releases behind it on the
+     *  shelf come along, so the session does not end with the one record. */
+    fun playAlbum(suggestion: AlbumSuggestion) {
+        if (!canPlay()) return
+        playAlbumShelfFrom(suggestion.albumKey)
+    }
+
+    /** One playlist, played as a queue: the screen hands the id, the repository
+     *  files its tracks and the player starts at the top. The desktop copy's
+     *  Playlists screen does the same thing with the same list. */
+    fun playPlaylist(id: String, title: String) {
+        if (!canPlay()) return
+        busy = "Reading \u201c$title\u201d\u2026"
+        viewModelScope.launch {
+            val tracks = repo.playlistSongs(id)
+            busy = null
+            tracks.fold(
+                { songs ->
+                    if (songs.isEmpty()) {
+                        notice = "\u201c$title\u201d has no tracks the app can queue yet."
+                    } else {
+                        playback.play(songs, 0)
+                        repo.recordPlay(songs.first().qid, PlaySource.LIBRARY, false)
+                    }
+                },
+                { e -> notice = "Could not read \u201c$title\u201d: ${e.message}" }
+            )
+        }
+    }
+
+    /** Queue a whole release a *track* pick was offered as, starting on the
+     *  track the pick actually landed on. */
+    fun playRelease(entry: ShelfEntry.Release) {
+        if (!canPlay()) return
+        if (entry.songs.isEmpty()) {
+            notice = "“${entry.title}” has no tracks the app can queue yet."
+            return
+        }
+        val start = entry.songs.indexOfFirst { it.qid == entry.firstQid }.coerceAtLeast(0)
+        playback.play(entry.songs, start)
+        repo.recordPlay(entry.songs[start].qid, PlaySource.SUGGESTION, false)
+    }
+
+    /** The sample library has no audio behind it: Qobuz only hands out a signed
+     *  stream URL to a signed-in account, so say that rather than failing
+     *  silently halfway through a track. */
+    private fun canPlay(): Boolean {
+        if (repo.isSignedIn) return true
+        notice = "Sign in on the Account tab to play music — the sample library carries no audio."
+        return false
+    }
+
+    /** The queue a row belongs to: its album when the app knows one, else the
+     *  whole visible library. */
+    private fun resolvedSongsFor(song: Song): List<Song> {
+        val album = albumSongs(song.albumKey)
+        return if (album.size > 1) album else repo.library.songs
+    }
+
+    fun albumSongs(key: Int): List<Song> = repo.albumSongsOrdered(key)
+    fun artistSongs(key: Int): List<Song> = repo.merged.songs.filter { it.artistKey == key }
+    fun albumTitle(key: Int): String = repo.merged.albumTitle(key)
+    fun artistName(key: Int): String = repo.merged.artistName(key)
+
+    // ── the wheel's own learning ─────────────────────────────────────────────
+
+    /** A sleeve pushed off the wheel. The release is remembered as waved away
+     *  and the shelves are ranked again without it, so a fresh suggestion takes
+     *  its place; its artist and genre drop with it, so the wheel learns rather
+     *  than merely forgetting one card. */
+    fun waveAway(album: AlbumSuggestion) {
+        repo.dismissAlbum(album.albumKey)
+        notice = "“${album.title}” waved away — another suggestion takes its place."
+        bump()
+    }
+
+    /** Put a waved-away release back on the wheel, for a swipe not meant. */
+    fun unWaveAway(album: AlbumSuggestion) {
+        repo.restoreAlbum(album.albumKey)
+        notice = "“${album.title}” is back on the wheel."
+        bump()
+    }
+
+    /** True while a release's own page is having its tracks read in full. */
+    var albumLoading by mutableStateOf(false)
+
+    /** Reads a release from Qobuz in full as its page opens: an album a
+     *  suggestion only carried a track or two of is shown with every track it
+     *  has, not the part that happened to be filed. */
+    fun loadAlbum(key: Int) {
+        if (!repo.isSignedIn || albumLoading) return
+        albumLoading = true
+        viewModelScope.launch {
+            val r = repo.loadAlbumTracks(key)
+            albumLoading = false
+            val msg = r.exceptionOrNull()?.message
+            if (msg != null && !msg.contains("no Qobuz id")) notice = msg
+            bump()
+        }
+    }
+
+    // ── long jobs ────────────────────────────────────────────────────────────
+
+    fun syncLibrary() {
+        if (busy != null) return
+        busy = "Reading your saved music from Qobuz…"
+        viewModelScope.launch {
+            val r = repo.syncLibrary()
+            busy = null
+            notice = r.fold(
+                { n -> "Library synced: $n recordings" },
+                { e -> "Could not sync: ${e.message}" }
+            )
+            refresh()
+        }
+    }
+
+    fun discover() {
+        if (busy != null) return
+        if (!repo.isSignedIn) {
+            notice = "Sign in first — discovery pulls new releases from Qobuz."
+            return
+        }
+        busy = "Asking Qobuz for records like the ones you play…"
+        viewModelScope.launch {
+            val albumJob = repo.discover()
+            busy = null
+            notice = albumJob.fold(
+                { n -> "Found $n new records; the taste engine re-ranked them" },
+                { e -> "Discovery stopped: ${e.message}" }
+            )
+            refresh()
+        }
+    }
+
+    fun updateStretch(v: Float) {
+        exploration = v
+        viewModelScope.launch(Dispatchers.Default) {
+            repo.refreshSuggestions(v)
+            withContext(Dispatchers.Main) { version++ }
+        }
+    }
+
+    // ── the engine's settings and templates ──────────────────────────────────
+
+    /** A setting changed by hand is kept on disk at once and applied to the next
+     *  batch, so the app opens on the way of listening last chosen. */
+    fun setTuning(t: Tuning) {
+        val s = repo.store.settings()
+        repo.store.saveSettings(s.copy(tuning = t, active = ""))
+        exploration = t.share()
+        viewModelScope.launch(Dispatchers.Default) {
+            repo.reRank()
+            withContext(Dispatchers.Main) { version++ }
+        }
+    }
+
+    fun applyTemplate(name: String) {
+        val s = repo.store.settings()
+        val next = repo.store.settingsStore.apply(s, name)
+        if (next === s) {
+            notice = "There is no template called \"$name\"."
+            return
+        }
+        repo.store.saveSettings(next)
+        exploration = next.tuning.share()
+        notice = "Using \"$name\" — the next batch follows it."
+        viewModelScope.launch(Dispatchers.Default) {
+            repo.reRank()
+            withContext(Dispatchers.Main) { version++ }
+        }
+    }
+
+    /** Keeps the settings in use right now under a name. False when there was no
+     *  name to keep them under. */
+    fun saveCurrentAs(name: String, note: String): Boolean {
+        if (name.trim().isEmpty()) {
+            notice = "Give the template a name first."
+            return false
+        }
+        val s = repo.store.settings()
+        repo.store.saveSettings(repo.store.settingsStore.saveCurrentAs(s, name, note))
+        notice = "Saved as \"${name.trim()}\"."
+        version++
+        return true
+    }
+
+    fun deleteTemplate(name: String) {
+        val s = repo.store.settings()
+        repo.store.saveSettings(repo.store.settingsStore.remove(s, name))
+        notice = "\"$name\" removed."
+        version++
+    }
+
+    /** The small JSON file one template travels as. */
+    fun templateText(name: String): String {
+        val s = repo.store.settings()
+        val t = s.template(name)
+            ?: return repo.store.settingsStore.exportBundle(s.tuning, s.active.ifBlank { "Current" }, "")
+        return repo.store.settingsStore.exportBundle(t.tuning, t.name, t.note)
+    }
+
+    fun exportTemplate(name: String) {
+        pendingExport = templateText(name)
+        notice = "Choose where to put the template file."
+    }
+
+    /** Reads a shared template back in, keeping it beside the ones already here. */
+    fun importTemplate(text: String): Boolean {
+        if (text.isBlank()) {
+            notice = "Nothing to read in — paste a template or pick a file."
+            return false
+        }
+        val result = repo.store.settingsStore.importBundle(text)
+        val t = result.getOrNull()
+        if (t == null) {
+            notice = "That does not read as a template: ${result.exceptionOrNull()?.message}"
+            return false
+        }
+        val s = repo.store.settings()
+        val rest = s.templates.filterNot { it.name.equals(t.name, ignoreCase = true) }
+        repo.store.saveSettings(s.copy(templates = rest + t))
+        notice = "\"${t.name}\" read in — tap Use to apply it."
+        version++
+        return true
+    }
+
+    fun notify(message: String) {
+        notice = message
+    }
+
+    // ── sign-in ──────────────────────────────────────────────────────────────
+
+    fun startSignIn() {
+        signInError = null
+        busy = "Reading Qobuz's sign-in settings…"
+        viewModelScope.launch {
+            val creds = withContext(Dispatchers.IO) { runCatching { repo.credentials() }.getOrNull() }
+            busy = null
+            if (creds == null) {
+                signInError = "Could not read the Qobuz player settings."
+                return@launch
+            }
+            val state = randomState()
+            pendingState = state
+            pendingCreds = creds
+            signInUrl = OAuth.authorizeUrl(creds.appId, REDIRECT_URI, state)
+            route = Route.SignIn
+        }
+    }
+
+    /** Finish a sign-in from an address instead of from a URL callback: the
+     *  pasted link, or the redirect the WebView could not follow. */
+    fun completeFromAddress(raw: String) {
+        val r = OAuth.parseRedirect(raw)
+        if (r == null) {
+            signInError = "That address has no sign-in code in it — copy the whole " +
+                "address the browser ends on, once Qobuz has sent you back."
+            return
+        }
+        if (r.error != null) {
+            signInError = "Qobuz refused the sign-in: ${r.error}"
+            return
+        }
+        val code = r.code
+        if (code.isNullOrBlank()) {
+            signInError = "That address carried no code — Qobuz appends one as ?code=…"
+            return
+        }
+        completeSignIn(code, r.state)
+    }
+
+    fun completeSignIn(code: String, state: String?) {
+        if (state != null && pendingState != null && state != pendingState) {
+            signInError = "The redirect's state did not match this sign-in."
+            return
+        }
+        if (code.isBlank()) {
+            signInError = "Qobuz sent no code back."
+            return
+        }
+        busy = "Signing in…"
+        viewModelScope.launch {
+            val creds = pendingCreds ?: withContext(Dispatchers.IO) { repo.credentials() }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { OAuth.exchange(creds.appId, creds.privateKey, code) }
+            }
+            result.onSuccess { (token, userId) ->
+                repo.store.saveSession(
+                    token = token,
+                    appId = creds.appId,
+                    appSecret = creds.appSecret,
+                    privateKey = creds.privateKey,
+                    signingSecret = creds.signingSecrets.firstOrNull().orEmpty(),
+                    name = "",
+                    plan = "",
+                    userId = userId.orEmpty()
+                )
+                signInUrl = null
+                route = Route.Main
+                busy = "Reading your Qobuz profile…"
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = repo.api()
+                        if (api != null) {
+                            val (name, _, plan) = api.account()
+                            repo.store.displayName = name
+                            repo.store.plan = plan.orEmpty()
+                        }
+                    }
+                }
+                val synced = withContext(Dispatchers.IO) { repo.syncLibrary() }
+                busy = null
+                notice = synced.fold(
+                    { n -> "Signed in${if (repo.store.displayName.isNotBlank()) " as ${repo.store.displayName}" else ""} — $n recordings" },
+                    { e -> "Signed in, but the library did not load: ${e.message}" }
+                )
+                refresh()
+            }.onFailure { e ->
+                busy = null
+                signInError = e.message
+            }
+        }
+    }
+
+    /** Fallback for a phone where the browser round-trip is awkward: paste a
+     *  token minted elsewhere on the same account. */
+    fun useExistingToken(token: String) {
+        val t = token.trim()
+        if (t.length < 20) {
+            signInError = "That does not look like a Qobuz token."
+            return
+        }
+        busy = "Checking the token…"
+        viewModelScope.launch {
+            val creds = withContext(Dispatchers.IO) { runCatching { repo.credentials() }.getOrNull() }
+            if (creds == null) {
+                busy = null
+                signInError = "Could not read the Qobuz player settings."
+                return@launch
+            }
+            repo.store.saveSession(
+                t, creds.appId, creds.appSecret, creds.privateKey,
+                creds.signingSecrets.firstOrNull().orEmpty(), "", "", ""
+            )
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val api = repo.api() ?: error("client could not be built")
+                    val (name, _, plan) = api.account()
+                    repo.store.displayName = name
+                    repo.store.plan = plan.orEmpty()
+                }
+            }
+            if (ok.isFailure) {
+                repo.store.clearSession()
+                busy = null
+                signInError = "Qobuz refused that token: ${ok.exceptionOrNull()?.message}"
+                return@launch
+            }
+            val synced = withContext(Dispatchers.IO) { repo.syncLibrary() }
+            busy = null
+            route = Route.Main
+            notice = synced.fold({ n -> "Signed in — $n recordings" }, { e -> "Signed in; library: ${e.message}" })
+            refresh()
+        }
+    }
+
+    fun signOut() {
+        repo.signOut()
+        notice = "Signed out — the sample library is back"
+        refresh()
+    }
+
+    private fun randomState(): String {
+        val bytes = ByteArray(8)
+        java.security.SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    override fun onCleared() {
+        playback.release()
+        super.onCleared()
+    }
+
+    companion object {
+        const val REDIRECT_URI = "resonance://oauth"
+    }
+}
+
+/** The account's display name, kept out of [AppModel] so a screen can print it
+ *  without reaching into the store. */
+fun AppModel.displayName(): String =
+    repo.store.displayName.ifBlank { repo.store.userId.ifBlank { "" } }
+
+fun qobuzApiFor(repo: Repository): QobuzApi? = repo.api()
