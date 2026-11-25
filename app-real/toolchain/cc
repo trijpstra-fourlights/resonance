@@ -1,0 +1,147 @@
+#!/bin/sh
+# cc - a self-contained linker driver for building this app.
+#
+# The machine this app is built on has Rust and rust-lld but no C compiler and
+# no development files for the C library, so rustc's usual "cc" is missing and
+# every binary (including build scripts) fails to link. This script stands in
+# for cc: it takes the gcc-style command line rustc hands a linker driver,
+# drops the gcc-only flags, and links with rust-lld using the start-up objects
+# and linker scripts in ./lib, which point at the shared libraries that are
+# actually installed (/usr/lib/x86_64-linux-gnu).
+
+# --- where this script (and its lib/ folder) lives --------------------------
+DIR=""
+case "$0" in
+    /*) DIR=$(dirname "$0") ;;
+esac
+if [ -z "$DIR" ] || [ ! -f "$DIR/lib/Scrt1.o" ] || [ ! -f "$DIR/lib/libc.so" ]; then
+    DIR=""
+    old_ifs=$IFS
+    IFS=:
+    for d in $PATH; do
+        [ -n "$d" ] || d=.
+        if [ -f "$d/cc" ] && [ -f "$d/lib/Scrt1.o" ] && [ -f "$d/lib/libc.so" ]; then
+            DIR=$d
+            break
+        fi
+    done
+    IFS=$old_ifs
+fi
+if [ -z "$DIR" ]; then
+    echo "cc (rust-lld shim): cannot find its own folder (cc with a lib/ beside it)" >&2
+    exit 1
+fi
+LIB=$DIR/lib
+
+# --- where this machine keeps its C library ---------------------------------
+# lib/ holds GNU ld scripts that point at the multiarch folder the runtime uses
+# (/usr/lib/x86_64-linux-gnu). A machine that keeps libc somewhere else (in
+# /usr/lib, say) is given a copy of those scripts with each path re-rooted to
+# where the file really is, and that copy is searched first.
+COMPAT=""
+for f in "$LIB"/*.so; do
+    [ -f "$f" ] || continue
+    for p in $(grep -o '/[^ )]*' "$f" 2>/dev/null); do
+        if [ ! -e "$p" ]; then COMPAT=need; break; fi
+    done
+    [ "$COMPAT" = need ] && break
+done
+if [ "$COMPAT" = need ]; then
+    COMPAT=/tmp/cc-rust-lld-$$
+    if mkdir -p "$COMPAT" 2>/dev/null; then
+        for f in "$LIB"/*.so; do
+            [ -f "$f" ] || continue
+            out=$COMPAT/$(basename "$f")
+            : > "$out"
+            while IFS= read -r line; do
+                for p in $(printf '%s\n' "$line" | grep -o '/[^ )]*'); do
+                    [ -e "$p" ] && continue
+                    b=$(basename "$p")
+                    for d in /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/lib64 /lib64; do
+                        if [ -e "$d/$b" ]; then
+                            line=$(printf '%s\n' "$line" | sed "s|$p|$d/$b|g")
+                            break
+                        fi
+                    done
+                done
+                printf '%s\n' "$line" >> "$out"
+            done < "$f"
+        done
+    else
+        COMPAT=""
+    fi
+fi
+
+# --- the linker that ships with the Rust toolchain --------------------------
+RUSTLLD=""
+for t in "$HOME"/.rustup/toolchains/*/lib/rustlib/*/bin/rust-lld; do
+    if [ -x "$t" ]; then RUSTLLD=$t; break; fi
+done
+if [ -z "$RUSTLLD" ]; then
+    echo "cc (rust-lld shim): no rust-lld under \$HOME/.rustup" >&2
+    exit 1
+fi
+
+# --- rewrite rustc's gcc-style arguments for the linker ---------------------
+shared=no
+for a in "$@"; do
+    [ "$a" = "-shared" ] && shared=yes
+done
+
+set -f                      # do not glob while splitting -Wl,a,b
+n=$#
+i=0
+while [ "$i" -lt "$n" ]; do
+    a=$1
+    shift
+    case "$a" in
+        # gcc-only switches the linker has no use for
+        -m32|-m64|-nodefaultlibs|-nostdlib|-nostartfiles|-nostdlib++|-fuse-ld=*)
+            ;;
+        # a gcc program-search folder ("-B<dir>"), but keep the linker's own
+        # -Bstatic / -Bdynamic switches
+        -Bstatic|-Bdynamic)
+            set -- "$@" "$a"
+            ;;
+        -B*)
+            ;;
+        # -Wl,a,b,c  ->  a b c
+        -Wl,*)
+            body=${a#-Wl,}
+            old_ifs=$IFS
+            IFS=,
+            for p in $body; do
+                set -- "$@" "$p"
+            done
+            IFS=$old_ifs
+            ;;
+        *)
+            set -- "$@" "$a"
+            ;;
+    esac
+    i=$((i + 1))
+done
+
+# --- link -------------------------------------------------------------------
+# The C library folders come first: the machine's own copy when lib/ had to be
+# re-rooted, then lib/ itself.
+if [ -n "$COMPAT" ]; then
+    set -- "-L" "$COMPAT" "-L" "$LIB" "$@"
+else
+    set -- "-L" "$LIB" "$@"
+fi
+
+# A shared object (a proc-macro or cdylib) gets no C entry point and no
+# interpreter; an executable gets both.
+if [ "$shared" = yes ]; then
+    exec "$RUSTLLD" -flavor gnu -m elf_x86_64 \
+        "$LIB/crti.o" "$LIB/crtbeginS.o" \
+        "$@" \
+        "$LIB/crtendS.o" "$LIB/crtn.o"
+else
+    exec "$RUSTLLD" -flavor gnu -m elf_x86_64 \
+        --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
+        "$LIB/Scrt1.o" "$LIB/crti.o" "$LIB/crtbeginS.o" \
+        "$@" \
+        "$LIB/crtendS.o" "$LIB/crtn.o"
+fi

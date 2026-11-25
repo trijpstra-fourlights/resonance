@@ -1,0 +1,20 @@
+#!/bin/sh
+# `x86_64-w64-mingw32-dlltool`, under the name the Rust Windows libraries look
+# for.
+#
+# A few of the Windows helper crates build their import library out of a .def
+# file at build time, and for the GNU-style Windows target they do it by running
+# the mingw `dlltool` — which this computer has no copy of. LLVM ships the same
+# tool under the name `llvm-dlltool`, with the same command line, so this is the
+# bridge. Only the Windows build puts this folder on PATH.
+set -e
+if command -v llvm-dlltool >/dev/null 2>&1; then
+    exec llvm-dlltool "$@"
+fi
+for candidate in /usr/lib/llvm*/bin/llvm-dlltool /usr/bin/llvm-dlltool*; do
+    if [ -x "$candidate" ]; then
+        exec "$candidate" "$@"
+    fi
+done
+echo "toolchain-win/bin/x86_64-w64-mingw32-dlltool: llvm-dlltool not found" >&2
+exit 127

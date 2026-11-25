@@ -1,0 +1,30 @@
+#!/bin/sh
+# The archiver for the Windows build (the same story as toolchain-win/cc).
+#
+# Rust uses this to bundle object files into the .lib/.a static libraries that
+# the Windows build links against. Zig's archiver understands both the GNU and
+# the Microsoft library formats.
+set -e
+
+find_zig() {
+    if [ -n "$RESONANCE_ZIG" ] && [ -x "$RESONANCE_ZIG" ]; then
+        printf '%s' "$RESONANCE_ZIG"
+        return 0
+    fi
+    if [ -n "$ZIG" ] && [ -x "$ZIG" ]; then
+        printf '%s' "$ZIG"
+        return 0
+    fi
+    for candidate in "$HOME"/.cache/resonance-toolchain/zig-*/zig; do
+        if [ -x "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    echo "toolchain-win/ar: no Zig found." >&2
+    echo "Set RESONANCE_ZIG, or run ./build-windows.sh which downloads it." >&2
+    exit 127
+}
+
+ZIG_BIN="$(find_zig)"
+exec "$ZIG_BIN" ar "$@"

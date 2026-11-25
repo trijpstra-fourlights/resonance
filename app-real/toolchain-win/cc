@@ -1,0 +1,105 @@
+#!/bin/sh
+# The C compiler and linker for the Windows build.
+#
+# Rust asks a "linker" to turn the compiled object files into an .exe. For the
+# Windows build there is no Microsoft toolchain on this computer, so Zig is used
+# instead: Zig ships a complete Windows (mingw-w64) C library, its import
+# libraries and its own linker, and one download gives all of them.
+#
+# This is not the C compiler Rust finds on PATH; it is only ever used for the
+# x86_64-pc-windows-gnu target (see .cargo/config.toml), through the absolute
+# path below, so the normal Linux build is untouched.
+#
+# Zig is looked for in this order:
+#   1. $RESONANCE_ZIG        — a full path to a zig binary
+#   2. $ZIG                  — the usual name for the same thing
+#   3. $HOME/.cache/resonance-toolchain/zig-x86_64-linux-<version>/zig
+#
+# build-windows.sh finds or downloads it and prints exactly which one is used.
+set -e
+
+find_zig() {
+    if [ -n "$RESONANCE_ZIG" ] && [ -x "$RESONANCE_ZIG" ]; then
+        printf '%s' "$RESONANCE_ZIG"
+        return 0
+    fi
+    if [ -n "$ZIG" ] && [ -x "$ZIG" ]; then
+        printf '%s' "$ZIG"
+        return 0
+    fi
+    for candidate in "$HOME"/.cache/resonance-toolchain/zig-*/zig; do
+        if [ -x "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    echo "toolchain-win/cc: no Zig found." >&2
+    echo "Set RESONANCE_ZIG, or run ./build-windows.sh which downloads it." >&2
+    exit 127
+}
+
+ZIG_BIN="$(find_zig)"
+
+# Rust's own link line for this target ends in `-nodefaultlibs`, which tells a
+# normal GCC-style driver "do not add the usual C libraries, I named them all
+# myself". Zig takes that literally: it stops putting its own Windows (mingw-w64)
+# library directory on the search path, and the libraries Rust did name
+# (`msvcrt`, `libpthread.a`) can no longer be found —
+#   error: unable to find dynamic system library "msvcrt" ... searched paths: none
+#
+# The fix is to hand those four jobs back to Zig, which supplies its own copies
+# of the same libraries for this target:
+#
+#   -nodefaultlibs   let Zig add its Windows default libraries
+#   -lmsvcrt         Zig's C runtime
+#   -lmingwex        Zig's mingw extras
+#   -lmingw32        Zig's mingw startup
+#   -l:libpthread.a  part of the same group
+#
+# `-lgcc_eh` and `-lgcc` are deliberately kept: Zig does have those, and Rust's
+# error handling needs them (`_Unwind_Resume` and friends). Everything else on
+# the line — every object file, every Rust library, `-lkernel32`, `-luser32` and
+# the rest — is passed through untouched.
+skip() {
+    case "$1" in
+        # Hand Zig its own copies of these; see the note above.
+        -nodefaultlibs|-l:libpthread.a|-lmsvcrt|-lmingwex|-lmingw32) return 0 ;;
+        # Rust brackets its own libraries with `-Wl,-Bstatic … -Wl,-Bdynamic`:
+        # "take these statically, then the system libraries dynamically". Zig
+        # honours that literally, and from the second switch onward looks only
+        # for `.dll` files — so the Windows import libraries Rust names after
+        # it (`windows.0.52.0`, `winapi_gdi32`, …), which are static `.a` files
+        # sitting in the `-L` folders, can no longer be found:
+        #   error: unable to find dynamic system library "windows.0.52.0"
+        # Zig's own default for this target is to take a named library from the
+        # first `.a`/`.lib`/`.dll` it finds, which is exactly what Rust means
+        # here, so both switches are dropped.
+        -Wl,-Bstatic|-Wl,-Bdynamic) return 0 ;;
+    esac
+    return 1
+}
+
+# The target is named in two dialects. Rust and its C-library build scripts say
+# `x86_64-pc-windows-gnu`; Zig wants `x86_64-windows-gnu` and rejects the
+# `pc-` form outright ("UnknownOperatingSystem"). Only one target is ever passed
+# (`--target=x86_64-pc-windows-gnu`, or `--target x86_64-pc-windows-gnu`), so
+# both are dropped here and Zig's hardcoded target above is used instead.
+args=""
+skip_next=0
+for a in "$@"; do
+    if [ "$skip_next" = 1 ]; then
+        skip_next=0
+        continue
+    fi
+    if skip "$a"; then
+        continue
+    fi
+    case "$a" in
+        --target=*|-target=*) continue ;;
+        --target|-target) skip_next=1; continue ;;
+    esac
+    esc=$(printf '%s' "$a" | sed "s/'/'\\\\''/g")
+    args="$args '$esc'"
+done
+
+eval "exec \"\$ZIG_BIN\" cc -target x86_64-windows-gnu $args"
