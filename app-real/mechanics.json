@@ -1,0 +1,2124 @@
+{
+ "version": 1,
+ "note": "Values read out of the original APK. `source` names the DEX class, the method and the bytecode offset the value sits at (the Cursor locators for a Dalvik app, see MECHANICS.md) or, where the value is machine code, the library, its per-slice sha256 and the function address from native_function_pseudocode (libqobuzsecrets.so: appId/appSecret/oAuthSecret in all four ABI slices).",
+ "values": [
+  {
+   "name": "rolling taste window",
+   "group": "recommendations",
+   "value": 7,
+   "unit": "days",
+   "source": "com.qobuz.android.domain.model.recommendation.ItemRatingSettings field a (rollingDayCount), <clinit> const/4 v3, 7 at classes3.dex offset 000d; name from the class's toString offset 0002"
+  },
+  {
+   "name": "launch decay",
+   "group": "recommendations",
+   "value": 7,
+   "unit": "days",
+   "source": "ItemRatingSettings field b (launchedAtDecayDayCount), <clinit> const-wide/16 v4, 7 at classes3.dex offset 000e; consumed by Lw27;->a classes3.dex offsets 00ec-0108"
+  },
+  {
+   "name": "max launches",
+   "group": "recommendations",
+   "value": 5,
+   "unit": "count",
+   "source": "ItemRatingSettings field c (maxLaunches), <clinit> const/4 v6, 5 at classes3.dex offset 0010; pref ITEM_RATING_SETTINGS_PREF_LAUNCH_MAX_COUNT default 5 in Lsu0;->U classes.dex offset 002a"
+  },
+  {
+   "name": "max plays",
+   "group": "recommendations",
+   "value": 30,
+   "unit": "count",
+   "source": "ItemRatingSettings field d (maxPlays), <clinit> const/16 v7, 0x1e at classes3.dex offset 0011; pref ITEM_RATING_SETTINGS_PREF_PLAY_MAX_COUNT default 0x1e in Lsu0;->U classes.dex offset 0030"
+  },
+  {
+   "name": "last-launch weight",
+   "group": "recommendations",
+   "value": 4,
+   "unit": "weight",
+   "source": "ItemRatingSettings field e (lastLaunchWeight), <clinit> const/4 v8, 4 at classes3.dex offset 0013; pref ITEM_RATING_SETTINGS_PREF_LAST_LAUNCH_WEIGHT default 4 in Lsu0;->U classes.dex offset 000c"
+  },
+  {
+   "name": "launch-count weight",
+   "group": "recommendations",
+   "value": 2,
+   "unit": "weight",
+   "source": "ItemRatingSettings field f (launchCountWeight), <clinit> const/4 v9, 2 at classes3.dex offset 000b; pref ITEM_RATING_SETTINGS_PREF_LAUNCH_COUNT_WEIGHT default 2 in Lsu0;->U classes.dex offset 0013"
+  },
+  {
+   "name": "play-count weight",
+   "group": "recommendations",
+   "value": 3,
+   "unit": "weight",
+   "source": "ItemRatingSettings field g (playCountWeight), <clinit> const/4 v10, 3 at classes3.dex offset 000c; pref ITEM_RATING_SETTINGS_PREF_PLAY_COUNT_WEIGHT default 3 in Lsu0;->U classes.dex offset 001a"
+  },
+  {
+   "name": "item rating ceiling",
+   "group": "recommendations",
+   "value": 900,
+   "unit": "score",
+   "source": "(4+2+3) x 100, the largest value Lw27;->a can produce"
+  },
+  {
+   "name": "rating prefs file",
+   "group": "recommendations",
+   "value": "ITEM_RATING_SETTINGS_PREFS",
+   "source": "Lsu0;->U(Landroid/content/Context;) const-string at classes.dex offset 0003. §62: read at run time now — taste::RatingSettings::load() opens paths::config_dir()/ITEM_RATING_SETTINGS_PREFS and item_rating_terms() runs on it, pinned by taste::tests::a_preferences_file_can_retune_the_rating"
+  },
+  {
+   "name": "rating preference keys",
+   "group": "recommendations",
+   "value": "ITEM_RATING_SETTINGS_PREF_LAST_LAUNCH_WEIGHT, _LAUNCH_COUNT_WEIGHT, _PLAY_COUNT_WEIGHT, _LAST_LAUNCH_DECAY, _LAUNCH_MAX_COUNT, _PLAY_MAX_COUNT",
+   "source": "Lsu0;->U(Landroid/content/Context;) (classes.dex offsets 000c/0013/001a/0021/0029/0030) — the six keys the seven ItemRatingSettings fields are read from, with defaults 4, 2, 3, 7L, 5, 0x1e. §62: taste::RATING_PREF_KEYS, read by taste::RatingSettings::parse; the seventh field, rollingDayCount, is hard-coded by the original (const/4 v3, 7 at offset 0038) and is deliberately not a key here (taste::tests::rolling_day_count_is_not_read_from_the_preferences)"
+  },
+  {
+   "name": "suggestion request limit, history-seeded (the request the original calls Autoplay)",
+   "group": "recommendations",
+   "value": 50,
+   "unit": "tracks",
+   "source": "Lcx8;->f(Ljava/lang/Object;)Ljava/lang/Object; const/16 v6, 0x32 at classes3.dex code-unit 00a9, passed to Lir4;-><init>(int, ArrayList, List); the same method labels its tracking path 'Autoplay'. Used by taste::SUGGESTION_LIMIT_HISTORY / AUTOPLAY_LIMIT."
+  },
+  {
+   "name": "tracks analysed per suggestion request",
+   "group": "recommendations",
+   "value": 5,
+   "unit": "track ids",
+   "source": "Lcx8;->f constant 5 at classes3.dex offsets 0024 and 0069; each becomes TrackToAnalyse(trackId, artistId, genreId, labelId)"
+  },
+  {
+   "name": "listened-tracks window",
+   "group": "recommendations",
+   "value": 300,
+   "unit": "queue entries",
+   "source": "Lcx8;->f add-int/lit16 v8, v2, -0x12c (-300) at classes3.dex offset 002a, ending 5 before the end of the queue"
+  },
+  {
+   "name": "library page size in the recommendation query",
+   "group": "recommendations",
+   "value": 150,
+   "unit": "rows",
+   "source": "Lllc;->g const/16 v4, 0x96 at classes3.dex offset 00dd, passed to Lr68;->b(150, 0)"
+  },
+  {
+   "name": "rated items kept",
+   "group": "recommendations",
+   "value": 20,
+   "unit": "items",
+   "source": "Lllc;->g const/16 v10/v14, 0x14 at classes3.dex offsets 019d and 01cc, passed to Lllc;->i(Long,20) and Lllc;->j(Long,20)"
+  },
+  {
+   "name": "taste dimensions sent to the analyser",
+   "group": "recommendations",
+   "value": "trackId, artistId, genreId, labelId",
+   "source": "com.qobuz.android.data.remote.request.TrackToAnalyse fields a,b,c,d (classes3.dex), getters getTrackId/getArtistId/getGenreId/getLabelId"
+  },
+  {
+   "name": "suggestion request fields",
+   "group": "recommendations",
+   "value": "limit, listenedTracksIds, tracksToAnalyse",
+   "source": "com.qobuz.android.data.remote.request.DynamicSuggestionsRequest fields a,b,c (classes3.dex)"
+  },
+  {
+   "name": "suggestion reply fields",
+   "group": "recommendations",
+   "value": "algorithm, tracks",
+   "source": "com.qobuz.android.data.remote.dynamic.dto.DynamicSuggestDto fields a,b (classes3.dex)"
+  },
+  {
+   "name": "suggestion-set fields",
+   "group": "recommendations",
+   "value": "title, type, description, baseline, expiresOn, generatedAt, duration, tracksCount, tracks, images, graphics",
+   "source": "com.qobuz.android.data.remote.dynamic.dto.DynamicListDto fields a-k (classes3.dex)"
+  },
+  {
+   "name": "recent-search cap",
+   "group": "search",
+   "value": 150,
+   "unit": "entries",
+   "source": "SELECT * FROM search_history ORDER BY updated_time_at DESC LIMIT 150 (classes*.dex string pool)"
+  },
+  {
+   "name": "search fields indexed",
+   "group": "search",
+   "value": "fts_description, label_fts_description, artist_name, label_name",
+   "source": "room_fts_content_sync_library_track_fts_AFTER_INSERT trigger (classes*.dex)"
+  },
+  {
+   "name": "search history columns",
+   "group": "search",
+   "value": "id, type, super_title, title, subtitle, image, playlist_images, is_hires, explicit, updated_time_at",
+   "source": "CREATE TABLE search_history DDL (classes*.dex)"
+  },
+  {
+   "name": "search result groups",
+   "group": "search",
+   "value": "query, tracks, albums, artists, playlists, stories, mostPopular",
+   "source": "com.qobuz.android.data.remote.search.dto.SearchCatalogDto fields a-g (classes3.dex); each group is mapped to (total, items) in Lqed;->g classes3.dex"
+  },
+  {
+   "name": "history columns",
+   "group": "recommendations",
+   "value": "content_type, content_id, track_id, album_id, artist_id, parent_genre_id, genre_id, label_id, release_date, sample, preview, suggested, played_at",
+   "source": "CREATE TABLE played_track DDL (classes*.dex)"
+  },
+  {
+   "name": "accent colour",
+   "group": "ui",
+   "value": "#0070EF",
+   "source": "widget_accent and widget_text_color9 in resources.arsc"
+  },
+  {
+   "name": "secondary colour",
+   "group": "ui",
+   "value": "#0073D5",
+   "source": "com_braze_inappmessage_icon_background in resources.arsc"
+  },
+  {
+   "name": "exploration share",
+   "group": "recommendations",
+   "value": 0.5,
+   "unit": "fraction of batch",
+   "estimated": true,
+   "note": "taste::EXPLORATION_SHARE — raised from 0.25 this revision; the stretch slider's default"
+  },
+  {
+   "name": "max stretch share",
+   "group": "recommendations",
+   "value": 1.0,
+   "unit": "fraction of batch",
+   "estimated": true,
+   "note": "taste::MAX_EXPLORATION — the top of the stretch slider, so the whole batch may be drawn from outside the profile"
+  },
+  {
+   "name": "upstream novelty weight",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true,
+   "note": "taste::UPSTREAM_NOVELTY_WEIGHT — the bonus a candidate from an upstream Qobuz source (album/suggest) gets over an equally-affine record the library already holds"
+  },
+  {
+   "name": "upstream seeds per fetch",
+   "group": "recommendations",
+   "value": 20,
+   "unit": "albums",
+   "note": "qobuz::UPSTREAM_SEEDS - how many of the account's played albums seed one album/suggest fetch; the original's own per-kind cap (was 6, an estimated design value).",
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+  },
+  {
+   "name": "upstream albums suggested per seed",
+   "group": "recommendations",
+   "value": 12,
+   "unit": "albums",
+   "source": "Lfg3;->l(Ljava/lang/String;Li63;)Ljava/lang/Object; classes3.dex: the ExploreDataFetcher coroutine logs \"Fetch similar albums\" (const-string at code-units 0046 and 004b), reads the album/suggest reply's list (iget-object AlbumSuggestionsDomain->b:Ljava/util/List; at 008f) and keeps only the first const/16 v10, 0xc (12) of it with Ljo2;->c1 at 009a-009c before mapping to cards; the original's own call passes no limit (Lgl;->d -> Lwk;->e(String, n1, i63), album id only). Implemented by qobuz::SIMILAR_ALBUMS_PER_REPLY and qobuz::UPSTREAM_PER_SEED."
+  },
+  {
+   "name": "upstream albums expanded",
+   "group": "recommendations",
+   "value": 4,
+   "unit": "albums",
+   "estimated": true,
+   "note": "qobuz::UPSTREAM_ALBUMS_EXPANDED — how many of the suggested albums have their tracks read with album/get"
+  },
+  {
+   "name": "upstream candidate cap",
+   "group": "recommendations",
+   "value": 120,
+   "unit": "tracks",
+   "estimated": true,
+   "note": "qobuz::UPSTREAM_TRACK_CAP — the most upstream candidate tracks one fetch may add to the catalogue"
+  },
+  {
+   "name": "artist radio seeds per fetch",
+   "group": "recommendations",
+   "value": 20,
+   "unit": "artists",
+   "note": "qobuz::UPSTREAM_ARTIST_SEEDS - how many of the account's played artists seed one radio/artist fetch; the original's own per-kind cap (was 4, an estimated design value).",
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+  },
+  {
+   "name": "artist radio station tracks",
+   "group": "recommendations",
+   "value": 30,
+   "unit": "tracks",
+   "estimated": true,
+   "note": "qobuz::UPSTREAM_RADIO_LIMIT, and the size of the station itself: measured live 2026-11-09, radio/artist answers with its whole station (track_count 30, tracks.limit 30) whatever limit says - limit=5 still returns 30 - so the limit is sent for form only and the reply is taken as it comes."
+  },
+  {
+   "name": "artist radio cap per fetch",
+   "group": "recommendations",
+   "value": 60,
+   "unit": "tracks",
+   "estimated": true,
+   "note": "qobuz::UPSTREAM_RADIO_CAP - the most radio tracks one fetch may add, so the radio half cannot crowd out the album/suggest half under UPSTREAM_TRACK_CAP."
+  },
+  {
+   "name": "radio seeds per kind",
+   "group": "recommendations",
+   "value": 20,
+   "unit": "seeds",
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+  },
+  {
+   "name": "radio seed kinds",
+   "group": "recommendations",
+   "value": "album (Lcm7;->b, ordinal 0) and artist (Lcm7;->d, ordinal 2); any other kind is dropped",
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND)."
+  },
+  {
+   "name": "radio reply wire names",
+   "group": "recommendations",
+   "value": "type, algorithm, title, images, duration, track_count, tracks",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.radio.dto.RadioDtoJsonAdapter;-><init> classes3.dex offsets 0006-0014 (ev_d81c674aa44d831e7f01599750db1bddceb4c42f9eb2524f4b5c114a56714e3d): the seven names in this order, the adapter registering one for each field a-g of RadioDto. Confirmed against the live reply, which sends exactly these seven keys. Implemented by qobuz::radio_tracks_from."
+  },
+  {
+   "name": "radio track artist field",
+   "group": "recommendations",
+   "value": "artists (a list, each with roles), not the single performer object a saved track carries",
+   "source": "live radio/artist reply 2026-11-09: {\"artists\":[{\"id\":53267,\"name\":\"Aphex Twin\",\"roles\":[\"main-artist\"]}]}; the same shape album/suggest uses. qobuz::radio_tracks_from falls back to its first entry, and takes a track with no streamable flag as playable (three sampled ids answer streamable true from track/get)."
+  },
+  {
+   "name": "typo budget",
+   "group": "search",
+   "value": 2,
+   "unit": "edits for words of 5+ chars",
+   "estimated": true
+  },
+  {
+   "name": "already-played penalty",
+   "group": "recommendations",
+   "value": 0.5,
+   "estimated": true,
+   "note": "taste::ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900; raised from 0.35 this revision"
+  },
+  {
+   "name": "novelty weight",
+   "group": "recommendations",
+   "value": 0.35,
+   "estimated": true,
+   "note": "taste::NOVELTY_WEIGHT — raised from 0.25 this revision"
+  },
+  {
+   "name": "diversity weight",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true
+  },
+  {
+   "name": "artist repeat penalty",
+   "group": "recommendations",
+   "value": 1.0,
+   "unit": "per earlier pick by the same artist",
+   "estimated": true
+  },
+  {
+   "name": "diversity pass per-artist cap",
+   "group": "recommendations",
+   "value": 2,
+   "unit": "per suggestion batch",
+   "estimated": true,
+   "note": "the rebuild's own maximal-marginal-relevance cap (taste::MAX_PER_ARTIST) — a design choice, not a value of the original. The original's own per-artist cap on a generated list is 3; see the sourced entry \"tracks per artist in a generated list\"."
+  },
+  {
+   "name": "genre weight",
+   "group": "recommendations",
+   "value": 0.34,
+   "estimated": true
+  },
+  {
+   "name": "artist weight",
+   "group": "recommendations",
+   "value": 0.3,
+   "estimated": true
+  },
+  {
+   "name": "label weight",
+   "group": "recommendations",
+   "value": 0.14,
+   "estimated": true
+  },
+  {
+   "name": "parent genre weight",
+   "group": "recommendations",
+   "value": 0.12,
+   "estimated": true
+  },
+  {
+   "name": "era weight",
+   "group": "recommendations",
+   "value": 0.1,
+   "estimated": true
+  },
+  {
+   "name": "max search results",
+   "group": "search",
+   "value": 200,
+   "unit": "rows",
+   "estimated": true
+  },
+  {
+   "name": "search fields ranked",
+   "group": "search",
+   "value": "title, artist, album, label, genre",
+   "estimated": true
+  },
+  {
+   "name": "For You unlock threshold",
+   "group": "recommendations",
+   "value": 3,
+   "unit": "artists followed",
+   "source": "string resource artist_selection_discover_title: 'Follow 3+ artists to unlock your For You section'"
+  },
+  {
+   "name": "discover tabs",
+   "group": "ui",
+   "value": "For You, Editor's Picks",
+   "source": "string resources discover_tab_for_you, discover_tab_by_qobuz"
+  },
+  {
+   "name": "discover sections",
+   "group": "ui",
+   "value": "New Releases; Press Accolades; Albums of the Week; Essential Discography; Top Albums; Your Mixes; Radio Stations; Playlists by Category; Recently Played; Rediscover your Library; Release Watch; Spotlight; Similar to; Albums to Explore; Artists to Follow; Labels to Follow; Awards to Follow; Explore by genre; Hi-Res Playlists",
+   "source": "res/values string keys discover_*_label and discover_*_section_label"
+  },
+  {
+   "name": "audio quality tiers",
+   "group": "ui",
+   "value": "320 kbps; 16-bit/44.1 kHz; 24-bit up to 96 kHz; 24-bit up to 192 kHz",
+   "source": "string resources settings_player_audioquality_mp3 / _cd / _hires_low / _hires_high"
+  },
+  {
+   "name": "queue sections",
+   "group": "ui",
+   "value": "Previous, Current, Upcoming; Queue and History tabs",
+   "source": "string resources player_queue_*"
+  },
+  {
+   "name": "radio labels",
+   "group": "ui",
+   "value": "Based off the track; Based off the release; Based off the artist",
+   "source": "string resources radio_from_track / radio_from_release / radio_from_artist"
+  },
+  {
+   "name": "screenshot frames",
+   "group": "ui",
+   "value": 120,
+   "unit": "frames",
+   "source": "required by the build check"
+  },
+  {
+   "name": "api base",
+   "group": "api",
+   "value": "https://www.qobuz.com/api.json/0.2/",
+   "source": "DEX string pool: api.json/0.2/ and the endpoint list in MECHANICS §1"
+  },
+  {
+   "name": "auth flow",
+   "group": "auth",
+   "value": "OAuth2/OIDC authorization code over a loopback redirect",
+   "source": "Qobuz web player round-trip: app opens <https://www.qobuz.com/signin/oauth?ext_app_id=..&redirect_url=..>, Qobuz redirects to http://127.0.0.1:<port>/callback"
+  },
+  {
+   "name": "auth redirect ports",
+   "group": "auth",
+   "value": "43051, 43052, then any free loopback port",
+   "source": "native-app OAuth (RFC 8252); 43051 is the port the OSS Qobuz clients use"
+  },
+  {
+   "name": "auth code parameter",
+   "group": "auth",
+   "value": "code_autorisation (also accepted: code)",
+   "source": "Qobuz's non-standard OAuth — not `code`"
+  },
+  {
+   "name": "auth token exchange",
+   "group": "auth",
+   "value": "GET /api.json/0.2/oauth/callback?code=<code_autorisation>&private_key=<key>, header X-App-Id",
+   "source": "Qobuz's own exchange (not POST client_id/client_secret); replies {token, userId}"
+  },
+  {
+   "name": "auth password grant",
+   "group": "auth",
+   "value": "GET /api.json/0.2/oauth2/login?username=..&password=..",
+   "source": "Qobuz oauth2/login fallback; md5(password) is tried first, then the raw password"
+  },
+  {
+   "name": "auth credentials",
+   "group": "auth",
+   "value": "appId 798273057 + appSecret + privateKey from play.qobuz.com /resources/<build>/bundle.js, production:{api:{…}} block",
+   "source": "live play.qobuz.com bundle (build 8.3.0-b029); nothing secret is hard-coded"
+  },
+  {
+   "name": "auth request headers",
+   "group": "auth",
+   "value": "X-App-Id and X-User-Auth-Token, plus the app_id query parameter",
+   "source": "Qobuz api.json; the token is the user_auth_token the exchange returns"
+  },
+  {
+   "name": "auth state",
+   "group": "auth",
+   "value": "random 64-bit hex, re-checked on the redirect when Qobuz echoes it",
+   "source": "CSRF guard designed for this rebuild"
+  },
+  {
+   "name": "stream signing",
+   "group": "playback",
+   "value": "request_sig = md5(\"trackgetFileUrlformat_id<fid>intent<intent>track_id<tid><request_ts><app_secret>\")",
+   "source": "Qobuz track/getFileUrl signature scheme"
+  },
+  {
+   "name": "stream formats",
+   "group": "playback",
+   "value": "5 = MP3 320 kbps; 6 = FLAC 16-bit/44.1; 7 = FLAC 24-bit/96; 27 = FLAC 24-bit/192",
+   "source": "Qobuz track/getFileUrl format_id"
+  },
+  {
+   "name": "api token lifetime",
+   "group": "auth",
+   "value": "days — the saved token is re-checked with user/get on load",
+   "estimated": true
+  },
+  {
+   "name": "local index",
+   "group": "search",
+   "value": "kept as the offline path; catalog/search is called only on request",
+   "estimated": true
+  },
+  {
+   "name": "suggestion request object",
+   "group": "recommendations",
+   "value": "DynamicSuggestionsRequestDomain(limit, listenedTracksIds, tracksToAnalyse)",
+   "source": "Lir4;->toString() classes3.dex offsets 0002/000c/0016 (the fields print as DynamicSuggestionsRequestDomain(limit=..., listenedTracksIds=..., tracksToAnalyse=...)); mapped to com.qobuz.android.data.remote.request.DynamicSuggestionsRequest by Ljr4;->b classes3.dex"
+  },
+  {
+   "name": "item rating inputs",
+   "group": "recommendations",
+   "value": "launchCount (Lq6f;->b) and playCount (the matched Lr6f;->b) plus the last-interaction time (Ljm7;->d)",
+   "source": "Lw27;->a classes3.dex offsets 009e, 00a5, 00dd-00e8, 00ec-0143 - two distinct counts enter the formula"
+  },
+  {
+   "name": "native secret functions",
+   "group": "auth",
+   "value": "appId@0x7c0, appSecret@0x844, oAuthSecret@0x980",
+   "source": "lib/arm64-v8a/libqobuzsecrets.so sha256 3f435387497cf6d246f386a8f777ec9aa5b0f7e7074330f40c64eaf036355d8d; native_offered_symbols_list + native_function_pseudocode (each XOR-assembles its string)"
+  },
+  {
+   "name": "ordering-literal provenance (corrected)",
+   "group": "search",
+   "value": "release_date = a Room SQL column; most_streamed = an endpoint segment; popularity = a DTO/SQL field — none is a search sort parameter",
+   "source": "read with context this session: release_date only ever appears in played_track/album DDL and joins (classes3.dex @0x7bc31c, @0x7f7fff, @0x7fca79); popularity only in the album table and generated JSON-adapter field lists (classes3.dex @0x7f965e, @0x7e39bd); most_streamed sits among endpoint names (most-popular/get, most-streamed, mostPopular, most_popular) at classes3.dex @0x8b306d. §11.4's earlier 'ordering literals' reading was wrong."
+  },
+  {
+   "name": "sort identifiers (the original's own)",
+   "group": "search",
+   "value": "MostRelevant (the relevance result), release_date (the column sorts use), most-streamed (the streamed endpoint)",
+   "source": "classes3.dex: Kotlin toString wrappers `MostRelevant(searchId=` @0x8606cd and `MostPopular(searchId=` @0x860670; `most-streamed` @0x8b306d; the lowercase literal 'relevance' appears nowhere in any of the four dex"
+  },
+  {
+   "name": "album ranking column",
+   "group": "recommendations",
+   "value": "popularity (REAL)",
+   "source": "classes3.dex album table DDL @0x7f965e (`product_sales_factors_weekly` REAL, `product_sales_factors_monthly` REAL, `popularity` REAL, `label_id` TEXT, …); also the Room UPDATE @0x877e39 (`popularity` = ?)"
+  },
+  {
+   "name": "album sales columns",
+   "group": "recommendations",
+   "value": "product_sales_factors_weekly (REAL), product_sales_factors_monthly (REAL)",
+   "source": "classes3.dex album table DDL @0x7f95c0/…5e — the server figures the original stores beside popularity"
+  },
+  {
+   "name": "search request parameters",
+   "group": "search",
+   "value": "query, limit, offset, type, genre_ids, sampling_rate",
+   "source": "classes3.dex string pool: catalog/search @0x891ac9, genre_ids @0x7ffc13, sampling_rate @0x7edd95"
+  },
+  {
+   "name": "item rating history page",
+   "group": "recommendations",
+   "value": 250,
+   "unit": "rows",
+   "source": "Lw27;->a new-instance Lno2; const/16 v11, 250 at classes3.dex code-unit offset 0052 / byte 00a8 (androguard) — the launch history the rating runs over is read 250 rows at a time"
+  },
+  {
+   "name": "item rating play page",
+   "group": "recommendations",
+   "value": 24,
+   "unit": "rows",
+   "source": "Lw27;->a(Lcom/qobuz/android/domain/model/recommendation/ItemRatingSettings;Li63;)Ljava/io/Serializable; classes3.dex: the second flow (Le7b;->h) is read through Lq9a;-><init>(0x18) — const/16 v11, 0x18 at code-unit offset 006e — so the play rows the rating joins are paged 24 at a time, beside the launch rows' 250 (Lno2;-><init>(0xfa) at 0054); the element's Lr6f;->b:I is the count divided by maxPlays and weighted by playCountWeight at offsets 0129-013b"
+  },
+  {
+   "name": "item rating breakdown string",
+   "group": "recommendations",
+   "value": "<recency> + <launches> + <plays>",
+   "source": "Lw27;->a builds Lu27;(int rating, String text) at classes3.dex code-unit 015e / byte 02bc; the string is the three terms joined with ' + ' (code-unit 014c / byte 0298)"
+  },
+  {
+   "name": "suggestion analysed window",
+   "group": "recommendations",
+   "value": "queue entries max(0, size-5-300) .. min(size, size-5)",
+   "source": "Lcx8;->f(Ljava/lang/Object;) classes3.dex offsets 0020-0040: const/4 v6, 5 at 0024 (the 5-entry tail), add-int/lit16 v8, v2, -0x12c at 002a (the 300-deep window), Math.min at 0039 and List.subList at 003d; implemented by taste::suggestion_window and used on the engine panel"
+  },
+  {
+   "name": "relevance ordering markers",
+   "group": "search",
+   "value": "RELEVANCE; LIBRARY_RELEVANCE; MostRelevant(searchId=",
+   "source": "classes3.dex string pool (androguard): the lowercase ordering literal 'relevance' is absent from all four dex, but these three markers are present; 'featured' is absent too"
+  },
+  {
+   "name": "zero-track playlists dropped",
+   "group": "recommendations",
+   "value": "a playlist with tracksCount = 0 is not carried into the library",
+   "source": "Lllc;->g classes3.dex offsets 012e-013c: iget-object v6, v6, Lcom/qobuz/android/domain/model/playlist/PlaylistDomain;->b:Ljava/lang/Integer; then if-nez v6, :013d keeps the entry only when the count is non-zero; field b is the tracksCount named by PlaylistDomain;->toString (classes3.dex). Implemented by Catalog::from_qobuz (app/src/catalog.rs)"
+  },
+  {
+   "name": "suggestion feature name",
+   "group": "recommendations",
+   "value": "Autoplay",
+   "source": "Lcx8;->f classes3.dex offsets 00cf-00d7 and 00df: the request's TrackingPath is built with the label 'Autoplay' and '1', and the tracking source is named 'Autoplay' - the original's own name for the dynamic/suggest feature; the switch is the string resource settings_player_autoplay = 'Autoplay' and settings_player_autoplay_desc = 'Continue playing similar content at the end of the queue.'; used by the suggestion row's Autoplay button (app/src/app.rs)"
+  },
+  {
+   "name": "search reply groups",
+   "group": "search",
+   "value": "query, artists, tracks, albums, playlists, stories, most_popular",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.search.dto.SearchCatalogDtoJsonAdapter;->e(Lu97;Ljava/lang/Object;)V classes3.dex offsets 000a-0052 (7 keys in this order; the last is 'most_popular', with the underscore); same class's fromJson reads 'query' @0012; fields a-g of Lcom/qobuz/android/data/remote/search/dto/SearchCatalogDto;"
+  },
+  {
+   "name": "top results entry shape",
+   "group": "search",
+   "value": "type, content",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.search.dto.MostPopularTrackDtoJsonAdapter;->e classes3.dex offsets 000a-0016; same shape in MostPopularAlbumDto/MostPopularArtistDto (content is a legacy track/album/artist object); heading from the string resource search_top_results = 'Top Results'"
+  },
+  {
+   "name": "story fields",
+   "group": "search",
+   "value": "id, section_slugs, title, description_short, authors, image, display_date",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.magazine.dto.SearchStoryDtoJsonAdapter;->e classes3.dex offsets 000a-004e; drawn by the original as search_history_story_subtitle = 'Magazine • %s'"
+  },
+  {
+   "name": "search facets",
+   "group": "search",
+   "value": "section, author, genre",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.magazine.dto.SearchFacetsDtoJsonAdapter;->e classes3.dex offsets 000a-0020 (getters getSection/getAuthor/getGenre on Lcom/qobuz/android/data/remote/magazine/dto/SearchFacetsDto;)"
+  },
+  {
+   "name": "search reply envelope",
+   "group": "search",
+   "value": "offset, limit, total, analytics, items, facets",
+   "unit": "json keys",
+   "source": "com.qobuz.android.data.remote.magazine.dto.SearchResultDtoJsonAdapter;->e classes3.dex offsets 000a-0042"
+  },
+  {
+   "name": "sort menu label",
+   "group": "ui",
+   "value": "Sort by",
+   "unit": "label",
+   "source": "string resource display_options_sorting_order_label (res/values/strings.xml, decoded with android-resources-read --type-name string --locale default)"
+  },
+  {
+   "name": "sort options",
+   "group": "ui",
+   "value": "Recently added; Alphabetical; Artist; Custom order; Label; Recently updated; Album; Track; Recently played; Popularity; Release date; Most present in library",
+   "unit": "labels",
+   "source": "string resources display_options_sorting_order_option_added_date / _alphabetical / _artist / _customized / _label / _last_update / _option_release / _option_track / _played_date / _popularity / _release_date and display_options_sorting_order_library_relevance"
+  },
+  {
+   "name": "search field hint",
+   "group": "search",
+   "value": "Albums, artists, articles…",
+   "unit": "message",
+   "source": "string resource search_hint; the original's empty state is search_empty_state_title = 'Find all your favourite music.'"
+  },
+  {
+   "name": "search empty state",
+   "group": "search",
+   "value": "Unable to find « %s »; Check spelling or use other key words.",
+   "unit": "message",
+   "source": "string resources search_empty_state_message and search_no_result_state_subtitle (per-kind ones: search_empty_state_track = 'No tracks matching « %s »', _album, _artist, _playlist, _story)"
+  },
+  {
+   "name": "autoplay empty state",
+   "group": "recommendations",
+   "value": "No autoplay tracks found; Try adding new tracks to your queue.",
+   "unit": "message",
+   "source": "string resources player_queue_autoplay_no_track_found_title and player_queue_autoplay_no_track_found_content, next to player_queue_autoplay = 'Autoplay' (the feature Lcx8;->f names at classes3.dex @00cf)"
+  },
+  {
+   "name": "tracks per artist in a generated list",
+   "group": "recommendations",
+   "value": 3,
+   "unit": "tracks",
+   "source": "Lllc;->b(int, java.util.List, java.util.List) classes3.dex: the artist's group is taken (`Ljo2;->c1`), shuffled (`Ljava/util/Collections;->shuffle`), then cut with `const/4 v4, 3` — at most 3 of the artist's tracks enter the list. Implemented by taste::mix_from_history (app/src/taste.rs), used by the For You screen's \"Your mix\" row."
+  },
+  {
+   "name": "artist pool for a generated list",
+   "group": "recommendations",
+   "value": 10,
+   "unit": "plays",
+   "source": "Lllc;->b classes3.dex: `const/16 v3, 0xa` is the first take over the artist's group (`Ljo2;->c1`), so the three are drawn at random from that artist's 10 newest plays. Implemented by taste::mix_from_history."
+  },
+  {
+   "name": "played rows a list is built from",
+   "group": "recommendations",
+   "value": 50,
+   "unit": "rows",
+   "source": "Lllc;->f(long, java.lang.String, java.util.List, int, i63) classes3.dex: its SQL is `SELECT pt.*, COUNT(*) AS play_count FROM played_track AS pt WHERE pt.genre_id IN (…) GROUP BY pt.track_id ORDER BY pt.played_at DESC LIMIT ?`, and the rows are cut with `const/16 v9, 0x32` (50) right before it calls Lllc;->b. Implemented by taste::mix_from_history (PLAYED_TRACK_QUERY_CAP)."
+  },
+  {
+   "name": "original app id",
+   "group": "auth",
+   "value": "312369995",
+   "unit": "app_id",
+   "source": "Java_com_qobuz_android_mobile_app_security_NativeSecrets_appId, lib/arm64-v8a/libqobuzsecrets.so entry 0x7c0: .rodata 0x5d0 ^ 0x5b5b5b5b5b5b5b5b (8 bytes) then a literal '5'. Decoded 312369995; the x86_64 build (entry 0x7f0) decodes identically. Wired into the build as qobuz::NATIVE_APP_ID."
+  },
+  {
+   "name": "original app secret",
+   "group": "auth",
+   "value": "e79f8b9be485692b0e5f9dd895826368",
+   "unit": "app_secret",
+   "source": "Java_com_qobuz_android_mobile_app_security_NativeSecrets_appSecret, arm64 entry 0x844: .rodata 0x5e0/0x5f0 ^ 0x58 (16 bytes each) in the shuffle order the pseudo-C gives -> 32 hex chars; x86_64 (entry 0x860) XORs the same .rodata and matches. qobuz::NATIVE_APP_SECRET."
+  },
+  {
+   "name": "original oAuth secret",
+   "group": "auth",
+   "value": "828193befd12dc579e9cc1d402d3be1e",
+   "unit": "oauth_secret",
+   "source": "Java_com_qobuz_android_mobile_app_security_NativeSecrets_oAuthSecret, arm64 entry 0x980: .rodata 0x601/0x611 ^ 0x59 (16 bytes each) -> 32 hex chars; x86_64 (entry 0x8f0) matches. qobuz::NATIVE_OAUTH_SECRET."
+  },
+  {
+   "name": "album suggester",
+   "group": "recommendations",
+   "value": "the same taste engine, suggesting whole releases (albums) instead of single tracks",
+   "source": "built on the original's own album/suggest endpoint: Lq7d;-><clinit> (classes3.dex) pairs \"album/suggest\" with the analytics code \"au\" at code-unit 002e (ev_cf8ed674f36a68f0f6cb25ff6c9adaf3ccf90f0fe4076f2264e26ee5a3f7bbc0, the endpoint table; ev_96edd1ae6b04c2ca9ee4bb9affbf1327d43a4e16771257da7283af69a09e676d, the class). The track pass already pulls those records in via qobuz::Api::album_suggest and flattens them; the album shelf keeps them as releases."
+  },
+  {
+   "name": "album suggestion batch",
+   "group": "recommendations",
+   "value": 30,
+   "unit": "releases",
+   "estimated": true,
+   "note": "taste::ALBUM_SUGGESTION_BATCH — a release is ~10× the commitment of a track, so the shelf is smaller than the track batch (50, the original's dynamic/suggest limit)"
+  },
+  {
+   "name": "releases per artist in an album batch",
+   "group": "recommendations",
+   "value": 1,
+   "unit": "releases",
+   "estimated": true,
+   "note": "taste::MAX_ALBUMS_PER_ARTIST — one release per artist a batch, so a single prolific artist cannot fill a shelf built for discovery"
+  },
+  {
+   "name": "album already-played penalty",
+   "group": "recommendations",
+   "value": 0.55,
+   "estimated": true,
+   "note": "taste::ALBUM_ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900 taken over the release's most played-through track"
+  },
+  {
+   "name": "album diversity weight",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true,
+   "note": "taste::ALBUM_DIVERSITY_WEIGHT — redundancy subtracted between two already-picked releases, on the same cosine measure as the track pass"
+  },
+  {
+   "name": "album upstream bonus",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true,
+   "note": "taste::ALBUM_UPSTREAM_BONUS — a release the account does not hold outranks an equally-affine one it does (matched to UPSTREAM_NOVELTY_WEIGHT)"
+  },
+  {
+   "name": "album unplayable penalty",
+   "group": "recommendations",
+   "value": 0.25,
+   "estimated": true,
+   "note": "taste::ALBUM_UNPLAYABLE_PENALTY — a release whose tracks are not in the catalogue is pushed down, since it cannot be played from here"
+  },
+  {
+   "name": "album fit aggregate",
+   "group": "recommendations",
+   "value": "strongest track per taste dimension, else the release's own metadata",
+   "estimated": true,
+   "note": "taste::ALBUM_FIT_AGGREGATE — a release is offered when its best-fitting track fits, not when its average filler does; a saved album with no tracks expanded scores on its own genre/artist/label/year"
+  },
+  {
+   "name": "album ranking column reused by the shelf",
+   "group": "recommendations",
+   "value": "popularity (REAL)",
+   "source": "the same column the original orders albums by: classes3.dex album table DDL @0x7f965e; the album suggester's cold start ranks by it"
+  },
+  {
+   "name": "portable build baseline",
+   "group": "build",
+   "value": "x86-64-v4",
+   "estimated": true
+  },
+  {
+   "name": "older-computer build baseline",
+   "group": "build",
+   "value": "x86-64-v3",
+   "estimated": true
+  },
+  {
+   "name": "safest build baseline",
+   "group": "build",
+   "value": "x86-64 (baseline)",
+   "estimated": true
+  },
+  {
+   "name": "sign-in deep-link scheme",
+   "group": "sign-in",
+   "value": "qobuzapp",
+   "source": "original manifest: QobuzDeepLinkActivity intent-filter <data android:scheme=\"qobuzapp\"/> with no host, beside the https open.qobuz.com path filters; android_package_show of the APK (evidence ev_0a80039ef11447dd81b10422f2d47cf5ae3830675389054cc09ffd01d0a87367)"
+  },
+  {
+   "name": "redirect the in-app WebView cannot follow",
+   "group": "sign-in",
+   "value": "custom scheme (no http/https handler)",
+   "source": "same manifest: the only VIEW filters are the custom scheme and https open.qobuz.com paths, so an in-app WebView asked to open the custom scheme has no handler and reports ERR_UNKNOWN_URL_SCHEME"
+  },
+  {
+   "name": "redirect this build uses on desktop",
+   "group": "sign-in",
+   "value": "http://127.0.0.1:<port>/callback",
+   "source": "qobuz.rs bind_loopback + PendingLogin::start (REDIRECT_PORTS); RFC 8252 native-app loopback redirect, chosen because a browser can hand it back directly",
+   "estimated": true
+  },
+  {
+   "name": "redirect schemes the pasted-address reader accepts",
+   "group": "sign-in",
+   "value": "http, https, resonance, qobuzapp, fragment, bare code",
+   "source": "qobuz::parse_callback — reads ?query, #fragment, a bare code=… query or a bare code; tests pin each shape"
+  },
+  {
+   "name": "state check on a pasted redirect",
+   "group": "sign-in",
+   "value": "enforced when a sign-in is open",
+   "source": "app::finish_pasted_signin compares the redirect's state with PendingLogin::state; a mismatch is refused"
+  },
+  {
+   "name": "in-app sign-in page",
+   "group": "sign-in",
+   "value": "none — the sign-in screen has no WebView",
+   "source": "android ui/App.kt SignInScreen: the in-app WebView was removed on 2026-11-13 after the person's own report (*\"reports of oauth signin not working, shows blank screen i.e. the intent return is not working correctly\"*): the screen now draws itself always (it used to return early and draw nothing when no sign-in was in flight, which is a blank screen) and hands the sign-in page to the system browser, which is the round trip the person confirmed works on all devices."
+  },
+  {
+   "name": "sign-in works on every device",
+   "group": "sign-in",
+   "value": "the browser round-trip, confirmed by the person on 2026-11-13",
+   "source": "the person's own answer, \"qobuz sign-in works on all devices\", settles unk_00949ad11681cb68 / unk_36961b7300cabaa9 / unk_5481ec22d5ca2992. The app opens the system browser on every platform and reads the redirect back: a loopback listener (127.0.0.1:<port>/callback, qobuz.rs PendingLogin::start) on a desktop and the resonance://oauth link (AndroidManifest VIEW filter + MainActivity.handleIntent) on a phone. The pasted address (qobuz::parse_callback) stays only as the fallback."
+  },
+  {
+   "name": "albums on the listening dial",
+   "group": "recommendations",
+   "value": 5,
+   "unit": "releases",
+   "estimated": true,
+   "note": "taste::ALBUM_DIAL_SIZE (Android) — the person asked for the top 5 albums as a circular picker, so the dial shows the five best-scoring releases of the batch; the shelf below it keeps the whole 30-release batch. A design choice, not a value of the original, which has no album dial at all."
+  },
+  {
+   "name": "covers kept decoded in memory",
+   "group": "artwork",
+   "value": 64,
+   "unit": "MiB",
+   "estimated": true,
+   "note": "ui::CoverCache MEMORY_BYTES (Android) — an LruCache over decoded bitmaps, the phone's counterpart of the desktop build's TEXTURE_CAP of 192 GPU textures; roughly forty 600px sleeves."
+  },
+  {
+   "name": "cover files kept on disk",
+   "group": "artwork",
+   "value": 400,
+   "unit": "files",
+   "estimated": true,
+   "note": "ui::CoverCache DISK_CAP (Android) — the same one-fetch-ever disk layer the desktop build keeps in $XDG_CACHE_HOME/resonance/covers, rooted at the app's cacheDir/covers and keyed by the URL's md5. The desktop caps at 512; the phone is given 400 to stay inside a small cacheDir."
+  },
+  {
+   "name": "windows build target",
+   "group": "platform",
+   "value": "x86_64-pc-windows-gnu",
+   "source": "app/.cargo/config.toml [target.x86_64-pc-windows-gnu]; app/build-windows.sh TARGET; printed by app/src/main.rs build_target in --cpu-info",
+   "estimated": true,
+   "note": "The original ships one binary per CPU for a single platform (the APK's four ABIs: arm64-v8a, armeabi-v7a, x86, x86_64). It has no Windows counterpart, so this is this rebuild's own choice of Windows target."
+  },
+  {
+   "name": "windows C library and linker",
+   "group": "platform",
+   "value": "zig",
+   "source": "app/toolchain-win/cc runs `zig cc -target x86_64-windows-gnu`; app/toolchain-win/ar runs `zig ar`",
+   "estimated": true,
+   "note": "Neither a Microsoft toolchain nor mingw-w64 exists on this computer and neither can be installed here, so Zig supplies the Windows C library, the Windows import libraries and the linker. Its own copy of the program is not shipped in the repository; build-windows.sh downloads it once."
+  },
+  {
+   "name": "windows executable",
+   "group": "platform",
+   "value": "resonance.exe",
+   "source": "app/build-windows.sh, the final copy step into dist/",
+   "estimated": true,
+   "note": "One file and nothing else — verified with objdump -p: its only imports are Windows system libraries and the Universal CRT, so no libgcc/libwinpthread DLL travels with it."
+  },
+  {
+   "name": "windows settings folder",
+   "group": "platform",
+   "value": "APPDATA",
+   "source": "app/src/paths.rs config_dir — the saved sign-in is %APPDATA%\\Resonance\\qobuz.json",
+   "estimated": true,
+   "note": "Android hands its apps their private folders; a desktop program has to pick. %APPDATA% is the folder Windows programs are expected to keep settings in. Before this the Windows copy resolved the folder to `.` because it only ever asked for HOME, which Windows does not set."
+  },
+  {
+   "name": "windows cache and data folder",
+   "group": "platform",
+   "value": "LOCALAPPDATA",
+   "source": "app/src/paths.rs cache_dir and data_dir — %LOCALAPPDATA%\\Resonance\\cache and \\Resonance\\data",
+   "estimated": true,
+   "note": "Covers and the saved library copy go to the cache folder; the play history — the raw material of the taste profile, so worth keeping — goes to the data folder."
+  },
+  {
+   "name": "windows app folder name",
+   "group": "platform",
+   "value": "Resonance",
+   "source": "app/src/paths.rs — the folder the Windows copy creates under %APPDATA% and %LOCALAPPDATA%; the same three names on Linux stay lower-case under XDG",
+   "estimated": true,
+   "note": "Windows folders are conventionally capitalised; the Linux and macOS names are unchanged from before this revision."
+  },
+  {
+   "name": "windows build script",
+   "group": "build",
+   "value": "build-windows.sh",
+   "source": "app/build-windows.sh — installs the Rust target, downloads Zig once, builds and copies dist/resonance.exe",
+   "estimated": true,
+   "note": "The Windows counterpart of build-portable.sh. It never affects a plain `cargo build`, which still produces the Linux program."
+  },
+  {
+   "name": "linux build target",
+   "group": "platform",
+   "value": "x86_64-unknown-linux-gnu",
+   "source": "app/.cargo/config.toml [target.x86_64-unknown-linux-gnu]; printed by app/src/main.rs build_target in --cpu-info",
+   "estimated": true
+  },
+  {
+   "name": "windows version the copy runs on",
+   "group": "platform",
+   "value": 10,
+   "unit": "Windows version",
+   "estimated": true,
+   "note": "Read off the file's imports, not measured: dist/resonance.exe imports the Universal CRT API sets (api-ms-win-crt-runtime-l1-1-0.dll and friends), which ship with Windows 10 and are a redistributable on 8.1 and earlier. The .exe has never been run on a real Windows machine — Wine is a stand-in. Building on Windows with `cargo build --release` is the certain check."
+  },
+  {
+   "name": "windows executables that must travel with the program",
+   "group": "platform",
+   "value": 0,
+   "source": "objdump -p dist/resonance.exe — imports are advapi32, bcrypt, dwmapi, gdi32, imm32, kernel32, ntdll, ole32, oleaut32, opengl32, propsys, rpcrt4, shell32, shlwapi, uiautomationcore, user32, userenv, uxtheme, ws2_32, mmdevapi, combase, bcryptprimitives and the api-ms-win-* sets, all of which are part of Windows",
+   "estimated": true,
+   "note": "No libgcc_s_seh-1.dll, no libwinpthread-1.dll, no libgcc_s.dll — the two DLLs a mingw-linked program usually needs are not there. That is what makes one file enough to hand to someone."
+  },
+  {
+   "name": "current version",
+   "group": "version tracking",
+   "value": "1.28.0",
+   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.28.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
+  },
+  {
+   "name": "version scheme",
+   "group": "version tracking",
+   "value": "major.minor.patch",
+   "estimated": true,
+   "note": "This project's own convention. The original ships one string for its version (see 'the original's version label') and nothing more."
+  },
+  {
+   "name": "major step means",
+   "group": "version tracking",
+   "value": "the shape of the app changes, or something is dropped",
+   "estimated": true
+  },
+  {
+   "name": "minor step means",
+   "group": "version tracking",
+   "value": "a feature you can see is added",
+   "estimated": true
+  },
+  {
+   "name": "patch step means",
+   "group": "version tracking",
+   "value": "a fix",
+   "estimated": true
+  },
+  {
+   "name": "release notes file",
+   "group": "version tracking",
+   "value": "CHANGELOG.md",
+   "source": "src/version.rs CHANGELOG = include_str!(\"../CHANGELOG.md\") — the notes travel inside the executable"
+  },
+  {
+   "name": "release note kinds",
+   "group": "version tracking",
+   "value": "new / better / fixed / note",
+   "source": "src/version.rs ChangeKind::parse — the first word of a note line before ':'; added/feature, improved/changed, fixed also accepted"
+  },
+  {
+   "name": "releases in the history",
+   "group": "version tracking",
+   "value": 33,
+   "source": "app/CHANGELOG.md's own `## x.y.z — date — title` headings, counted at compile time by src/version.rs parse_releases; the number is stated once as `pub const RELEASES_IN_THE_HISTORY: usize = 33` and version::tests::the_stated_release_count_is_the_real_one fails the build when a release is added and the count is not — the value 18 this row carried until 2026-11-13 was stale (the file already held 32)"
+  },
+  {
+   "name": "notes shown on the update panel",
+   "group": "version tracking",
+   "value": 4,
+   "unit": "note lines",
+   "estimated": true,
+   "note": "A design choice: how many note lines fit above the shelves before the panel is taller than the screen. The rest are one click away."
+  },
+  {
+   "name": "copy record file",
+   "group": "version tracking",
+   "value": "versions.json",
+   "source": "src/version.rs log_path() — paths::data_dir()/versions.json (~/.local/share/resonance on Linux, %LOCALAPPDATA%\\Resonance\\data on Windows)"
+  },
+  {
+   "name": "copy record fields",
+   "group": "version tracking",
+   "value": "schema, first_ms, last_ms, opens, last_version, acknowledged, runs[]",
+   "source": "src/version.rs CopyLog"
+  },
+  {
+   "name": "update announced when",
+   "group": "version tracking",
+   "value": "a release is newer than the acknowledged version, or than the version that last ran here",
+   "source": "src/version.rs Tracker::unseen_for + version::newer_than"
+  },
+  {
+   "name": "fresh copy announces anything",
+   "group": "version tracking",
+   "value": false,
+   "estimated": true,
+   "note": "No earlier version to compare against, so a brand-new copy shows no notice; the history is on About this build."
+  },
+  {
+   "name": "a screenshot run counts as a use",
+   "group": "version tracking",
+   "value": false,
+   "source": "src/app.rs ResonanceApp::new_at — Tracker::open(screenshot.is_none()); the build check's picture-taking leaves the record alone"
+  },
+  {
+   "name": "version shown in the window",
+   "group": "version tracking",
+   "value": true,
+   "source": "src/app.rs — top bar next to the wordmark, the foot of the sidebar, the About screen and the window title; main.rs --version and --version-history print it with no window"
+  },
+  {
+   "name": "release's own size",
+   "group": "library",
+   "value": "Album::known_size() — Qobuz's tracks_count, or nothing at all",
+   "source": "src/catalog.rs Album::known_size() — the release's own tracks_count as Qobuz reported it (never smaller than what is loaded); when Qobuz gave no count the card says 'size not given by Qobuz' instead of printing a number made from the tracks loaded here"
+  },
+  {
+   "name": "single decided by",
+   "group": "library",
+   "value": "product_type, then release_type (single/ep/epmini), then tracks_count == 1; a missing count is never a single",
+   "source": "src/catalog.rs Album::is_single_or_ep(); measured live 2026-11-10 over 60 releases the suggester pulled (checks/deep19/live_release_taxonomy.json) and on the account's saved albums (~/.cache/resonance/library-9173730.json: release_type empty 150 of 150, tracks_count present 150 of 150)"
+  },
+  {
+   "name": "saved albums measured on this account",
+   "group": "library",
+   "value": 150,
+   "unit": "releases",
+   "source": "~/.cache/resonance/library-9173730.json (written by the app from live favorite/getUserFavorites replies, read 2026-11-10); of these 1 is a one-track release, 149 are ordinary albums"
+  },
+  {
+   "name": "the original's release-kind vocabulary",
+   "group": "library",
+   "value": "Albums / EPs & Singles / Single / EP / Compilations / Live / Other",
+   "source": "res/values strings: release_type_albums=\"Albums\", release_type_ep_single=\"EPs & Singles\", album_release_type_single=\"Single\", album_release_type_ep=\"EP\", release_type_compilation=\"Compilations\", release_type_live=\"Live\", release_type_other=\"Other\" — evidence ev_e25f5fa7a3e41af1b87c11ffea5fefcb98ea808fa519e553b03c74df20c07825"
+  },
+  {
+   "name": "the original's version label",
+   "group": "settings",
+   "value": "Version %s",
+   "source": "settings_support_about_version = \"Version %s\" under settings_support_about = \"About\" — evidence ev_e25f5fa7a3e41af1b87c11ffea5fefcb98ea808fa519e553b03c74df20c07825"
+  },
+  {
+   "name": "album shelf offers",
+   "group": "recommendations",
+   "value": "an album always, an EP only when the include-EPs setting is on, a single never — by Qobuz's own kind; a release Qobuz has not described is held back",
+   "source": "src/taste.rs Recommender::suggest_albums filters on catalog::Album::offers_on_album_shelf(include_eps) before scoring; the same rule, the same fields in the Android copy (app/android/.../model/Model.kt Catalog.albumOffersOnAlbumShelf, Catalog.albumIsReleasedAlbum)"
+  },
+  {
+   "name": "audio gain ceiling",
+   "group": "audio",
+   "value": 1.0,
+   "unit": "gain",
+   "source": "libusbaudio.so Java_com_qobuz_android_media_player_usb_UsbAudioJni_nativeSetGain @ 0x60f4 — fcmp/fcsel caps the gain at 1.0 before storing it at ctx+0x1bc (checks/deep18/c_usb_ps_gain.json, ev_fd88fb58…; instruction listing checks/deep20/n_disasm_gain.txt)"
+  },
+  {
+   "name": "audio gain floor",
+   "group": "audio",
+   "value": 0.0,
+   "unit": "gain",
+   "source": "libusbaudio.so Java_com_qobuz_android_media_player_usb_UsbAudioJni_nativeSetGain @ 0x60f4 — the floor is `movi d1, #0` @ 0x60f8 then `fmaxnm s1, s0, s1` @ 0x6108, and the ceiling `fcmp s0, s2` / `fcsel s0, s2, s1, gt` @ 0x6104 / 0x610c (checks/deep20/n_disasm_gain.txt, llvm-objdump of the arm64 module; the Deep pseudo-C listing at checks/deep18/c_usb_ps_gain.json keeps the ceiling and folds the floor away, because a NaN gain compares unordered)"
+  },
+  {
+   "name": "audio default gain",
+   "group": "audio",
+   "value": 1.0,
+   "unit": "gain",
+   "source": "libusbaudio.so Java_…_UsbAudioJni_nativeInit @ 0x49cc — the 0x638-byte context is allocated with two floats already 0x3f800000 = 1.0 (checks/deep18/c_usb_ps_init.json, ev_932be08f…)"
+  },
+  {
+   "name": "audio gain field offset",
+   "group": "audio",
+   "value": "0x1bc",
+   "source": "libusbaudio.so nativeSetGain @ 0x60f4 stores the gain at ctx+0x1bc; nativeStart @ 0x4ff4 copies it to ctx+0x1c0"
+  },
+  {
+   "name": "USB isochronous base period, high speed",
+   "group": "audio",
+   "value": 125,
+   "unit": "µs",
+   "source": "libusbaudio.so Java_…_UsbAudioJni_nativeIsochronousBaseUs @ 0x49a0 — `mov w9, #0x7d` @ 0x49bc with `cmp w0, #2` @ 0x49b8 / `csel w0, w9, w8, gt` @ 0x49c0, i.e. 0x7d returned when the ioctl(0x551f) speed query is > 2 (checks/deep20/o_disasm_iso.txt; checks/deep18/c_usb_ps_isobase.json, ev_e6bfe211…)"
+  },
+  {
+   "name": "USB isochronous base period, low speed",
+   "group": "audio",
+   "value": 1000,
+   "unit": "µs",
+   "source": "libusbaudio.so nativeIsochronousBaseUs @ 0x49a0 — 0x3e8 returned when the speed query is < 3"
+  },
+  {
+   "name": "USB speed threshold",
+   "group": "audio",
+   "value": 3,
+   "source": "libusbaudio.so nativeIsochronousBaseUs @ 0x49a0 and nativeInit @ 0x49cc — the crossover between 1000 µs and 125 µs is speed >= 3"
+  },
+  {
+   "name": "USB speed ioctl",
+   "group": "audio",
+   "value": "0x551f",
+   "source": "libusbaudio.so nativeInit @ 0x49cc / nativeIsochronousBaseUs @ 0x49a0 — ioctl(fd, 0x551f) reads the USB speed; the reply indexes the name table at DAT_001033f0, else \"super+\"/\"unknown\""
+  },
+  {
+   "name": "pipeline dead, no context",
+   "group": "audio",
+   "value": true,
+   "source": "libusbaudio.so Java_…_UsbAudioJni_nativeIsPipelineDead @ 0x65b4 — returns 1 for a null context, else bit 0 of ctx+0x19a (ev_6dde1a2b…)"
+  },
+  {
+   "name": "pipeline drained, ring empty",
+   "group": "audio",
+   "value": "*(ctx+0x50) == *(ctx+0x58)",
+   "source": "libusbaudio.so Java_…_UsbAudioJni_nativeIsDrained @ 0x65d0 — the ring is empty (write == read); a null context counts as drained (ev_a8705710…)"
+  },
+  {
+   "name": "ring write/read offsets",
+   "group": "audio",
+   "value": "0x50 / 0x58",
+   "source": "libusbaudio.so nativeAvailableBytes @ 0x611c — available = *(ctx+0x50) − *(ctx+0x58)"
+  },
+  {
+   "name": "ring capacity offset",
+   "group": "audio",
+   "value": "0x48",
+   "source": "libusbaudio.so nativeFreeBytes @ 0x6140 — free = *(ctx+0x48) − *(ctx+0x50) + *(ctx+0x58)"
+  },
+  {
+   "name": "pipeline stats field count",
+   "group": "audio",
+   "value": 17,
+   "unit": "longs",
+   "source": "libusbaudio.so Java_…_UsbAudioJni_nativeStats @ 0x6224 — packs 0x11 = 17 longs, including an uptime in ms from clock_gettime(1) (ev_e5820755…)"
+  },
+  {
+   "name": "audio gain rule in the build",
+   "group": "audio",
+   "value": "max(gain, 0.0) then cap at 1.0",
+   "estimated": false,
+   "source": "src/audio.rs gain_rule() — the original's own two instructions from nativeSetGain @ 0x60f4 (`fmaxnm` vs a zeroed register, then `fcsel` vs 1.0), applied at AudioEngine::new, set_volume and the Cmd::Volume handler"
+  },
+  {
+   "name": "a fresh app's volume",
+   "group": "audio",
+   "value": 1.0,
+   "unit": "gain",
+   "source": "src/app.rs ResonanceApp::new_at — starts at audio::GAIN_DEFAULT, the gain nativeInit @ 0x49cc allocates the pipeline with (0x3f800000)"
+  },
+  {
+   "name": "album shelf decides by",
+   "group": "recommendations",
+   "value": "release_type and product_type, never the tracks loaded here",
+   "source": "src/catalog.rs Album::is_released_album() — the original's own two buckets are release_type_albums (Albums) and release_type_ep_single (EPs & Singles), so those two fields decide; a genuine one-track album (release_type=album) stays, which is what the person asked for"
+  },
+  {
+   "name": "radio track's album, as Qobuz sends it",
+   "group": "recommendations",
+   "value": "genre, id, image, label, title, version",
+   "source": "live radio/artist reply measured 2026-11-10 (checks/deep19/live_radio.json): 30 of 30 tracks carried a nested album with exactly these six keys — no release_type, no product_type, no tracks_count. That is why every radio release reached the album shelf looking like a one-track album."
+  },
+  {
+   "name": "radio releases looked up per fetch",
+   "group": "recommendations",
+   "value": "one per release a fetch brings, at most 60, 8 in the air",
+   "source": "src/qobuz.rs UPSTREAM_RADIO_ALBUMS_LOOKED_UP = UPSTREAM_RADIO_CAP and UPSTREAM_LOOKUPS_IN_FLIGHT = 8; the cap is one per distinct release a radio fetch can bring, not a design choice"
+  },
+  {
+   "name": "search list rebuilds per 120 frames, before 1.14.0",
+   "group": "search",
+   "value": 120,
+   "source": "src/app.rs search_screen ran the whole search pass on every frame the window drew; measured with --search-check over ~/.cache/resonance/library-9173730.json: 183.5 ms of searching for 120 frames, i.e. ~1.5 ms every frame"
+  },
+  {
+   "name": "search list rebuilds per 120 frames, with the cache",
+   "group": "search",
+   "value": 1,
+   "source": "src/app.rs SearchCache::refreshed — same --search-check run: 1.5 ms for 120 frames; pinned by catalog::tests::the_result_list_is_built_once_however_many_frames_are_drawn"
+  },
+  {
+   "name": "when the window asks for another frame",
+   "group": "ui",
+   "value": "playing, a worker in flight, a cover arriving, a screenshot run",
+   "source": "src/app.rs update() — the repaint is no longer requested unconditionally, so an idle window is not redrawn at the display's rate"
+  },
+  {
+   "name": "upstream releases one fetch brings (live run)",
+   "group": "recommendations",
+   "value": "57 releases: 42 offered as albums, 15 singles and EPs left out, 0 held back",
+   "source": "resonance --upstream-check against the signed-in account, 2026-11-10: 20 album seeds and 20 artist seeds, 95 candidate tracks in 3.2 s; the same run before the lookup cap was raised from 16 left 34 of 54 releases undescribed and held back"
+  },
+  {
+   "name": "audio gain, a value that is not a number",
+   "group": "audio",
+   "value": 0.0,
+   "unit": "gain",
+   "source": "libusbaudio.so nativeSetGain @ 0x60f4 — `fmaxnm s1, s0, s1` with s1 zeroed by `movi d1, #0`, so a NaN gain becomes 0.0 (checks/deep20/n_disasm_gain.txt); applied as src/audio.rs gain_rule, where `f32::clamp` would have passed the NaN through",
+   "estimated": false
+  },
+  {
+   "name": "phone build version",
+   "group": "version tracking",
+   "value": "1.28.0",
+   "source": "app/android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION and app/android/app/build.gradle.kts versionName/versionCode — the same number as app/Cargo.toml, so every copy states the same version; app/build-all.sh writes both phone numbers from Cargo.toml before it builds and `resonance --version-check` reads them back, which is the person's ask of 2026-11-13",
+   "note": "The phone copy is level as of 1.22.0: the ten rows that read 'not carried, on purpose' are all carried by the Kotlin sources now, and resonance --feature-check says so."
+  },
+  {
+   "name": "copies kept level",
+   "group": "version tracking",
+   "value": true,
+   "source": "One number for every copy: app/Cargo.toml (Linux and Windows, via src/version.rs) and app/android/.../Version.kt (phone and car). The desktop's About this build lists the phone copy beside the Linux and Windows ones (src/app.rs, 'WHERE THE FINISHED PROGRAM IS')."
+  },
+  {
+   "name": "phone copy path",
+   "group": "version tracking",
+   "value": "app/android/app/build/outputs/apk/debug/app-debug.apk",
+   "source": "app/android/build.sh assembleDebug — the APK Gradle writes for the phone and Android Auto build."
+  },
+  {
+   "name": "new discovery on the track shelf arrives as",
+   "group": "recommendations",
+   "value": "the whole release it came from, unless the setting turns that off",
+   "source": "src/taste.rs Tuning::album_level_new_discoveries (default true) and Recommender::shelf_entries; the same rule in the Android copy (app/android/.../taste/Taste.kt Recommender.shelfEntries, ShelfEntry.Release)"
+  },
+  {
+   "name": "engine settings kept as",
+   "group": "settings",
+   "value": "named templates, each a small JSON file that can be exported and read back",
+   "source": "src/settings.rs Settings/Template/Bundle (SCHEMA = 1); the Android copy keeps the same field names in app/android/.../data/Settings.kt (SETTINGS_SCHEMA = 1, exportBundle/importBundle), so a template written by one copy reads into the other."
+  },
+  {
+   "name": "starter templates",
+   "group": "settings",
+   "value": "Balanced, Adventurous, Comfortable",
+   "source": "src/settings.rs starter_templates(): Balanced = the defaults, Adventurous stretch 0.85 with EPs on, Comfortable stretch 0.15 keeping tracks single; the same three with the same numbers in the Android copy (app/android/.../taste/Tuning.kt starterTemplates())."
+  },
+  {
+   "name": "volume rule applied to the phone's player",
+   "group": "audio",
+   "value": "cap 1.0, floor 0.0, a gain that is not a number lands on 0.0",
+   "source": "libusbaudio.so nativeSetGain @ 0x60f4 (bytes 0x60f8-0x6114): fmaxnm against a zeroed register, then fcsel against 1.0. Carried to the phone as app/android/.../play/Gain.kt Gain.apply, whose test the_gain_rule_is_the_originals_cap_floor_and_nan_behaviour pins the NaN case."
+  },
+  {
+   "name": "the original's ranked list",
+   "group": "recommendations",
+   "value": "Top rated items — the rated play history, each item beside its item rating and the rating's working",
+   "unit": "list",
+   "source": "the list Lw27;->a returns (a List of Ljic(Lhm7 item, Lu27 rating)); its own name for it is the Lab screen's settings_lab_top_rated_items_title = \"Top rated items\" with settings_lab_top_rated_items_description = \"Display ranked user items\" (res/values strings, android-resources-read --type-name string --locale default, ev_1b79ca4a3a7b61df4b91dbfb81662f8c1682f279a904ff1542e24d01faa5080a). Shown by the desktop engine panel (app.rs scoring_panel, TOP_RATED_SHOWN), and produced by taste::top_rated_items (app/src/taste.rs) and the phone's taste/Taste.kt topRatedItems."
+  },
+  {
+   "name": "rated list order",
+   "group": "recommendations",
+   "value": "descending by the item rating (highest first)",
+   "unit": "order",
+   "source": "Lw27;->a sorts the list with Ljo2;->a1(List, Comparator) at classes3.dex code-unit 0170, the comparator being a Lsc6; made at 016b and built at 016d with selector id 2 (const/4 v5, 2 at 0021); selector 2's arm of Lsc6;->compare (classes3.dex code units 0218-0234) reads each element's Lu27;->a (the rating int) and calls Lng5;->v (Kotlin compareValues, i.e. a.compareTo(b)) as compareValues(rating(second), rating(first)) — the two ratings in reverse, which is a compareByDescending selector. Evidence: Lsc6;->compare ev_21e1b35a5d47c251c6ffb25496d8c830b673473361ea56c1c3eb6f8cd4128b03 (packed-switch 2 -> :0218), Lsc6; ev_c5099c322e942ad8fb7864874d34ce22e8d508917c40a3eb8a1e00d32399e882, Lw27;->a ev_da90b9dbf0fe382f0a4e1819fb904f91c9ea52997d4a5107663cf83657db31db (checks/deep21/o_w27_a.json). §22.5 recorded this direction as unresolved; it is resolved here. Implemented by taste::top_rated_items and Android Taste.kt topRatedItems, pinned by tests in app/src/taste.rs and android .../EngineTest.kt."
+  },
+  {
+   "name": "quick pick sleeves",
+   "group": "quick pick",
+   "value": 5,
+   "unit": "releases on the wheel",
+   "source": "this rebuild's own wheel, from the person's instruction of 2026-11-09 (“the top five suggested albums round a wheel”, CHANGELOG 1.9.0). Not a value read out of the original package: its own suggestions are a list, and its resources name no dial (res/values strings searched for dial/wheel/quick pick — no match). The phone copy states the same number as taste/Tuning.kt ALBUM_DIAL_SIZE, the desktop as src/dial.rs DIAL_SLEEVES.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick sleeve ring",
+   "group": "quick pick",
+   "value": 0.755,
+   "unit": "share of the wheel's radius",
+   "source": "this rebuild's own design, read off the phone copy's wheel (android/.../ui/Dial.kt) so the two copies draw the same wheel; stated once at the top of src/dial.rs as DIAL_SLEEVE_RING and pinned there by the test the_wheel_keeps_the_geometry_the_phone_uses.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick sleeve size",
+   "group": "quick pick",
+   "value": 0.4,
+   "unit": "share of the wheel's radius",
+   "source": "this rebuild's own design, read off the phone copy's wheel (android/.../ui/Dial.kt) so the two copies draw the same wheel; stated once at the top of src/dial.rs as DIAL_SLEEVE_SIZE and pinned there by the test the_wheel_keeps_the_geometry_the_phone_uses.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick centre screen",
+   "group": "quick pick",
+   "value": 0.575,
+   "unit": "share of the wheel's radius",
+   "source": "this rebuild's own design, read off the phone copy's wheel (android/.../ui/Dial.kt) so the two copies draw the same wheel; stated once at the top of src/dial.rs as DIAL_SCREEN and pinned there by the test the_wheel_keeps_the_geometry_the_phone_uses.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick centre hit",
+   "group": "quick pick",
+   "value": 0.6,
+   "unit": "share of the wheel's radius",
+   "source": "this rebuild's own design, read off the phone copy's wheel (android/.../ui/Dial.kt) so the two copies draw the same wheel; stated once at the top of src/dial.rs as DIAL_CENTRE_HIT and pinned there by the test the_wheel_keeps_the_geometry_the_phone_uses.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick sleeve corner",
+   "group": "quick pick",
+   "value": 0.16,
+   "unit": "share of a sleeve's side",
+   "source": "this rebuild's own design, read off the phone copy's wheel (android/.../ui/Dial.kt) so the two copies draw the same wheel; stated once at the top of src/dial.rs as DIAL_CORNER and pinned there by the test the_wheel_keeps_the_geometry_the_phone_uses.",
+   "estimated": true
+  },
+  {
+   "name": "quick pick wheel width",
+   "group": "quick pick",
+   "value": 380.0,
+   "unit": "points on screen",
+   "source": "this rebuild's own design (src/app.rs DIAL_SIDE): wide enough for a readable sleeve and an easy middle to hit, narrow enough to leave the shelf beside it on a laptop. The phone's wheel takes its width from the screen instead (fillMaxWidth + aspectRatio(1f)).",
+   "estimated": true
+  },
+  {
+   "name": "replacing a suggestion",
+   "group": "quick pick",
+   "value": "a button (Replace suggestion), never a gesture",
+   "unit": "",
+   "source": "the person's own instruction of 2026-11-13 (quoted in the row above). DIAL_WAVE_DRAG and the phone's WAVE_DRAG_SHARE are gone; the desktop's DialAction::ReplaceSuggestion is raised only by the button under the wheel and by the cards' own Replace suggestion link, and the phone's onWaveAway only by its PillAction(\"Replace suggestion\"). The action itself is unchanged: the release never comes back, its artist and genre fall with it, and another suggestion takes its place.",
+   "estimated": true
+  },
+  {
+   "name": "features every copy must keep",
+   "group": "feature registry",
+   "value": 35,
+   "unit": "features",
+   "source": "app/features.json (35 rows) as counted by app/src/features.rs's own constant `pub const REQUIRED_FEATURES: usize = 35`, asserted against the registry by features::tests::registry_is_complete_and_its_rows_are_answerable; 32 of the 35 are carried by both copies and 3 by one copy on purpose (see FEATURES.md). The value this row carried until 2026-11-13 (19) was stale; it grew 19 → 27 → 29 → 30 → 32 → 33 → 35, and each step is written in that constant's own doc comment"
+  },
+  {
+   "name": "audio stall window",
+   "group": "audio",
+   "value": 120,
+   "unit": "ms",
+   "source": "libusbaudio.so (arm64, sha256 1bf041f0a441a5cb821921db14dde553c49bcd1f44bc39b0751aea681d00fede), the audio thread FUN_00105150 @ 0x5150: `lVar18 = 0x78; if (299 < reaped) { lVar18 = 500; } if (lVar18 < elapsed_ms) { re-prime the four URBs }` — the window with no URB completion after which the original re-primes its pipeline. The desktop player waits the same window before it calls an output stalled, and wakes at it (`src/audio.rs` STALL_WINDOW_MS, stall_window_ms, the audio thread's recv_timeout). Evidence ev_2a358ae414680e9849ce89bba15b590a23a52525752d2450d0454d585fb0237a, checks/deep22/u_ps_5150.json."
+  },
+  {
+   "name": "audio stall window, lengthened",
+   "group": "audio",
+   "value": 500,
+   "unit": "ms",
+   "source": "the same function, FUN_00105150 @ 0x5150: once the run has reaped more than 299 URBs the window becomes 500 ms (`lVar18 = 500`). `src/audio.rs` STALL_WINDOW_MS[1]. Evidence ev_2a358ae414680e9849ce89bba15b590a23a52525752d2450d0454d585fb0237a, checks/deep22/u_ps_5150.json."
+  },
+  {
+   "name": "audio stall window lengthens after",
+   "group": "audio",
+   "value": 300,
+   "unit": "reaped buffers",
+   "source": "the same function, FUN_00105150 @ 0x5150: `if (299 < iVar7)` where iVar7 counts the URBs reaped in this run. `src/audio.rs` STALL_WINDOW_LONG_AFTER. Evidence ev_2a358ae414680e9849ce89bba15b590a23a52525752d2450d0454d585fb0237a, checks/deep22/u_ps_5150.json."
+  },
+  {
+   "name": "audio buffers in flight",
+   "group": "audio",
+   "value": 4,
+   "unit": "URBs",
+   "source": "libusbaudio.so, FUN_00105150 @ 0x5150 logs \"Primed %d/%d data URBs\" with 4 and hands probeStalledUrbs(fd, urbs, 4) the same four on the first prime and on every recovery (\"re-primed %d/%d data URBs\"); nativeUrbGeometry @ 0x616c returns a two-long array, and UrbSlot::alloc @ 0x4f34 sizes a slot's payload as (header + packet) × count. Recorded for comparison in `src/audio.rs` PIPELINE_URBS and quoted by --audio-check: an output opened through rodio has no ring of its own to size. Evidence ev_2a358ae414680e9849ce89bba15b590a23a52525752d2450d0454d585fb0237a, checks/deep22/u_ps_5150.json, ev_935a5b90a82c9ab8f8544ece788b731ff2377d9fea651def5bc07e5bf4cc3325 (q/r)."
+  },
+  {
+   "name": "audio thread niceness",
+   "group": "audio",
+   "value": -16,
+   "unit": "nice",
+   "source": "libusbaudio.so, FUN_00105150 @ 0x5150 opens with `setpriority(PRIO_PROCESS, 0, -0x10)` and, if the kernel refuses it, logs \"setpriority(-16) failed: %s (continuing at default priority)\" and carries on. `src/audio.rs` AUDIO_THREAD_NICE, asked for by raise_audio_thread_priority() and ignored when refused. Evidence ev_2a358ae414680e9849ce89bba15b590a23a52525752d2450d0454d585fb0237a, checks/deep22/u_ps_5150.json."
+  },
+  {
+   "name": "live search debounce",
+   "group": "search",
+   "value": 0.4,
+   "unit": "s",
+   "estimated": true,
+   "note": "src/app.rs SEARCH_DEBOUNCE_S. The package holds no debounce of its own for the search box: the only debouncing class in the APK is the third-party reporter's (Lai/luciq/library/util/TaskDebouncer;, classes3.dex, beside 'Debounce timeout should not be negative'). The window is this rebuild's choice, so it is estimated rather than read out of the original."
+  },
+  {
+   "name": "shortest live search query",
+   "group": "search",
+   "value": 2,
+   "unit": "characters",
+   "estimated": true,
+   "note": "src/app.rs MIN_REMOTE_QUERY. One letter matches almost the whole catalogue; the original's own search box asks on submit, so there is no equivalent threshold to read."
+  },
+  {
+   "name": "live search replies kept",
+   "group": "search",
+   "value": 32,
+   "unit": "queries",
+   "estimated": true,
+   "note": "src/app.rs REMOTE_CACHE_QUERIES. The package keeps no reply cache for catalog/search; this is the rebuild's own brake, so that a query typed twice is not asked twice."
+  },
+  {
+   "name": "extra pull from Qobuz, minimum gap",
+   "group": "api",
+   "value": 30,
+   "unit": "s",
+   "estimated": true,
+   "note": "src/app.rs UPSTREAM_MIN_GAP_S. One pull is up to twenty album/suggest calls plus a radio call per artist seed; the package has no such interval to read, so this is the rebuild's own brake."
+  },
+  {
+   "name": "song cache ceiling",
+   "group": "playback",
+   "value": 5000000000,
+   "unit": "bytes",
+   "source": "DEX InternalStream(databaseName=stream, legacyIndexSecretKey=secretKeyDefault, folderName=stream, settingsCacheMaxSpaceKey=key.cache.max_space, defaultMaxSpace=5000000000) in classes3.dex (found this pass by searching the package's own strings) — the original's own default for its stream cache; src/cache.rs SONG_CACHE_BYTES, beside key.cache.path and key.cache.storage"
+  },
+  {
+   "name": "song files kept",
+   "group": "playback",
+   "value": 500,
+   "unit": "files",
+   "estimated": true,
+   "note": "src/cache.rs SONG_CACHE_FILES. The byte ceiling above is the original's; this count is the rebuild's own guard, so a folder of very short tracks cannot grow into thousands of files."
+  },
+  {
+   "name": "long press on a row",
+   "group": "ui",
+   "value": 0.5,
+   "unit": "s",
+   "estimated": true,
+   "note": "src/app.rs LONG_PRESS_S, held before a row's menu opens (a right-click opens it at once). Android's ViewConfiguration.getLongPressTimeout() is 500 ms and the original's rows use it — the DEX names getLongPressTimeout and LONG_PRESS beside onTrackLongClick/onAlbumLongClick/onArtistLongClick — but the timeout itself is the platform's, not an app constant, so this is estimated from the platform."
+  },
+  {
+   "name": "suggestion batches kept",
+   "group": "recommendations",
+   "value": 8,
+   "unit": "batches",
+   "estimated": true,
+   "note": "src/app.rs SUGGESTION_PAGES_KEPT — how far back the For you pages can be stepped. The original keeps no such list; it is this rebuild's answer to 'you should be able to go back and forth'."
+  },
+  {
+   "name": "wheel picking, inner ring",
+   "group": "quick pick",
+   "value": 0.3,
+   "unit": "share of the radius",
+   "estimated": true,
+   "note": "src/dial.rs DIAL_SCRUB_MIN — inside this share of the radius the pointer is over the round screen, so a held pointer does not change the selection there (the middle is the one thing you tap to play). The button may still go *down* there: that is the start of the gesture the person asked for on 2026-11-13 (*\"finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center\"*), and the moving does the picking."
+  },
+  {
+   "name": "wheel picking, outer edge",
+   "group": "quick pick",
+   "value": "none — a held pointer keeps picking past the rim",
+   "unit": "",
+   "estimated": true,
+   "note": "src/dial.rs: DIAL_OFF_RING no longer exists. Past the rim the wheel used to stop picking because letting go out there threw the sleeve away; that gesture was removed on 2026-11-13 at the person's own request (*\"the swipe to wave off should be removed, because it's fucking annoying. We still need a 'replace this suggestion'-action though, but it should just be a button.\"*), so on_the_ring() has no outer bound and a held pointer keeps bringing the sleeve it is over to the middle."
+  },
+  {
+   "name": "wheel width in the For you shelf",
+   "group": "quick pick",
+   "value": 320.0,
+   "unit": "points",
+   "estimated": true,
+   "note": "src/app.rs DIAL_SIDE_IN_SHELF — the wheel is drawn smaller at the top of For you than on the Quick pick page of its own (DIAL_SIDE = 380), so the For you playlist under it is on the same screen."
+  },
+  {
+   "name": "queue page groups",
+   "group": "playback",
+   "value": "Upcoming",
+   "source": "res/values strings player_queue_tab_title = 'Queue', player_queue_previous_items = 'Previous', player_queue_current_item = 'Current', player_queue_next_items = 'Upcoming'; the rebuild's queue page draws the same three groups in the same words"
+  },
+  {
+   "name": "reordering a queue row",
+   "group": "playback",
+   "value": "Drag queue item",
+   "source": "res/values player_content_desc_drag = 'Drag queue item' — the original's own gesture for moving a queued track; a window has no drag onto a list, so src/app.rs queue_move offers the same with two buttons"
+  },
+  {
+   "name": "adding a track to the queue",
+   "group": "playback",
+   "value": "Added to queue.",
+   "source": "res/values notify_added_to_queue = 'Added to queue.', options_action_addToQueue = 'Add to play queue', options_action_readAfter = 'Play next'"
+  },
+  {
+   "name": "the end of a queue",
+   "group": "playback",
+   "value": "Nothing else is queued up",
+   "source": "res/values error_message_end_of_playlist = 'Nothing else is queued up' — said on the status line when a finished track has nothing behind it"
+  },
+  {
+   "name": "buffering state name",
+   "group": "playback",
+   "value": "isBuffering",
+   "source": "res/values tracking_player_issue_player_status_buffering = 'isBuffering'; the DEX holds the player's own stalled-buffering lines ('Player stuck buffering and not loading for ', 'Player stuck buffering with no progress for '). src/audio.rs is_buffering and src/app.rs Mark::Buffering are this rebuild's reading of it"
+  },
+  {
+   "name": "clearing the cache leaves behind",
+   "group": "settings",
+   "value": "downloads and library",
+   "source": "res/values settings_player_storage_delete_cache_warning_button = 'Clear cache', …_desc = \"This will free up space by removing temporary files. Your downloads and library won't be affected.\", …_warning = 'Clear app cache?', settings_player_storage_cache_max = 'Max cache size', settings_player_storage_title = 'Storage & cache'"
+  },
+  {
+   "name": "the release a track came from",
+   "group": "ui",
+   "value": "See Release",
+   "source": "res/values track_option_seeAlbum = 'See Release' — the long-press menu entry that takes you to the release an item came from, which is the first thing the person asked for on 2026-11-12"
+  },
+  {
+   "name": "the artist behind a track or release",
+   "group": "ui",
+   "value": "Go to artist page",
+   "source": "res/values library_go_to_artist_page = 'Go to artist page'; album_view_artist_button = 'See Artist' on a release's own page — the second half of the same ask"
+  },
+  {
+   "name": "a release is called a",
+   "group": "search",
+   "value": "Releases",
+   "source": "res/values results_category_albums = 'Releases' — the original's own word for albums in its search results"
+  },
+  {
+   "name": "the For you mixes Qobuz builds",
+   "group": "recommendations",
+   "value": "DailyQ",
+   "source": "res/values daily_mix_title = 'DailyQ', weekly_mix_title = 'WeeklyQ', welcome_mix_title = 'WelcomeQ', custom_mix_title = 'Custom Mix', tip_add_mix_to_playlists_subtitle = 'It updates over time, but you can keep the current tracks by creating a playlist' — the account's own For-you playlists, listed on the For you screen when it holds them"
+  },
+  {
+   "name": "suggestion request limit, mix (the account's For you playlist)",
+   "group": "recommendations",
+   "value": 100,
+   "unit": "tracks",
+   "source": "Ls6g;->c(Ljava/util/ArrayList;Li63;)Ljava/lang/Object; const/16 v6, 0x64 at classes3.dex code-unit 00a3, passed to the same Lir4;-><init>(int, ArrayList, List). Ls6g is the Mix repository: Ls6g;->d steps over MixType$Welcome and calls Lfx9;->a(MixType), and Ley9;->a(MixType) calls Ls6g. Used by taste::SUGGESTION_LIMIT_MIX and SUGGESTION_BATCH (the For you page)."
+  },
+  {
+   "name": "queued or playing tracks excluded from a suggestion batch",
+   "group": "recommendations",
+   "value": true,
+   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex code-units 00a1-00e3 keeps a returned track only while its id is not in ir4->b (listenedTracksIds) and not in ir4->c (tracksToAnalyse); Lcx8;->f code-units 0020-003d fills listenedTracksIds from the play queue's last 300 entries. Implemented by taste::EXCLUDE_QUEUED_TRACKS and Recommender::suggest_skipping, fed by app::suggestion_exclusions."
+  },
+  {
+   "name": "seed tracks excluded from a suggestion batch",
+   "group": "recommendations",
+   "value": true,
+   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex: after the listened-ids pass (code-units 0067-007d) the reply is filtered a second time against ir4->c (tracksToAnalyse) at code-units 0094-00ca - each seed's Lpbf;->a:J track id is collected and List.contains rejects the match, so a track the request was seeded with is never returned. The seeds are built by Ls6g;->c (code-units 0053-009a: track id, artist, GenreDomain, label into Lpbf;-><init>(JJJJ)) and by Lcx8;->f (code-units 0069-00a0, takeLast(5) of the play queue). Implemented by taste::EXCLUDE_SEED_TRACKS + taste::seed_track_ids (the TRACKS_TO_ANALYSE youngest distinct history tracks), fed into app::suggestion_exclusions."
+  },
+  {
+   "name": "the mix request's seeds and listened list",
+   "group": "recommendations",
+   "value": "one TrackToAnalyse per given track; listened list empty",
+   "source": "Ls6g;->c(Ljava/util/ArrayList;Li63;) classes3.dex code-units 0043-00a7: each pbf is built from the track's own id, its artist (TrackDomain.x, else the album's t), its record's genre (AlbumDomain.W GenreDomain.a) and its record's label (AlbumDomain.u), all through Leke;->e(String); the request is built with the empty-list constant Lbw4;->a as the listened list, so the mix is 'a hundred like these tracks'."
+  },
+  {
+   "name": "the four ids a track is analysed by",
+   "group": "recommendations",
+   "value": "track id, artist id, genre id, label id",
+   "source": "com.qobuz.android.data.remote.request.TrackToAnalyse fields a-d, four longs (classes3.dex), built at Ls6g;->c 0043-009a and at Lcx8;->f 0076-00a3; the same four dimensions the rebuild's taste weights score (genre, artist, label, parent genre, era)."
+  },
+  {
+   "name": "version every copy states",
+   "group": "feature parity",
+   "value": "1.28.0",
+   "unit": "",
+   "source": "app/Cargo.toml (the one place the number is chosen) + android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION + android/app/build.gradle.kts versionName + app/src/version.rs PHONE_VERSION_CODE; app/build-all.sh writes all three phone-side numbers from Cargo.toml before it builds, and `resonance --version-check` reads them back and fails while a copy is behind (the person's ask of 2026-11-13)"
+  },
+  {
+   "name": "phone versionCode for 1.28.0",
+   "group": "feature parity",
+   "value": 12800,
+   "unit": "",
+   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 12800` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
+  },
+  {
+   "name": "copies whose version is read back",
+   "group": "feature parity",
+   "value": 3,
+   "unit": "",
+   "source": "src/version.rs copy_versions() reads three files: Cargo.toml ('version'), android/app/src/main/java/com/resonance/music/Version.kt ('BUILD_VERSION') and android/app/build.gradle.kts ('versionName' and 'versionCode'). A file that is not beside the program is left out rather than guessed at, and `--version-check` says so"
+  },
+  {
+   "name": "every copy's version is checked, not assumed",
+   "group": "feature parity",
+   "value": true,
+   "unit": "",
+   "source": "src/main.rs cmd_feature_check — the one command app/build-all.sh runs before it builds anything — now prints version::parity_lines() and exits non-zero when a copy disagrees, exactly as it already did for a missing feature; src/main.rs cmd_version_check is the same check on its own (`resonance --version-check`); version::tests::every_copy_states_the_same_version runs it on every build"
+  },
+  {
+   "name": "whole number the phone's version derives",
+   "group": "feature parity",
+   "value": "major*10000 + minor*100 + patch",
+   "unit": "",
+   "estimated": true,
+   "note": "This project's own convention, not the original's: Android wants one rising whole number, and the original app's own versionCode (from its 10.1.3.0-26102008 build name) is a different figure in a different scheme and is not reusable. The rule is written in two places that must agree — src/version.rs version_code() and app/build-all.sh — and pinned by version::tests::the_store_number_follows_the_version."
+  },
+  {
+   "name": "phone For you page size",
+   "group": "recommendations",
+   "value": 100,
+   "unit": "tracks",
+   "source": "the original's own mix request: Ls6g;->c(Ljava/util/ArrayList;Li63;) in classes3.dex, const/16 v6, 0x64 at code-unit 00a3 (re-read this pass from checks/deep23/m_s6g_c.json, instructions 00a3 const/16 v6, 0x64 and 00a7 invoke-direct Lir4;-><init>(ILjava/util/ArrayList;Ljava/util/List;)); carried by android taste/Taste.kt SUGGESTION_LIMIT_MIX and used as SUGGESTION_BATCH"
+  },
+  {
+   "name": "phone autoplay fill",
+   "group": "recommendations",
+   "value": 50,
+   "unit": "tracks",
+   "source": "Lcx8;->f(Ljava/lang/Object;) in classes3.dex, const/16 v6, 0x32 at code-unit 00a9 with the tracking name 'Autoplay' at 00cf/00df (checks/deep23/m_cx8_f.json); carried by android taste/Taste.kt AUTOPLAY_LIMIT"
+  },
+  {
+   "name": "phone queued tracks excluded from a suggestion batch",
+   "group": "recommendations",
+   "value": true,
+   "unit": "",
+   "source": "Lfr4;->a(Lir4;Li63;) in classes3.dex rejects on List;->contains at code-unit 0074 (listened ids) and ArrayList;->contains at 00c7 (tracksToAnalyse) — both re-read this pass in checks/deep23/m_fr4_a.json; carried by android taste/Taste.kt EXCLUDE_QUEUED_TRACKS/EXCLUDE_SEED_TRACKS, fed by Repository.setQueueExclusions"
+  },
+  {
+   "name": "phone seed tunes never offered back",
+   "group": "recommendations",
+   "value": true,
+   "unit": "",
+   "source": "the second pass of the same Lfr4;->a (code-units 0094-00ca against ir4->c tracksToAnalyse); android taste/Taste.kt EXCLUDE_SEED_TRACKS + seedTrackIds"
+  },
+  {
+   "name": "phone suggestion pages kept",
+   "group": "recommendations",
+   "value": 8,
+   "unit": "pages",
+   "source": "estimated — the desktop copy's own SUGGESTION_PAGES_KEPT, kept identical so the two copies page the same way; the original keeps its batches in the Mix repository and no count was found in the package"
+  },
+  {
+   "name": "phone song cache ceiling",
+   "group": "playback",
+   "value": 5000000000,
+   "unit": "bytes",
+   "source": "the original's own stream-cache default, InternalStream(... settingsCacheMaxSpaceKey=key.cache.max_space, defaultMaxSpace=5000000000) in classes3.dex; android play/SongCache.kt CACHE_BYTES, handed to Media3's LeastRecentlyUsedCacheEvictor so the oldest files go first"
+  },
+  {
+   "name": "phone cache key",
+   "group": "playback",
+   "value": "customCacheKey",
+   "unit": "",
+   "source": "this rebuild's own choice: Qobuz signs a fresh URL (with its own expiry) for every track/getFileUrl, so keying the cache on the address would never be a hit — play/PlaybackService.kt sets MediaItem customCacheKey to the track's media id plus the quality, and Media3's CacheDataSource uses it, so a repeat play is read off the card"
+  },
+  {
+   "name": "phone buffering state",
+   "group": "playback",
+   "value": "Player.STATE_BUFFERING",
+   "unit": "",
+   "source": "res/values tracking_player_issue_player_status_buffering = 'isBuffering', read out of the package this pass with aapt2 (string #3976); android ui/Playback.kt sets buffering on STATE_BUFFERING and rows, the player bar and the full player draw ui/Screens.kt BufferingArc instead of a play icon"
+  },
+  {
+   "name": "phone live search debounce",
+   "group": "search",
+   "value": 0.4,
+   "unit": "s",
+   "source": "the desktop copy's SEARCH_DEBOUNCE_S, carried identically by android data/Brakes.kt (and the AppModel's own delay before it asks Qobuz)"
+  },
+  {
+   "name": "phone live search replies kept",
+   "group": "search",
+   "value": 32,
+   "unit": "queries",
+   "source": "the desktop copy's REMOTE_CACHE_QUERIES; android data/Brakes.kt + Repository.rememberRemote, an insertion-ordered LinkedHashMap whose oldest entry goes first"
+  },
+  {
+   "name": "phone shortest live search query",
+   "group": "search",
+   "value": 2,
+   "unit": "characters",
+   "source": "the desktop copy's MIN_REMOTE_QUERY; android data/Brakes.kt"
+  },
+  {
+   "name": "phone extra pull from Qobuz, minimum gap",
+   "group": "api",
+   "value": 30,
+   "unit": "s",
+   "source": "the desktop copy's UPSTREAM_MIN_GAP_S; android data/Brakes.kt + Repository.discover(), which refuses a second pull inside the gap and says how long is left"
+  },
+  {
+   "name": "phone wheel thumb-down threshold",
+   "group": "quick pick",
+   "value": 0.3,
+   "unit": "share of the radius",
+   "source": "the desktop copy's dial::DIAL_SCRUB_MIN (0.30); android ui/Dial.kt DIAL_SCRUB_MIN, used for the drag start that picks a sleeve by dragging round the rim"
+  },
+  {
+   "name": "phone long press on a row",
+   "group": "ui",
+   "value": "onLongClick",
+   "unit": "",
+   "source": "the original's own gesture (its rows carry onTrackLongClick / onAlbumLongClick); android ui/Screens.kt combinedClickable onLongClick, opening RowMenuSheet with the original's own entries — Play, Play next (options_action_readAfter), Add to play queue (options_action_addToQueue), See Release (track_option_seeAlbum), Go to artist page (library_go_to_artist_page), See Artist (album_view_artist_button)"
+  },
+  {
+   "name": "phone queue groups",
+   "group": "ui",
+   "value": "Upcoming",
+   "unit": "",
+   "source": "res/values read out of the package with aapt2 this pass: 'Upcoming' (string #3141), 'Current' (#3449), 'Previous' (#3452), 'Queue' (#3453), 'Queue actions' (#3451) and 'These actions apply to all tracks in your queue: previous, current, and upcoming.' (#3450); android ui/Screens.kt QueueScreen draws the same three groups in the same words"
+  },
+  {
+   "name": "phone clearing the cache leaves behind",
+   "group": "settings",
+   "value": "clearSongs",
+   "unit": "",
+   "source": "res/values read out of the package with aapt2 this pass: settings_player_storage_title = 'Storage & cache', settings_player_storage_cache_max = 'Max cache size', settings_player_storage_cache_desc = \"We'll automatically clear older files when you reach this limit.\", ..._delete_cache_warning = 'Clear app cache?', ..._button = 'Clear cache', ..._desc = \"This will free up space by removing temporary files. Your downloads and library won't be affected.\" — play/SongCache.kt clearSongs empties only the song folder and clearAll empties the cache folder; the downloads, the library copy and the sign-in (the app's own preferences) are not touched"
+  },
+  {
+   "name": "rating settings in force",
+   "group": "recommendations",
+   "value": "the original's defaults (7, 7L, 5, 30, 4, 2, 3) unless ITEM_RATING_SETTINGS_PREFS is present",
+   "source": "§62: taste::DEFAULT_RATING_SETTINGS is ItemRatingSettings;-><clinit>()V's singleton (classes3.dex offsets 000b-0013); main() calls taste::set_rating_settings(taste::RatingSettings::load()) before anything scores, exactly as the original's Lsu0;->U fills the settings the engine is handed. `resonance --rating-settings` prints the seven in force"
+  },
+  {
+   "name": "streams signed while a queue is built",
+   "group": "playback",
+   "value": false,
+   "source": "play/PlaybackService.kt onAddMediaItems hands the player the queue plan (play/QueuePlan.kt), which is pure text: no track is signed while the queue is built. The signing call is play/MediaResolver, run once per track as that track is opened. Measured on the Android emulator with the account signed in, 2026-11-13: while the queue was being signed, a play of the hundred-track For-you page left the player at state NONE for over a minute with a hundred connections to www.qobuz.com open at once, then STOPPED with nothing played (app_shots/playtest/before-04-played.png, before-05-stopped.png); after the change the same page enters BUFFERING within seconds and plays (after-01-plays.png, after-02-second-play.png)"
+  },
+  {
+   "name": "a queue row carries",
+   "group": "playback",
+   "value": "the app's own track address, never a signed Qobuz URL",
+   "source": "play/TrackUri.kt TrackUri.of (qobuz-track://track/<id>?fmt=<quality>) and play/QueuePlan.kt QueuePlan.rows"
+  },
+  {
+   "name": "phone stall window",
+   "group": "playback",
+   "value": 120,
+   "unit": "ms",
+   "source": "play/Stall.kt WINDOW_MS first entry, the phone's copy of the original's own window: libusbaudio.so (arm64) FUN_00105150 @ 0x5150 `lVar18 = 0x78; if (299 < iVar7) { lVar18 = 500; }` — the same two numbers src/audio.rs STALL_WINDOW_MS carries for the desktop. Applied by ui/Playback.kt watchForStall."
+  },
+  {
+   "name": "phone stall window, lengthened",
+   "group": "playback",
+   "value": 500,
+   "unit": "ms",
+   "source": "play/Stall.kt WINDOW_MS second entry: FUN_00105150 @ 0x5150 sets `lVar18 = 500` once more than 299 buffers have been reaped in the run"
+  },
+  {
+   "name": "phone stall window lengthens after",
+   "group": "playback",
+   "value": 300,
+   "unit": "reaped buffers",
+   "source": "play/Stall.kt WINDOW_LONG_AFTER: `if (299 < iVar7)` in FUN_00105150 @ 0x5150"
+  },
+  {
+   "name": "a track that made no sound says why",
+   "group": "playback",
+   "value": true,
+   "unit": "",
+   "source": "play/MediaResolver.kt signOrSay records the reason in play/PlaybackFault and throws IOException so ExoPlayer reports it for that one track; play/PlaybackService.kt onPlayerError records the player's own reason too; ui/Playback.kt `fault` is drawn as 'no sound — …' by ui/App.kt MiniPlayer and ui/Screens.kt PlayerScreen"
+  },
+  {
+   "name": "phone stream cache ceiling",
+   "group": "playback",
+   "value": 5000000000,
+   "unit": "bytes",
+   "source": "play/SongCache.kt CACHE_BYTES = 5_000_000_000, the original's own InternalStream defaultMaxSpace, with LeastRecentlyUsedCacheEvictor; src/cache.rs SONG_CACHE_BYTES on the desktop. The cache sits over the signing, so a song already on the card is played without a signature at all (measured on the emulator: the same page played a second time was PLAYING with a full buffer at +4 s)."
+  },
+  {
+   "name": "search facet dimensions",
+   "group": "search",
+   "value": "section, author, genre",
+   "unit": "",
+   "source": "com.qobuz.android.data.remote.magazine.dto.SearchFacetsDto (classes3.dex): three List fields a/b/c, its toString prints 'SearchFacetsDto(section=…, author=…, genre=…)' and its getters are getSection/getAuthor/getGenre. Applied by src/search.rs FACET_DIMENSIONS; drawn by src/app.rs as by_kind (section), by_author (author) and by_genre (genre)."
+  },
+  {
+   "name": "a search facet entry",
+   "group": "search",
+   "value": "one value with its count",
+   "unit": "",
+   "source": "com.qobuz.android.data.remote.magazine.dto.SearchFacetDto (classes3.dex): fields value:String (a) and total:Integer (b), toString 'SearchFacetDto(value=…, total=…)'; its Moshi adapter writes the keys 'value' and 'total'. The rebuild's by_author / by_genre are exactly this pair."
+  },
+  {
+   "name": "audio quality name, MP3",
+   "group": "audio",
+   "value": "MP3",
+   "unit": "",
+   "source": "string resource audio_quality_mp3 (res/values); applied by src/qobuz.rs quality_name(5) in FileUrl::quality_label, so the player bar uses the original's own tier name"
+  },
+  {
+   "name": "audio quality name, CD",
+   "group": "audio",
+   "value": "16 Bit / 44.1 kHz",
+   "unit": "",
+   "source": "string resource audio_quality_cd (res/values); applied by src/qobuz.rs quality_name(6)"
+  },
+  {
+   "name": "audio quality name, 96 kHz",
+   "group": "audio",
+   "value": "24 Bit / 96 kHz",
+   "unit": "",
+   "source": "string resource audio_quality_hires_96 (res/values); applied by src/qobuz.rs quality_name(7)"
+  },
+  {
+   "name": "audio quality name, 192 kHz",
+   "group": "audio",
+   "value": "24 Bit / 192 kHz",
+   "unit": "",
+   "source": "string resource audio_quality_hires_192 (res/values); applied by src/qobuz.rs quality_name(27)"
+  },
+  {
+   "name": "the queue row's own fields",
+   "group": "playback",
+   "value": "uuid, remoteId, trackId, trackingContextUuid, isrc, title, album, albumId, albumArt, artist, artistId, playlistId, duration, genreId, genreName, labelId, explicit, sample, preview, playable, suggested, trackingSource, releaseDate, containerType, containerId, playlistTrackId",
+   "unit": "",
+   "source": "com.qobuz.android.media.domain.model.player.state.queue.MediaQueueItem (classes3.dex): its toString() prints exactly these 26 names in this order (fields a…z) and its <init> takes them in the same order; the five booleans (explicit, sample, preview, playable, suggested) are fields q…u. Confirms MECHANICS.md §64.2's c/k/n/p = trackId/artistId/genreId/labelId, read out with android-method-show this session."
+  },
+  {
+   "name": "usb frame budget",
+   "group": "audio",
+   "value": 8000,
+   "unit": "us",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `8000 / intervalUs` (`0x1f40`); the module's frames-per-URB rule is built on it"
+  },
+  {
+   "name": "usb interval",
+   "group": "audio",
+   "value": "base << (bInterval - 1), bInterval clamped to [1, 16]",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `uVar2 = iVar14 << ((uVar1 - 1) & 0x1f)` with `uVar1` clamped 1–16; carried by src/audio.rs usb_interval_us (USB_BINTERVAL_MIN/MAX)"
+  },
+  {
+   "name": "usb frames per interval",
+   "group": "audio",
+   "value": "sampleRate × intervalUs / 1,000,000",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `uVar13 = sampleRate * intervalUs * 0x4000` and `0x3d0900000 = 0x4000 × 1,000,000`, so the quotient is exactly frames-per-interval; carried by src/audio.rs usb_frames_per_interval"
+  },
+  {
+   "name": "usb frames per urb",
+   "group": "audio",
+   "value": "(8000/intervalUs, at least 1, plus 2) rounded down to a multiple of 3 — 66 at 125 µs, 9 at 1000 µs",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `if (uVar1 < 2) uVar1 = 1; uVar1 = uVar1 + 2; uVar1 = uVar1 - (uVar1 + ((uVar1 & 0xff) / 3) * -3 & 0xff);` — the round-down-to-×3 of the `extraFrames/URB` the module logs; carried by src/audio.rs usb_frames_per_urb"
+  },
+  {
+   "name": "usb packet size",
+   "group": "audio",
+   "value": "frames-per-interval × bytesPerFrame",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `__s[2] = (int)(uVar13 / 0x3d0900000) * param_7`; carried by src/audio.rs usb_packet_size"
+  },
+  {
+   "name": "usb nominal rate, Q14",
+   "group": "audio",
+   "value": "frames-per-interval << 14",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `__s[0x6c] = uVar13 / 1000000` (`0x4000` is one whole frame), logged as `nominalQ14=0x%06x`; carried by src/audio.rs usb_nominal_q14"
+  },
+  {
+   "name": "usb ring capacity",
+   "group": "audio",
+   "value": "max(65536, sampleRate × bytesPerFrame)",
+   "unit": "",
+   "source": "libusbaudio.so (arm64) nativeInit @ 0x49cc: `uVar12 = sampleRate * bytesPerFrame; if (uVar12 < 0x10001) uVar12 = 0x10000;`, then the ring is `operator_new__(uVar12)` and logged as `ringCapacity=%zu`; carried by src/audio.rs usb_ring_capacity (USB_RING_MIN_BYTES)"
+  },
+  {
+   "name": "what a stretch is",
+   "group": "recommendations",
+   "value": "a track the history has never launched, by an artist it has never played",
+   "unit": "",
+   "estimated": true,
+   "note": "src/taste.rs artist_outside_the_listening, used by both shelves' own 'stretch' label and by both stretch slices; android taste/Taste.kt artistOutsideListening. This rebuild's own rule, not a value read out of the original: the original posts a DynamicSuggestionsRequest to dynamic/suggest and its ranking is server-side (unk_0b25207ccc4c2b8d). It replaces the old test — distance from the profile measured with the search index's rarity weight — which is what made the albums the person plays most come back as stretches (their report of 2026-11-13)."
+  },
+  {
+   "name": "a stretch is never a record you have played",
+   "group": "recommendations",
+   "value": "true",
+   "unit": "",
+   "source": "the person's own report of 2026-11-13: *\"I'm getting suggestions as 'stretch' that are from albums that I played the most of almost all so not sure what is happening there\"*. libusbaudio-style reading: the old slice ranked the whole catalogue by `1 - near` (near = the profile's affinity × Idf's `ln(n/(1+df))`, max(0.05)) and took the far end; ties fell back to the score order, whose head is the engine's favourites, so the records somebody plays most were handed over as the most unfamiliar music. Pinned by taste::tests::a_record_from_an_artist_you_play_most_is_never_a_stretch."
+  },
+  {
+   "name": "a batch the stretch cannot fill",
+   "group": "recommendations",
+   "value": "is filled from the near list, left unmarked",
+   "unit": "",
+   "estimated": true,
+   "note": "src/taste.rs suggest_skipping / suggest_albums and android taste/Taste.kt: a batch is never handed over short, which is the rule the original's own filter Lfr4;->a follows for the tracks it may not offer (queued ones are replaced rather than dropped, features.json 'a suggestion never repeats what is already queued'). The fill honours the per-artist ceiling and is never called a stretch."
+  },
+  {
+   "name": "familiarity is asked of",
+   "group": "recommendations",
+   "value": "the person's own play history, never the catalogue's rarity count",
+   "unit": "",
+   "source": "Lw27;->a (classes3.dex offsets 00ec-0170) is the count of launches and plays this asks — the same counts the popularity/fatigue term already uses (item_rating 0..900); the rarity weight it replaced is Idf::build's `ln(n/(1+df)).max(0.05)` over the catalogue. Read together in src/taste.rs launch_and_play_counts + artist_outside_the_listening."
+  },
+  {
+   "name": "the wheel's held button may go down",
+   "group": "quick pick",
+   "value": "anywhere on the wheel, the middle included",
+   "unit": "",
+   "source": "the person's own instruction of 2026-11-13: *\"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\"*. src/dial.rs reads the pointer's position while `resp.dragged()` (it needs no memory of where the press began), and android ui/Dial.kt's onDragStart no longer refuses a landing inside DIAL_SCRUB_MIN — it only picks at once when the finger lands on the ring."
+  },
+  {
+   "name": "letting go of the wheel",
+   "group": "quick pick",
+   "value": "nothing — the selection stands",
+   "unit": "",
+   "source": "the same instruction: the sleeve the middle is showing is the selected one and stays selected. A press that never moved (egui's own click) inside DIAL_CENTRE_HIT still plays; the drag-off wave-off that letting go used to trigger is gone."
+  },
+  {
+   "name": "what the phone reads from the sign-in return",
+   "group": "sign-in",
+   "value": "the whole address, not one query parameter",
+   "unit": "",
+   "source": "android MainActivity.handleIntent now calls OAuth.parseRedirect with `Intent;->getData()`'s whole string. This is what the original does with a deep link: QobuzDeepLinkActivity.onCreate reads `Landroid/content/Intent;->getDataString()` (classes.dex, code-unit 0076, evidence ev_d459cd16ebe0e889e5203d78e807e356b28008d98fb62c37e0a493233cfdd0c1) and hands the whole URI to its deep-link parser (com.airbnb.deeplinkdispatch). Reading only `code` dropped every other shape — a #code=… fragment, code_autorisation, a bare code — in silence."
+  },
+  {
+   "name": "shapes the phone's return reader accepts",
+   "group": "sign-in",
+   "value": "?query, #fragment, code, code_autorisation, state, error, a bare code",
+   "unit": "",
+   "source": "android net/Auth.kt OAuth.parseRedirect (unchanged this pass); it is now the *only* reader on the phone, reached both from the browser's return and from the paste box, so the two can no longer disagree."
+  },
+  {
+   "name": "what the phone's sign-in screen draws with no sign-in in flight",
+   "group": "sign-in",
+   "value": "the screen itself, saying so, with a Start sign-in button",
+   "unit": "",
+   "source": "android ui/App.kt SignInScreen: it used to `return` before drawing anything when signInUrl was null, which is a blank screen. Pinned by the screen's own words: 'No sign-in is in progress.'"
+  },
+  {
+   "name": "home-screen containers in discover/index",
+   "group": "recommendations",
+   "value": 9,
+   "unit": "containers",
+   "source": "com.qobuz.android.data.remote.discover.dto.DiscoverContainersDto — nine GenericContainerDto fields a..i (classes3.dex, ev_28ee598590d7e4860fc34e94eb383f779f5aec2c0b3ca189486930e82f01f398); the same nine keys DiscoverContainersDtoJsonAdapter;->e writes (ev_19a934ba44e6c70b1856e983b8ea1593ce064c1f54556637e39b901cec7b8394). Carried as qobuz::DISCOVER_CONTAINERS and used by qobuz::Discover::from_qobuz"
+  },
+  {
+   "name": "discover/index container keys",
+   "group": "recommendations",
+   "value": "playlists, playlists_tags, new_releases, qobuzissims, ideal_discography, most_streamed, press_awards, recent_releases, album_of_the_week",
+   "source": "DiscoverContainersDtoJsonAdapter;->e const-string keys, in the adapter's own order (classes3.dex, ev_19a934ba44e6c70b1856e983b8ea1593ce064c1f54556637e39b901cec7b8394). Carried as qobuz::DISCOVER_CONTAINER_KEYS and read by the third upstream source in qobuz::upstream_tracks"
+  },
+  {
+   "name": "releases the discover shelves may add per fetch",
+   "group": "recommendations",
+   "value": 24,
+   "unit": "releases",
+   "source": "qobuz::UPSTREAM_DISCOVER_ALBUMS — a cap of this rebuild's own, in the spirit of UPSTREAM_RADIO_CAP, so the curated shelves cannot crowd out the seeds the person's own plays produced"
+  },
+  {
+   "name": "discover/index reply root key",
+   "group": "api",
+   "value": "containers",
+   "source": "DiscoverDtoJsonAdapter;->e writes exactly `containers` (classes3.dex, ev_e26ec6cc5232aaae212b79cea49f4e96a0c36f1d65fca24c1b6ca383f9126f49)"
+  },
+  {
+   "name": "discover container shape",
+   "group": "api",
+   "value": "id, data",
+   "source": "GenericContainerDtoJsonAdapter;->e writes `id` then `data` (classes3.dex, ev_ac0619114957ae43c0534d1758eebd1a8993cde7c9b5d52e0946ac9df3b32874); the class holds a String and a V2GenericListDto (ev_29d48b9bd6b47f0814952d3be33306ca2f9de18e4e314fc6dbd1905188ce222a)"
+  },
+  {
+   "name": "featured playlist tag fields",
+   "group": "api",
+   "value": "position, name, slug, genre_id, color, stores",
+   "source": "FeaturedTagDtoJsonAdapter;->e const-string keys (classes3.dex, ev_fe9de15d7b1001a440a7094159c9e5eec886ff04cefd5c830dc3b2babe372a5d); the class fields a..f are int,String,String,int,String,String (ev_8f9a3a63bf144ab307448acb558e9b71f00355684f304de97d77aabb3a41fb5e)"
+  },
+  {
+   "name": "award record fields",
+   "group": "api",
+   "value": "id, name, image, awarded_at, magazine, releases, playlists, explore",
+   "source": "AwardDtoJsonAdapter;->e const-string keys (classes3.dex, ev_72b09ae8fe833e1f6e742b3e96e4acd8c41a02300879d7cabc759c8bc247f3d6)"
+  },
+  {
+   "name": "award magazine pair",
+   "group": "api",
+   "value": "name, value",
+   "source": "AwardMagazineDtoJsonAdapter;->e writes `name` then the paired value (classes3.dex, ev_7b0f191c20d743c3bc172ef513ce13b2490f1455dd359c69f7847f188f6caf8c)"
+  },
+  {
+   "name": "award release destinations",
+   "group": "api",
+   "value": "AlbumOfTheWeek, IdealDiscography, Qobuzissime",
+   "source": "AwardReleasesParams$AlbumOfTheWeek / $IdealDiscography / $Qobuzissime — each a Parcelable holding one TrackingPath (classes3.dex, ev_dbcbf2c9940fa2ba8f5a336e965d430a5fa07cb770152763657200babab5d6ba, ev_131674525ab7f9d4f495967eef897cd8ada046c3e6ff0bcb3db78f6c83eb8ad0, ev_c6bf8d3715f99132cc6edc6393697ddd62cc95178239bbd1bd32a8853b41dbcc)"
+  },
+  {
+   "name": "appId native function address",
+   "group": "auth",
+   "value": "0x7c0",
+   "unit": "arm64 entry",
+   "source": "Java_com_qobuz_android_mobile_app_security_NativeSecrets_appId in lib/arm64-v8a/libqobuzsecrets.so — functions-list ev_bea16b772d51dcb857e100bd043dea3b401f3bee1d2bfc277b02083e8bbcca80, pseudocode ev_105c1b6ba9533ffdc693b46f265ae41de882224bd29ffb327c1d5248c2e7074e; re-read this pass, unchanged (the same addresses qobuz.rs documents)"
+  },
+  {
+   "name": "appSecret / oAuthSecret native addresses",
+   "group": "auth",
+   "value": "0x844 / 0x980",
+   "unit": "arm64 entry",
+   "source": "…_NativeSecrets_appSecret @0x844 (pseudocode ev_db5527911b5444a2190d7d65508fc7d643d5b804f34e36594472c2c99ba430b7) and …_oAuthSecret @0x980 (ev_edcb9f77ef0dc4b97c5b713d282fdd2c33f1289c60335d06957b2c4f7f4c82fb), lib/arm64-v8a/libqobuzsecrets.so, functions-list ev_bea16b77…"
+  },
+  {
+   "name": "what the native readers say about an APK",
+   "group": "platform",
+   "value": "An Android app is not native machine code.",
+   "source": "native_strings_find and native_function_pseudocode both answer not_supported for the APK and for a bare .dex (checks/deep29/strings_settings.json, strings_suggest.json, pseudo_main.json), so the original's main program is read with the Android decoder at the locator class :: method @ code offset"
+  },
+  {
+   "name": "how much of a track is buffered before the decoder is handed it",
+   "group": "playback",
+   "value": 256,
+   "unit": "kB (× 1024)",
+   "estimated": true,
+   "note": "src/stream.rs FIRST_BYTES (`256 * 1024`). Estimated, and looked for first: the original leaves this to its player's load control, which is measured in milliseconds, and the class that decides it is not readable by name in the package — android-cli classes_find over the APK's 21 688 classes finds 3 matching \"media3.exoplayer\" (the `ExoPlayer` interface, `dash.DashMediaSource$Factory`, `image.ImageOutput`) and 0 matching \"LoadControl\" (evidence ev_f776e63dfd52dee3f81da08f471534068437426f55282e07b0ee718cf2776f4d, ev_705c21c9c66efe4b715de108c2653b721df8a4f59722d937a0b5168d46bc5c7e). Chosen small enough that the wait is a fraction of the original's own first-play time, large enough to hold a FLAC frame header, a few frames and a STREAMINFO block before any of it is decoded."
+  },
+  {
+   "name": "how long one read waits for bytes that have not arrived",
+   "group": "playback",
+   "value": 10,
+   "unit": "seconds",
+   "estimated": true,
+   "note": "src/stream.rs WAIT_LIMIT — this rebuild's own ceiling, so a stalled download fails with its reason on the player instead of holding the sound card's thread forever. Looked for in the original and not found as a value: its stall rule is the player's, 120 ms opening and 500 ms after 300 buffers (the `phone stall window` rows, read from libusbaudio.so FUN_00105150 @ 0x5150)."
+  },
+  {
+   "name": "a track's length while it is still arriving",
+   "group": "playback",
+   "value": "the reply's own Content-Length, not only what has arrived",
+   "source": "HTTP: the CDN's Content-Length header is taken before the download ends (src/stream.rs Feeder::promise_total). The rule behind it is the format's rather than a taste — a decoder acts on the length it is given, so \"only what has arrived\" is a wrong answer that stops a track in the middle. The original streams the same way: media3's CacheDataSource over a SimpleCache, so playback starts on the part of the file that has arrived (evidence ev_a62201376e6f77c0686e8a119bc45698393074f56a2ca74fe9e0b9a422a785e1, 132 references to that class's own methods inside the package)."
+  },
+  {
+   "name": "what a download that fails mid-track does",
+   "group": "playback",
+   "value": "reports the reason, once",
+   "source": "src/stream.rs — the shared buffer's own `failed` field carries the reason to the decoder rather than a silent half-track, the same rule this app's player fault already follows on both copies (see \"a track that made no sound says why\")"
+  },
+  {
+   "name": "the sign-in hand-off port",
+   "group": "sign-in",
+   "value": 43056,
+   "source": "src/handoff.rs HANDOFF_PORT, pinned by handoff::tests::the_handoff_port_is_not_a_redirect_port; deliberately not one of qobuz::REDIRECT_PORTS = 43051, 43052, 0, so the running window's listener and the browser redirect's own listener can never fight over one socket"
+  },
+  {
+   "name": "the most one handed-over line may be",
+   "group": "sign-in",
+   "value": 4096,
+   "unit": "bytes",
+   "estimated": true,
+   "note": "src/handoff.rs MAX_LINE — this rebuild's own cap. A return address is a few hundred characters; the cap is what stops anything else making the app allocate."
+  },
+  {
+   "name": "how long the sender waits for a window to answer",
+   "group": "sign-in",
+   "value": 1500,
+   "unit": "milliseconds",
+   "estimated": true,
+   "note": "src/handoff.rs DELIVER_TIMEOUT — this rebuild's own number. A window that is listening answers at once, so the wait only bounds the case where nothing is listening; the address is then still read by `--callback` or by the Account screen's paste box."
+  },
+  {
+   "name": "what a handed-over address is read by",
+   "group": "sign-in",
+   "value": "qobuz::parse_callback — the loopback URL, resonance://oauth, the original's own qobuzapp://, the fragment form, a bare query and a bare code",
+   "source": "src/handoff.rs's own header plus qobuz::parse_callback; the Account screen's paste path uses the same reader, so one path cannot understand a return that another drops. The original's own scheme is the manifest's `qobuzapp` (no host), read by QobuzDeepLinkActivity.onCreate's Intent;->getDataString() at code-unit 0076"
+  },
+  {
+   "name": "what lets a browser open the app with a return address",
+   "group": "sign-in",
+   "value": "--install-handler writes the desktop entry",
+   "source": "src/handoff.rs desktop_entry / entry_path / install_entry and main.rs' --install-handler — the desktop's equivalent of the manifest's <data android:scheme=\"qobuzapp\"/> intent filter, which is what makes a phone hand its own scheme back to the app"
+  },
+  {
+   "name": "the original's own service base url (apiBaseUrl)",
+   "group": "api",
+   "value": "https://www.qobuz.com/api.json/",
+   "source": "resource string `base_url`, id 0x7f1300be. Read at Lkm3;->u()Lhuc; classes3.dex code-units 0008 (const v0, 0x7f1300be) -> 000e (invoke-virtual Context;->getString) and stored in Lhuc;-><init> field a (iput-object 0006). Resource table read with android-resources-read --type-name string, ev_ef93ee4a5579f4b302c8e6ac19a3125246183f6575a9bac6c2b7148ed89efbca. Carried in src/qobuz.rs as API_ROOT"
+  },
+  {
+   "name": "the original's own service version (apiVersion)",
+   "group": "api",
+   "value": "0.2",
+   "source": "resource string `ws_version`, id 0x7f1309d6, code-units 0012 -> 0018, Lhuc; field b (iput-object 0008); same evidence as the base url. src/qobuz.rs API_VERSION: the `/0.2` in every request is this setting, not a hand-written literal"
+  },
+  {
+   "name": "the original's editorial cdn root (apiArcXpUrl)",
+   "group": "api",
+   "value": "https://qobuz-qobuz-prod.web.arc-cdn.net/arc/outboundfeeds/",
+   "source": "resource string `arc_url`, id 0x7f13007a, code-units 001c -> 0022, Lhuc; field c (iput-object 000a); same resource evidence. Carried in src/qobuz.rs as ARC_URL"
+  },
+  {
+   "name": "the original's image resizer root (arcXpResizerUrl)",
+   "group": "api",
+   "value": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/",
+   "source": "resource string `arc_resizer_url`, id 0x7f130079, code-units 0026 -> 002c, Lhuc; field d (iput-object 000c); same resource evidence. Carried in src/qobuz.rs as ARC_RESIZER_URL"
+  },
+  {
+   "name": "how a request path is spelled",
+   "group": "api",
+   "value": "{apiBaseUrl}{apiVersion}/{path}?app_id=…",
+   "source": "Lkm3;->u()Lhuc; joins the four resources and the three secrets into the one configuration object the whole client hangs off (ev_636db25fb3854ca5189810da8ff6154ab783ab602df45a4b801e2b73b9689365). src/qobuz.rs Api::url now spells {api_base()}/{path}, where api_base() is remote_configuration().base() — apiBaseUrl + apiVersion, joined the way the original joins them — pinned by qobuz::api_settings::a_request_url_is_the_two_settings_then_the_path"
+  },
+  {
+   "name": "the seven fields of the app's own configuration object",
+   "group": "api",
+   "value": "apiBaseUrl, apiVersion, apiArcXpUrl, arcXpResizerUrl, appId, appSecret, oAuthSecret",
+   "source": "Lhuc; fields a..g, iput-object 0006/0008/000a/000c/000e/0010/0012 in its <init>, named in that order by its toString (ev_8a1ef1490e0461c4f139d570222326b865fcc82b07c4b06091840fcded211d0f); src/qobuz.rs RemoteConfiguration / remote_configuration()"
+  },
+  {
+   "name": "the three secrets' function addresses, one per processor slice",
+   "group": "auth",
+   "value": "arm64-v8a 0x7c0 / 0x844 / 0x980; armeabi-v7a 0x52d / 0x5b5 / 0x6bd; x86_64 0x7f0 / 0x860 / 0x8f0; x86 0x710 / 0x7a0 / 0x850 (thunks; bodies sub_71f / sub_7af / sub_85f)",
+   "source": "native_functions_list + native_function_pseudocode on each slice of libqobuzsecrets.so (arm64-v8a sha256 3f435387497cf6d246f386a8f777ec9aa5b0f7e7074330f40c64eaf036355d8d, armeabi-v7a 7cd39f015f0cc7030497a15cea5d0228addec17d77821fd3aa90757910480dfe, x86_64 6456aabb85aa3a4ed33fb98946e0b9c4af4b3bce49a7da1abfb0486150234ce4, x86 a0abf7d6691f14b6ef626aba81b8eed35e02ce02f5c8aa89921442ecb7c5d2a6): arm64 ev_14dd1d2d33b7cefdc8f4cf36d44b300b9e5fc13fe48617040679a26d19c7b4b7 / ev_9260f7c7b023af64074788f80e1155295a19a3c8d5f8cf3bd91a9eb4ad32dd16 / ev_2dc6acf4fcd42c460ed1398be7958f7176a27309ca22c6f9b765ea1f571b29eb, armv7 ev_66b523e6e7ad319645e023fdfe7c6c55ecbeebac6ed3bee27ae263828d41a8e9 / ev_35760e8a9b080e0adaa40bd419737ce67685f109ee2b30fb13813f42913a206b / ev_e0af204fd45e5f5d024024ec20e40eafdc839d5f21529c00e8f1a3272dc4b74d, x86_64 ev_b402f748e3499be7fd40ac8e3f7a2b6cc2ea9a4d669c0ff1a75e7d7f0ed83f8e / ev_328481aecd02ca5b808bc931a0c31b20ff06d7d62d9764d1503f6a28458e4cad / ev_84f321b38d6c7e4b8ad8551a06e33dfa9fc404c011905147870c42a6f7710c2a, x86 ev_5df9fd41c5d43c19a44bdefd0420bfcf7815737bb1a9974a11ddbfd8399426b2 / ev_94aa44267ab98d9330d1db22d6c857a917efc491d664e95c46139e1148f20139 / ev_db7fee32c78ee0d88d63565f0554d1b14d7cbf9ab41af5ec9d0f5ec6d492ab74 / ev_8137469089ff0c44aadae36812e6acbed823e56d6dd7777707e121db8f466bc6"
+  },
+  {
+   "name": "the call each secret function makes with the string it assembles",
+   "group": "auth",
+   "value": "JNIEnv function-table slot 167 = NewStringUTF — offset 0x538 in the 64-bit slices, 0x29c in the 32-bit ones",
+   "source": "the pseudo-C of all twelve functions is `(**(code **)(*param_1 + 0x538))(param_1, <buf>)` (64-bit) or `+ 0x29c` (32-bit); 0x538 = 8 x 167 and 0x29c = 4 x 167 is the same JNIEnv slot at two pointer widths, which is what identifies it as NewStringUTF"
+  },
+  {
+   "name": "how the app id is stored in the original's library",
+   "group": "auth",
+   "value": "8 bytes `hjihmbbb` at .rodata 0x5d0 XOR 0x5b, then the literal '5' — nine characters",
+   "source": "Java_..._NativeSecrets_appId pseudo-C (arm64 0x7c0, armv7 0x52d, x86_64 0x7f0, x86 0x710 with the loader's own name s_hjihmbbb_00010450 for the word) plus native_bytes_show at 0x5d0 (arm64 ev_21bd6f2b85423cc183b56783d9ebe8d6cb6c0ed1937bee3871fda9c689ab574b, x86_64 ev_18b95b67ebe6dfe60c5c8f211cc672330908b2dc14f280edbce0e8c86396a4ef, x86 ev_54931f092cf7d2cb523f022b93da4196e0483a970c15d0115c4c6af975a776a0); all four decode to 312369995"
+  },
+  {
+   "name": "how the app secret is stored in the original's library",
+   "group": "auth",
+   "value": "32 bytes XOR 0x58 — .rodata 0x5e0+0x5f0 (x86_64), 0x460+0x470 (x86), a 64-bit word at 0x5e0 plus immediates (arm64), immediates only (armv7)",
+   "source": "Java_..._NativeSecrets_appSecret pseudo-C on all four slices (arm64 0x844, armv7 0x5b5, x86_64 0x860, x86 0x7a0/sub_7af); x86 operand bytes read with native_bytes_show ev_45056a4004d1fd0573af983a508bfb23e3c2a1e4866f06beee7ed35d37102fd5; all four decode to e79f8b9be485692b0e5f9dd895826368"
+  },
+  {
+   "name": "how the oAuth secret is stored in the original's library",
+   "group": "auth",
+   "value": "32 bytes XOR 0x59 — .rodata 0x601+0x611 (x86_64), 0x481+0x491 (x86), the words at 0x5c8 and 0x5d8 (arm64), immediates only (armv7)",
+   "source": "Java_..._NativeSecrets_oAuthSecret pseudo-C on all four slices (arm64 0x980, armv7 0x6bd, x86_64 0x8f0, x86 0x850/sub_85f); x86 operand bytes read with native_bytes_show ev_ebed51c805240203f392cb14fdf718a28d43974d02597b0cbc82c8a2244b0167; all four decode to 828193befd12dc579e9cc1d402d3be1e"
+  },
+  {
+   "name": "the app id and the oAuth secret travel together",
+   "group": "auth",
+   "value": "Ldvc;->a reads huc.e (app id) at 00ca and huc.g (oAuth secret) at 00cc",
+   "source": "android-method-show Ldvc;->a(Ldy5;Li63;)Ljava/lang/Object;, classes3.dex, 320 instructions, ev_d4a0ff8010442ad520b5b1969976720cbfbaf971c2439ab2d9e53319dd245202; the two iget-object instructions sit next to each other and feed the refresh call Lnuc;->b/c/e + Lhja;->c"
+  },
+  {
+   "name": "the token refresh's own field names",
+   "group": "auth",
+   "value": "refresh_token, accessToken, refreshToken, expiration, update_token_time",
+   "source": "const-string offsets 00e1 / 00ff / 0106 / 010d / 0161 in Ldvc;->a (classes3.dex), with its messages `Token update: ` 0006, `Unable to refresh access token` 0026, `Refresh token expired` 0158, `Missing local refresh token` 01c2, ev_d4a0ff8010442ad520b5b1969976720cbfbaf971c2439ab2d9e53319dd245202"
+  },
+  {
+   "name": "the Android package names no private key",
+   "group": "auth",
+   "value": "0 occurrences of `private_key` in all four DEX files",
+   "source": "byte search over classes.dex / classes2.dex / classes3.dex / classes4.dex of the APK (sha256 ab8db643c674247fc9bb460c57e2f80b2f58482eb1204a0b6b41280b3f6c624f); `user_auth_token` and `request_sig` do occur (classes3.dex) and `oauth2/token` occurs once — which is why this rebuild's native fallback pairs the OAuth secret with the app id rather than inventing a private key"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "unk_89ff9bfac1dc402c",
+  "revision": 2,
+  "question": "On this machine's Android emulator the first track of a fresh queue still takes 17-35 s from the press to the first sound, while the same signed fetch costs 0.2 s from this computer and a track already in the stream cache starts in 4-8 s. Which part of that round trip (DNS, TLS, the signed track/getFileUrl call, or the first bytes from the CDN) takes the time, and does a real phone over a data connection show the same figure?",
+  "severity": "low",
+  "domain": "general",
+  "status": "resolved",
+  "probes": [
+    "Time Repository.streamSource and the first DataSource open inside the app on the device and print both; run the same measurement on a real phone over mobile data; compare with the desktop copy's own --stream timing on the same network"
+  ],
+  "evidence_for": [
+    "ev_a62201376e6f77c0686e8a119bc45698393074f56a2ca74fe9e0b9a422a785e1",
+    "ev_308c6e9a76275536832d302ff297dc05e25b761be258d779cd3e87202a5a474c",
+    "ev_60ee464ca313b651c53371369b2ce05bec11f9349cd75ce3e46f8459b0e96768"
+  ],
+  "evidence_against": [],
+  "resolution": "Answered by the person on 2026-11-13: \"initial play on phone does indeed take 5 seconds or so.\" So a real phone over a data connection shows about 5 s, against the 17-35 s this machine emulator showed for the rebuild own phone copy, and the emulator-figure was the rebuild whole-file download, not the original. What the original actually does is now read: it streams through androidx.media3 with media3 CacheDataSource (132 references to that class own methods inside the package) and keeps a stream kind beside the download kinds in its media store (MediaStoreType\\$InternalStream), so playback starts on part of the file; nothing preloads a next track (0 classes match preload), so its 5 s is the player buffering, not a cache warm-up. The rebuild now does the same on the desktop: src/stream.rs hands the decoder the track as it arrives (256 kB before decoding, length taken from the CDN Content-Length), the whole file is still written to the song cache once it has arrived, and the player bar prints the measured first-sound time. The remaining unknown is only the exact split of those 5 s on a device (DNS/TLS, the signed track/getFileUrl call, the first CDN bytes, the player buffer), which needs a signed-in account on a phone and a capture; the mechanism is settled, the split is not. See fnd_5."
+}

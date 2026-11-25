@@ -1,0 +1,17 @@
+{
+  "id": "unk_fc0d54ff2c6496f0",
+  "revision": 2,
+  "question": "Does the person want EPs on the Albums to discover shelf, given the original app's own resource buckets put EPs and singles together (release_type_ep_single) beside Albums (release_type_albums)?",
+  "severity": "low",
+  "domain": "recommendations",
+  "status": "resolved",
+  "probes": [
+    "the APK's own release_type_* string resources (already read: checks/decomp/deep_strings_default.json)",
+    "one sentence from the person"
+  ],
+  "evidence_for": [
+    "ev_e25f5fa7a3e41af1b87c11ffea5fefcb98ea808fa519e553b03c74df20c07825"
+  ],
+  "evidence_against": [],
+  "resolution": "Settled in the build, by the person's own instruction. The original's own resource buckets put EPs and singles together (release_type_ep_single = \"EPs & Singles\") beside Albums (release_type_albums), which is why the flight decision is Qobuz's kind and never a track count. The person then asked for exactly this to be a choice — \"make the 'include EP suggestions in albums' a setting\" — and it now is: off by default the album shelf offers Qobuz's albums (including a genuine one-track album) and never a single or EP; switched on it may offer EPs beside them. Implemented by catalog::Album::offers_on_album_shelf(include_eps) and Taste/Tuning::include_eps_in_albums in app/src/catalog.rs, app/src/taste.rs and the Android copy's Catalog.kt/Tuning.kt; pinned by catalog::tests::release_kind_follows_qobuz_type_before_the_count and ShelfAndSettingsTest. So: the person does not want EPs on the Albums shelf by default, and can turn them on."
+}

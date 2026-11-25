@@ -1,0 +1,728 @@
+{
+  "version": 1,
+  "note": "The common ground for every copy of Resonance. Each row is a feature the app has; `carried_by` names the copies that hold it, and `markers` are the exact words that have to be in that copy's source for it to count as present. Add a row when a feature is added. Never delete or shorten a row: a feature the person has seen is not removed from a copy without them saying so. `resonance --feature-check` reads this file and names anything missing; a unit test does the same on every build, and `build-all.sh` refuses to build a copy that is behind.",
+  "copies": [
+    {
+      "id": "desktop",
+      "name": "the desktop program (Rust, eframe/egui)",
+      "root": "src"
+    },
+    {
+      "id": "phone",
+      "name": "the phone and car app (Android, Kotlin)",
+      "root": "android/app/src/main/java"
+    }
+  ],
+  "features": [
+    {
+      "id": "quick-pick-dial",
+      "name": "iPod-style quick picker",
+      "plain": "A wheel of the top suggested releases: tap a sleeve to bring it to the middle, tap the middle to play that release. One gesture away from music, instead of a list to work through.",
+      "since": "1.9.0 on the phone, 1.18.0 on the desktop",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "dial::quick_pick",
+          "DIAL_SLEEVES"
+        ],
+        "phone": [
+          "fun AlbumDial(",
+          "ALBUM_DIAL_SIZE"
+        ]
+      },
+      "note": "The person asked for this on 2026-11-09 and asked for it back on 2026-11-11 after it stopped being drawn. Both copies now carry it on the For You screen, and this row fails the check if either loses it."
+    },
+    {
+      "id": "waved-away-wheel",
+      "name": "The wheel learns from what you ask to replace",
+      "plain": "A suggestion you ask to replace is remembered: the record never comes back, its artist and genre fall with it, and another suggestion takes its place. It is a plain Replace suggestion button under the wheel and on every card, on both copies.",
+      "since": "1.19.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "DialAction::ReplaceSuggestion",
+          "\"Replace suggestion\""
+        ],
+        "phone": [
+          "onWaveAway",
+          "\"Replace suggestion\""
+        ]
+      },
+      "note": "The person asked for this on 2026-11-11: 'implement that the wheel learns from what we wave away i.e. swipe a sleeve off and it replaces it with another suggestion, and the wheel should have nice tactile feedback and animations (quick)'. Both copies wave a release away and both forget it; the haptics are the phone's own, having no equivalent in a window. 2026-11-13: the person asked for the gesture to go — \"the swipe to wave off should be removed, because it's fucking annoying. We still need a 'replace this suggestion'-action though, but it should just be a button.\" The action stays and the gesture goes; this row is kept, with this note, as this file's own rule requires, and its markers were moved from the old gesture's own names to the button's."
+    },
+    {
+      "id": "album-suggestions",
+      "name": "Albums for you",
+      "plain": "A shelf of whole releases, scored by the same taste profile as the tracks, one release per artist, records you do not already hold first.",
+      "since": "1.8.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn album_suggestion_row("
+        ],
+        "phone": [
+          "fun albumShelf"
+        ]
+      },
+      "note": "The For You screen draws this shelf on both copies; it is not only a list of tracks."
+    },
+    {
+      "id": "taste-picks",
+      "name": "Suggested for you",
+      "plain": "Tracks ranked against a taste profile built from your own library and plays - genre, artist, label and era - with rarity weighting, a played-again penalty and a diversity pass.",
+      "since": "1.1.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn suggestion_row("
+        ],
+        "phone": [
+          "fun suggestionSongs"
+        ]
+      },
+      "note": "The point of the rebuild: not a top-fifty list of similar artists."
+    },
+    {
+      "id": "meili-search",
+      "name": "Search with typo tolerance",
+      "plain": "A local index with prefix matching, typo tolerance, a phrase bonus, rarity weighting and per-kind counts, rebuilt only when the catalogue changes.",
+      "since": "1.1.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "SearchIndex"
+        ],
+        "phone": [
+          "class SearchIndex"
+        ]
+      },
+      "note": "The other half of what the person asked for."
+    },
+    {
+      "id": "library",
+      "name": "Your library",
+      "plain": "The account's saved music: tracks, the releases they came from, and artists, with a local copy so the app opens with records already on screen.",
+      "since": "1.0.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn library("
+        ],
+        "phone": [
+          "fun LibraryScreen("
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "playlists",
+      "name": "Playlists",
+      "plain": "The playlists on the account, listed and playable.",
+      "since": "1.0.0 (desktop), 1.18.0 (phone)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn playlists("
+        ],
+        "phone": [
+          "fun PlaylistsScreen("
+        ]
+      },
+      "note": "The desktop has had a Playlists screen from the first build; the phone gained the same list in 1.18.0, so the two copies no longer differ here."
+    },
+    {
+      "id": "player-bar",
+      "name": "The player",
+      "plain": "A player bar that follows what is playing: play/pause, next, previous, a seekable progress line and a volume control, with the queue behind it.",
+      "since": "1.0.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn player_bar("
+        ],
+        "phone": [
+          "fun MiniPlayer"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "real-audio",
+      "name": "Real sound, the original's volume rule",
+      "plain": "Tracks really play, and the volume follows the original app's own rule read out of its native audio module: capped at 1.0, floored at 0.0, a gain that is not a number landing on the floor.",
+      "since": "1.4.0 (desktop), 1.13.0 (rule), 1.16.0 (phone)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "GAIN_MAX"
+        ],
+        "phone": [
+          "object Gain"
+        ]
+      },
+      "note": "Both copies state the same three numbers, on purpose."
+    },
+    {
+      "id": "settings-templates",
+      "name": "Settings as named templates",
+      "plain": "Every knob of the suggestion engine on a slider, saved as a named template you can switch between, export to a small file and read back in.",
+      "since": "1.15.0 (desktop), 1.16.0 (phone)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn settings_screen("
+        ],
+        "phone": [
+          "fun SettingsScreen("
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "account-signin",
+      "name": "Qobuz sign-in",
+      "plain": "Signing in through Qobuz's own browser round-trip, and the same API behind every screen. With no account the app shows its sign-in gate rather than an invented catalogue.",
+      "since": "1.2.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn account("
+        ],
+        "phone": [
+          "fun AccountScreen(",
+          "fun SignInScreen("
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "version-history",
+      "name": "Version and release notes",
+      "plain": "The app knows its own version, states it in the window, and lists what changed in every release, with a What's new panel after an update.",
+      "since": "1.12.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "VERSION_TEXT"
+        ],
+        "phone": [
+          "BUILD_VERSION"
+        ]
+      },
+      "note": "Every copy carries the same number."
+    },
+    {
+      "id": "shelf-home",
+      "name": "A home built of shelves",
+      "plain": "A home that hands you rows of records to try rather than a chart: what you played, what fits you, what is new.",
+      "since": "1.0.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn discover("
+        ],
+        "phone": [
+          "fun ForYouScreen"
+        ]
+      },
+      "note": "The desktop's own home is Discover and its second shelf page is For you; the phone's home is For you."
+    },
+    {
+      "id": "upstream-discovery",
+      "name": "New music from Qobuz itself",
+      "plain": "Suggestions are not limited to your own library: Qobuz's album 'more like this' and artist radio are pulled in and re-ranked by your listening.",
+      "since": "1.7.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn start_upstream_fetch("
+        ],
+        "phone": [
+          "fun discover("
+        ]
+      },
+      "note": "Both copies label how much of a batch is outside the library."
+    },
+    {
+      "id": "mixes",
+      "name": "A mix of what you actually played",
+      "plain": "A row built from your real plays, newest first, grouped by artist, with a cap on how many tracks one artist contributes - the original app's own list builder.",
+      "since": "1.5.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "Your mix"
+        ],
+        "phone": [
+          "Made for you"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "id": "feature-registry",
+      "name": "This list, checked on every build",
+      "plain": "The features every copy must keep, written down once and checked on every build, so a feature cannot quietly disappear from one copy again.",
+      "since": "1.18.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "features.json",
+          "--feature-check"
+        ],
+        "phone": [
+          "FEATURES.md"
+        ]
+      },
+      "note": "app/FEATURES.md is the readable copy of this file; the phone's Version.kt names it."
+    },
+    {
+      "id": "artist-stations",
+      "name": "Artist stations",
+      "plain": "A station around each artist you play: a run of tracks in that artist's neighbourhood, not a list of other similar artists.",
+      "since": "1.9.0",
+      "carried_by": [
+        "phone"
+      ],
+      "markers": {
+        "phone": [
+          "fun stations()"
+        ]
+      },
+      "note": "Not carried by the desktop: its For You reaches the same artist radio through the upstream pull ('More from Qobuz'). If the desktop is ever asked to draw stations itself, this row is where that starts."
+    },
+    {
+      "id": "car-android-auto",
+      "name": "The car's dashboard",
+      "plain": "The same phone app answers Android Auto: the dashboard asks it for a list of music and it hands back the taste picks, the library and the mixes.",
+      "since": "1.9.0",
+      "carried_by": [
+        "phone"
+      ],
+      "markers": {
+        "phone": [
+          "class PlaybackService",
+          "MediaLibrarySession"
+        ]
+      },
+      "note": "Not carried by the desktop: a desktop program has no dashboard to answer. The car menu is the phone app's, built from the same engine."
+    },
+    {
+      "id": "screenshot-cli",
+      "name": "The window can photograph itself",
+      "plain": "Starting with --screenshot file.png draws about 120 frames, writes the window's picture to that file and exits, so every build can be looked at without a person opening it.",
+      "since": "1.0.0",
+      "carried_by": [
+        "desktop"
+      ],
+      "markers": {
+        "desktop": [
+          "--screenshot"
+        ]
+      },
+      "note": "Not carried by the phone: a phone app has no window to photograph from a shell, and its screenshots are taken by the emulator instead."
+    },
+    {
+      "id": "row-menus",
+      "name": "A row's own menu: the release and the artist",
+      "plain": "A long press on a search result, a queue row or a shelf card (with a mouse: holding the button down for half a second, or a right-click) opens that row's own menu — Play, Play next, Add to play queue, See Release and Go to artist page. The original's rows carry the same menus (onTrackLongClick, onAlbumLongClick, onArtistLongClick) and the same words.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn row_gesture",
+          "See Release",
+          "Go to artist page"
+        ],
+        "phone": [
+          "fun RowMenuSheet(",
+          "See Release",
+          "Go to artist page"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('a long press on items should allow me to go to the accompanied release / artist / album'). Both copies open the same menu with the original's own entries; a window holds the button down, a finger holds the row down. Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "queue-page",
+      "name": "The queue, in the open, navigable and orderable",
+      "plain": "A page of its own showing what is playing, what is coming and what has been played — the original's own Upcoming / Current / Previous — where a row can be jumped into, moved up or down, or taken out, and the whole queue emptied in one go.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn queue_screen",
+          "fn queue_move",
+          "fn queue_jump",
+          "Clear play queue"
+        ],
+        "phone": [
+          "fun QueueScreen(",
+          "fun queueMove(",
+          "Clear play queue"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('enqueue items should be navigatable and orderable'). The original drags a row to reorder it (player_content_desc_drag = 'Drag queue item'); both copies move a row with buttons, so it works one-handed. Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "for-you-playlist-pages",
+      "name": "The For you playlist, and the batches behind it",
+      "plain": "The suggestion batch is drawn as a numbered playlist that can be played or queued whole, and the batches already built are pages you can step back and forth between instead of losing the one you were looking at.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn play_page_from",
+          "fn step_page",
+          "For you playlist"
+        ],
+        "phone": [
+          "fun stepPage(",
+          "fun playPage(",
+          "For you playlist"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('for you playlists should be visible and you should be able to go back and forth'). Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "plays-take-their-batch",
+      "name": "A play from For you takes the rest of the batch with it",
+      "plain": "Pressing play on a For you suggestion queues the whole batch behind the track that was pressed, so something always follows; the same for a release on the album shelf. The queue carries on by itself when a track finishes, and says the original's own line when there is nothing left.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn play_page_from",
+          "fn play_album_shelf_from",
+          "Nothing else is queued up"
+        ],
+        "phone": [
+          "fun playPage(",
+          "fun playAlbumShelfFrom(",
+          "Nothing else is queued up"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('the for you plays don't seem to enqueue the rest at all suggestions'). Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "buffering-mark",
+      "name": "A track being fetched shows that, not the play icon",
+      "plain": "While a track is being resolved and downloaded, the player bar and the row it belongs to draw a turning arc and say buffering, instead of a play icon that means nothing is happening. The original's own name for the state is isBuffering.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "Mark::Buffering",
+          "fn is_buffering",
+          "buffering"
+        ],
+        "phone": [
+          "fun BufferingArc(",
+          "Player.STATE_BUFFERING",
+          "var buffering"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('if an item is buffering then it should show an icon for that instead of the play icon'). The phone reads the player's own STATE_BUFFERING, which is the original's isBuffering state; brought level in 1.22.0."
+    },
+    {
+      "id": "songs-kept-on-disk",
+      "name": "A track played once is played from the disk the next time",
+      "plain": "Every track that is played is kept under the cache folder (the original's own 5,000,000,000-byte ceiling on its stream cache, oldest files cleared first), so a repeat play costs the Qobuz API no signing call and no download at all. The two clear-ups are on the settings screen: Clear cache, and clearing every cached copy while the sign-in stays.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn read_song",
+          "fn write_song",
+          "SONG_CACHE_BYTES",
+          "Clear all cached data"
+        ],
+        "phone": [
+          "object SongCache",
+          "CacheDataSource",
+          "CACHE_BYTES",
+          "clearAllCached"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('cache results / songs when played', 'allow clearing cached songs and clearing all cached data (excluding token obviously)'). The sign-in token is not in the cache folder on either copy, so neither clearing button goes near it. Brought level on the phone in 1.22.0 (the phone streams through Media3's own disk cache, keyed by track rather than by the signed URL)."
+    },
+    {
+      "id": "api-brakes",
+      "name": "The Qobuz API is not hammered",
+      "plain": "The live catalogue search waits for the typing to stop before it asks, asks at most once per query and answers a repeated query from what it already has; the outside-candidates pull is not repeated within half a minute; the suggestion list is rebuilt once per change, not once per frame.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn poll_remote_search",
+          "SEARCH_DEBOUNCE_S",
+          "UPSTREAM_MIN_GAP_S",
+          "REMOTE_CACHE_QUERIES"
+        ],
+        "phone": [
+          "object Brakes",
+          "SEARCH_DEBOUNCE_MS",
+          "UPSTREAM_MIN_GAP_S",
+          "remoteCache"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('make sure you dont hammer the qobuz api too much, use debounce everywhere and cache results'). Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "thumb-down-wheel",
+      "name": "The wheel is picked with a thumb held down",
+      "plain": "The button may go down anywhere on the wheel — the middle included — and with it held down, moving through the suggestions brings each one in turn to the middle as the selected one: a finger-down selection like a click wheel, not a tap per sleeve.",
+      "since": "1.20.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn on_the_ring",
+          "DIAL_SCRUB_MIN"
+        ],
+        "phone": [
+          "DIAL_SCRUB_MIN"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('the quick selection should work with thumb down, like a wheel selection mechanism'). The phone's wheel already answered a finger held down; since 1.22.0 it starts on the ring from the same DIAL_SCRUB_MIN the desktop copy states. 2026-11-13: the person refined it — \"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\" — so the press no longer has to start on the rim, and letting go no longer throws the sleeve away (see waved-away-wheel)."
+    },
+    {
+      "id": "stretch-is-outside-your-listening",
+      "name": "A stretch is only music you have not listened to",
+      "plain": "Both shelves may offer a deliberate stretch outside what you play — and only ever from music your history has not touched at all: a track you have never launched, by an artist you have never played. Whatever the stretch cannot fill comes from the near list and is left unmarked, so a record you play most is never handed back to you with the word 'stretch' on it.",
+      "since": "1.27.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn artist_outside_the_listening",
+          "fn suggest_skipping"
+        ],
+        "phone": [
+          "fun artistOutsideListening"
+        ]
+      },
+      "note": "The person's own report of 2026-11-13: \"I'm getting suggestions as 'stretch' that are from albums that I played the most of almost all so not sure what is happening there.\" The distance from the taste profile was measured with the search index's rarity weight, which is counted over the catalogue — so the artist whose records fill it scored as the most unusual music there is, and the records somebody plays most came out as stretches."
+    },
+    {
+      "id": "for-you-page-is-the-originals-mix",
+      "name": "The For you playlist page holds the original's own hundred",
+      "plain": "Each For you page is a hundred tracks long, which is the size the original app asks its own suggestion service for when it builds the mix behind that screen. Pages you have already seen are kept, so you can step back and forward through them.",
+      "since": "1.21.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "SUGGESTION_LIMIT_MIX",
+          "AUTOPLAY_LIMIT"
+        ],
+        "phone": [
+          "SUGGESTION_LIMIT_MIX",
+          "AUTOPLAY_LIMIT"
+        ]
+      },
+      "note": "Asked for on 2026-11-12 ('for you playlists should be visible and you should be able to go back and forth'). The 100 is the original's own (Ls6g;->c, const/16 v6, 0x64); the 50 kept beside it is the size of its other suggestion request, the one it calls Autoplay. Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "suggestions-never-repeat-the-queue",
+      "name": "A suggestion never repeats what is already queued",
+      "plain": "A track that is already in the play queue, or playing, is never offered back as a suggestion; the page is filled with other music instead of being left short.",
+      "since": "1.21.0 on the desktop, 1.22.0 on the phone",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "EXCLUDE_QUEUED_TRACKS",
+          "suggest_skipping"
+        ],
+        "phone": [
+          "EXCLUDE_QUEUED_TRACKS",
+          "setQueueExclusions"
+        ]
+      },
+      "note": "The original's own filter on the list it gets back: Lfr4;->a drops every returned track that is in the request's listened ids, which Lcx8;->f fills from the play queue. Brought level on the phone in 1.22.0."
+    },
+    {
+      "id": "one-version-every-copy",
+      "name": "One version, every copy — and the program says so",
+      "plain": "Every copy of the app states the same version, and the program reads each copy's own files back and says whether they agree: the desktop's version, the phone app's version and the phone's whole store number. A copy that is a version behind stops the build instead of being found out later, and the one build command prints every copy with the version that copy really states.",
+      "since": "1.23.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "PHONE_VERSION_CODE",
+          "version_check_report"
+        ],
+        "phone": [
+          "BUILD_VERSION"
+        ]
+      },
+      "note": "The person asked for this twice, and in as many words on 2026-11-13: 'bring the phone up to latest version and make sure all builds always are at the latest version. All builds should have feature parity always.' This row is the number half of that ask (the feature half is every other row in this file). It is written down so the next pass cannot leave a copy behind by not knowing the rule: build-all.sh writes the one number into the phone from Cargo.toml before it builds anything, resonance --version-check reads it back, and a unit test fails the build if a copy disagrees."
+    },
+    {
+      "id": "signed-when-played",
+      "name": "A track is signed when it is played, not when the queue is built",
+      "plain": "Building a play queue costs no network at all: a hundred-row page is a hundred lines of text. Qobuz is asked for one signed stream address at the moment that track is opened, so the first track starts at once and one track that cannot be played does not take the rest of the queue down with it.",
+      "since": "1.26.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn begin_playback(",
+          "signed URL is resolved and the audio fetched"
+        ],
+        "phone": [
+          "QueuePlan.rows(",
+          "MediaResolver"
+        ]
+      },
+      "note": "This is the fix for the reported failure of 2026-11-13: 'playback on android is broken, nothing plays, keeps buffering or stops buffering but nothing plays.' It was reproduced on the emulator with the account signed in — the hundred-track page left the player at state NONE for over a minute with a hundred connections to www.qobuz.com open, then stopped with nothing played — and the phone was signing the whole queue while building it. The desktop has always signed one track at the moment it plays it; the phone now does the same. Written down so the next pass cannot put the bulk signing back."
+    },
+    {
+      "id": "no-sound-says-why",
+      "name": "A track that makes no sound says why",
+      "plain": "When a track will not play, the reason is put on the player itself — the words Qobuz answered with, or the app's own sentence for an output that stopped making progress — instead of silence with nothing to read.",
+      "since": "1.26.0 on the phone, 1.4.0 on the desktop",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "stalled_line",
+          "no sound — "
+        ],
+        "phone": [
+          "PlaybackFault",
+          "Stall.line"
+        ]
+      },
+      "note": "The other half of the same report: the phone used to swallow every signing failure and hand the player a row with no address, so the person got 'buffering' and then nothing, with no reason anywhere. The phone's fault line now reads the same sentence the desktop copy prints for the same symptom, and the stalled line is the desktop's own (the original's audio thread, libusbaudio.so FUN_00105150 @ 0x5150: 120 ms, 500 ms after 300 reaped buffers)."
+    },
+    {
+      "id": "plays-from-the-first-bytes",
+      "name": "A track starts on the bytes that have arrived, not on the whole file",
+      "plain": "Pressing play starts the sound as soon as the beginning of the track is in hand; the rest of the file keeps arriving while the first seconds play. Nothing waits for the whole download, and the player bar prints how long the first sound actually took.",
+      "since": "1.28.0 on the desktop (the phone and car app streamed through ExoPlayer from 1.22.0)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "Stream::live",
+          "FIRST_BYTES",
+          "stream_track"
+        ],
+        "phone": [
+          "ExoPlayer.Builder",
+          "MediaItem"
+        ]
+      },
+      "note": "The person's own report of the original phone app: \"initial play on phone does indeed take 5 seconds or so.\" The original streams through androidx.media3 with media3's CacheDataSource (132 references to that class's own methods inside the package) and keeps a stream store apart from its download stores (MediaStoreType$InternalStream), so its 5 seconds is the player's own buffering rather than a whole-file download; nothing in the package preloads a next track (a classes-find for \"preload\" returns 0 classes). The desktop rebuild used to download the whole file first and start on the last byte — 17-35 s measured on this machine's emulator. src/stream.rs is the desktop half of the original's own behaviour: the decoder is handed a growing buffer, reads block until the bytes arrive instead of reporting the end of the track, the track's length comes from the CDN's own Content-Length, and the whole file is still written to the song cache once it has arrived."
+    },
+    {
+      "id": "sign-in-hands-itself-back",
+      "name": "A finished sign-in hands itself back to the app",
+      "plain": "When the browser finishes the Qobuz sign-in it hands the address it ended on back to the app, and the app completes the sign-in from it — the window that is already open takes it and the account appears, and a window that is not opens already signed in. No page that draws nothing, and no way to end up with a signed-in browser and an app that never noticed.",
+      "since": "1.28.0 on the desktop (the phone and car app carried it from 1.22.0)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "handoff::deliver",
+          "HANDOFF_PORT",
+          "--install-handler"
+        ],
+        "phone": [
+          "onNewIntent",
+          "OAuth.parseRedirect"
+        ]
+      },
+      "note": "The other half of the person's report: \"the sign-in bug report is a white screen on the webview return URI (so after login with qobuz) and the when logging in with external browser, the return intent does not seem to trigger actual signin in the app.\" Both halves are the original's own code, read this pass: its sign-in WebView's client (es1, case 0, built by BrowserActivity->r @003e) never overrides shouldOverrideUrlLoading — case 0 falls straight through to invoke-super @0005 — so the WebView follows Qobuz into the qobuzapp:// redirect and has nothing to draw (the blank page); and when no WebView provider exists, BrowserActivity.onCreate opens Intent.ACTION_VIEW and finishes (@0041-0054), so the return reaches QobuzDeepLinkActivity -> airbnb deeplinkdispatch, whose route table (club, content transfer, inbox, notifications, settings, create-playlist, library, play-library-tracks, magazine, search, and the album/artist/award/article/focus/label/playlist/share/story/track detail pages and mixes) has no sign-in route at all. The rebuild answers it on both copies: the desktop finishes the sign-in from the returned address (src/handoff.rs: a command-line address, or the same address sent to the open window on 127.0.0.1:43056, with --install-handler writing the desktop entry a browser needs), and the phone reads the intent in onNewIntent through OAuth.parseRedirect."
+    }
+  ]
+}

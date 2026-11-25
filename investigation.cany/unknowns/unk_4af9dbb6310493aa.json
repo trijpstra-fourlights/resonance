@@ -1,0 +1,17 @@
+{
+  "id": "unk_4af9dbb6310493aa",
+  "revision": 2,
+  "question": "What does the original app look like on screen (layout, colours, spacing, fonts)?",
+  "severity": "high",
+  "domain": "ui",
+  "status": "resolved",
+  "probes": [
+    "install the APK on a device or emulator and screenshot the main screens"
+  ],
+  "evidence_for": [
+    "ev_d42c2c6f29e6675fd28e539881200cf678a1a88e001d5dfc1b2dea7e15be58f2",
+    "ev_212fc31dd1513773b52e79a54af27f93fbb5ef89945dcb7a074b727c84cb58b1"
+  ],
+  "evidence_against": [],
+  "resolution": "Settled as far as static evidence can: reading res/values through android-resources-read gives the app's own screen labels and structure (Discover tabs 'For You' and 'Editor's Picks'; shelves New Releases, Press Accolades, Albums of the Week, Top Albums, Your Mixes, Radio Stations, Playlists by Category, Recently Played, Rediscover your Library, Release Watch, Spotlight, Similar to, Albums to Explore, Artists/Labels/Awards to Follow, Explore by genre, Hi-Res Playlists; the 'Follow 3+ artists to unlock your For You section' gate; queue tabs Previous/Current/Upcoming plus History; radio labelled by its seed; quality tiers 320 kbps to 24-bit/192 kHz), and resources.arsc gives the accent colour widget_accent #0070EF. What is NOT observable without installing and running the app is the pixel layout, type scale and spacing - the APK has no screenshots and no device or emulator was used. The rebuild therefore designs its own desktop layout on top of these observed labels and the observed accent colour, and says so in app/MECHANICS.md section 7."
+}

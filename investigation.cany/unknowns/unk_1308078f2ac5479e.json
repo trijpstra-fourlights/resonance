@@ -1,0 +1,14 @@
+{
+  "id": "unk_1308078f2ac5479e",
+  "revision": 1,
+  "question": "The original carries an editorial CDN root (arc_url 0x7f13007a) and an image resizer (arc_resizer_url 0x7f130079) in its RemoteConfiguration, but a class-wide user scan of Lhuc; shows fields c and d read only by equals/hashCode/toString, so the app's own code never reads them by name: how it builds an editorial image URL (and whether the resizer is used at all, or only by a webview) is not settled.",
+  "severity": "low",
+  "domain": "artwork",
+  "status": "open",
+  "probes": [
+    "Search the DEX string pool and resources for the resizer's path segments (resizer/v2, arc/outboundfeeds) and read whatever method references them",
+    "Watch a real app session's image requests (network capture) and see whether they go through the resizer host"
+  ],
+  "evidence_for": [],
+  "evidence_against": []
+}

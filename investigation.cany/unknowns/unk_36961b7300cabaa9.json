@@ -1,0 +1,14 @@
+{
+  "id": "unk_36961b7300cabaa9",
+  "revision": 2,
+  "question": "Does Qobuz's signin/oauth + /oauth/callback accept the Android client's own pair (app id 312369995 with oAuthSecret as private_key) for the web code exchange?",
+  "severity": "medium",
+  "domain": "general",
+  "status": "resolved",
+  "probes": [
+    "Try the sign-in on a machine where play.qobuz.com is unreachable and see whether the exchange is accepted (a live request with that app id and key on /oauth/callback)"
+  ],
+  "evidence_for": [],
+  "evidence_against": [],
+  "resolution": "Settled practically by the person, 2026-11-13: sign-in works on all devices. The shipped flow opens the browser on every platform and finishes the exchange with the app_id/private_key pair read from the player bundle (WEB_APP_ID / the bundle's private_key) on a desktop and the same pair on a phone, and it is accepted. What is NOT isolated by this: which exact credential pair Qobuz would accept in a hand-made request (the Android pair 312369995 + oAuthSecret, or the web pair) - no live exchange was measured from here. It no longer matters to the build, because the pair the app actually uses is confirmed to work. the person's own answer, 2026-11-13: \"regarding you questions, qobuz sign-in works on all devices.\""
+}

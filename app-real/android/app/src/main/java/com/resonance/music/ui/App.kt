@@ -1,0 +1,596 @@
+package com.resonance.music.ui
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.resonance.music.taste.ALREADY_PLAYED_PENALTY
+import com.resonance.music.taste.DIVERSITY_WEIGHT
+import com.resonance.music.taste.EXPLORATION_SHARE
+import com.resonance.music.taste.MAX_EXPLORATION
+import com.resonance.music.taste.MAX_PER_ARTIST
+import com.resonance.music.taste.NOVELTY_WEIGHT
+import com.resonance.music.taste.RATING_CEILING
+import com.resonance.music.taste.UPSTREAM_NOVELTY_WEIGHT
+import com.resonance.music.BUILD_SUMMARY
+import com.resonance.music.BUILD_VERSION
+import kotlinx.coroutines.delay
+
+@Composable
+fun AppRoot(model: AppModel) {
+    BackHandler(enabled = model.route != Route.Main || model.menu != null) {
+        if (model.menu != null) model.closeMenu() else model.route = Route.Main
+    }
+
+    // the seek bar follows the player, one tick every half second
+    LaunchedEffect(model.playback.isPlaying) {
+        while (true) {
+            model.playback.tick()
+            delay(500)
+        }
+    }
+
+    Scaffold(
+        containerColor = Palette.background,
+        bottomBar = {
+            if (model.route == Route.Main) {
+                Column {
+                    MiniPlayer(model) { model.route = Route.Player }
+                    BottomNav(model)
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+          Column(Modifier.fillMaxSize()) {
+            if (model.repo.demo) {
+                DemoBanner(onSignIn = {
+                    model.tab = Tab.ACCOUNT
+                    model.route = Route.Main
+                })
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+            when (val route = model.route) {
+                Route.Main -> when (model.tab) {
+                    Tab.FOR_YOU -> ForYouScreen(
+                        model,
+                        onOpenArtist = { model.route = Route.Artist(it) },
+                        onOpenAlbum = { model.route = Route.Album(it) }
+                    )
+                    Tab.SEARCH -> SearchScreen(
+                        model,
+                        onOpenArtist = { model.route = Route.Artist(it) },
+                        onOpenAlbum = { model.route = Route.Album(it) }
+                    )
+                    Tab.PLAYLISTS -> PlaylistsScreen(model)
+                    Tab.LIBRARY -> LibraryScreen(
+                        model,
+                        onOpenArtist = { model.route = Route.Artist(it) },
+                        onOpenAlbum = { model.route = Route.Album(it) }
+                    )
+                    Tab.ACCOUNT -> AccountScreen(model)
+                }
+                is Route.Album -> AlbumScreen(model, route.key) { model.route = Route.Main }
+                is Route.Artist -> ArtistScreen(model, route.key) { model.route = Route.Main }
+                Route.Player -> PlayerScreen(
+                    model,
+                    onBack = { model.route = Route.Main },
+                    onOpenQueue = { model.route = Route.Queue }
+                )
+                Route.Queue -> QueueScreen(model) { model.route = Route.Main }
+                Route.Settings -> SettingsScreen(model) { model.route = Route.Main }
+                Route.SignIn -> SignInScreen(model)
+            }
+            }
+          }
+
+            val busyText = model.busy
+            if (busyText != null) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surfaceHigh)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(busyText, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                }
+            }
+
+            val notice = model.notice
+            if (notice != null && busyText == null) {
+                LaunchedEffect(notice) {
+                    delay(5_000)
+                    if (model.notice == notice) model.notice = null
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Palette.surfaceHigh)
+                        .clickable { model.notice = null }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(notice, color = Palette.text, fontSize = 12.sp)
+                }
+            }
+
+            // A held-down row's menu, over everything else, as a menu is.
+            RowMenuSheet(model)
+        }
+    }
+}
+
+@Composable
+private fun BottomNav(model: AppModel) {
+    val items = listOf(
+        Triple(Tab.FOR_YOU, "For you", Icons.Filled.Explore),
+        Triple(Tab.SEARCH, "Search", Icons.Filled.Search),
+        Triple(Tab.LIBRARY, "Library", Icons.Filled.LibraryMusic),
+        // The same list the desktop copy's Playlists screen shows: the phone
+        // keeps it too (app/FEATURES.md), and it is a tab rather than something
+        // hidden inside another screen.
+        Triple(Tab.PLAYLISTS, "Playlists", Icons.AutoMirrored.Filled.PlaylistPlay),
+        Triple(Tab.ACCOUNT, "Account", Icons.Filled.AccountCircle)
+    )
+    NavigationBar(containerColor = Palette.surface, tonalElevation = 0.dp) {
+        for ((tab, label, icon) in items) {
+            NavigationBarItem(
+                selected = model.tab == tab,
+                onClick = {
+                    model.tab = tab
+                    model.route = Route.Main
+                },
+                icon = { Icon(icon, label, modifier = Modifier.size(21.dp)) },
+                label = { Text(label, fontSize = 10.sp) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Palette.accentSoft,
+                    selectedTextColor = Palette.accentSoft,
+                    unselectedIconColor = Palette.textDim,
+                    unselectedTextColor = Palette.textDim,
+                    indicatorColor = Palette.accent.copy(alpha = 0.12f)
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(model: AppModel, onClick: () -> Unit) {
+    val p = model.playback
+    val title = p.currentTitle ?: return
+    Column(Modifier.fillMaxWidth().background(Palette.surface).clickable { onClick() }) {
+        val frac = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.line)) {
+            Box(Modifier.fillMaxWidth(frac).height(2.dp).background(Palette.accent))
+        }
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CoverArt(p.currentAlbum.ifBlank { title }, 40.dp, radius = 7.dp, cover = p.currentCover)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title, color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    p.currentArtist, color = Palette.textDim, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                // Why this track made no sound, right where the person is looking
+                // when nothing plays: the reason the signing call gave, or the
+                // original's own stalled line. Never silence with no reason.
+                p.fault?.let { why ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        why,
+                        color = Color(0xFFE0A458),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            IconButton(onClick = { p.toggle() }) {
+                if (p.buffering) {
+                    BufferingArc(20.dp)
+                } else {
+                    Icon(
+                        if (p.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        null, tint = Palette.text
+                    )
+                }
+            }
+            IconButton(onClick = { p.next() }) {
+                Icon(Icons.Filled.SkipNext, null, tint = Palette.text)
+            }
+        }
+    }
+}
+
+// ── Account ──────────────────────────────────────────────────────────────────
+
+@Composable
+fun AccountScreen(model: AppModel) {
+    var tokenField by remember { mutableStateOf("") }
+    var showToken by remember { mutableStateOf(false) }
+    @Suppress("UNUSED_EXPRESSION") model.version
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
+        Text(
+            "Account",
+            style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+            color = Palette.text
+        )
+        Spacer(Modifier.height(12.dp))
+
+        CardBlock {
+            if (model.repo.isSignedIn) {
+                Text(
+                    model.displayName().ifBlank { "Signed in" },
+                    color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    model.repo.store.plan.ifBlank { "Qobuz account" },
+                    color = Palette.textDim, fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.syncLibrary() }) {
+                        Text("Sync library", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { model.signOut() }) {
+                        Text("Sign out", color = Palette.textDim, fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Text("Sign in to Qobuz", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Discovery needs your account: the taste profile is built from what you play, " +
+                        "and the new records come from Qobuz's own radio and “more like this”.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.startSignIn() }) {
+                        Text("Sign in with Qobuz", color = Palette.accentSoft)
+                    }
+                    TextButton(onClick = { showToken = !showToken }) {
+                        Text("Use a token", color = Palette.textDim, fontSize = 12.sp)
+                    }
+                }
+                if (showToken) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = tokenField,
+                        onValueChange = { tokenField = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("user_auth_token", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        )
+                    )
+                    TextButton(onClick = { model.useExistingToken(tokenField) }) {
+                        Text("Use this token", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (model.signInError != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(model.signInError!!, color = Color(0xFFE0A458), fontSize = 11.sp)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Streaming quality")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("MP3 320", model.repo.store.formatId == 5) { model.repo.store.formatId = 5 }
+                Chip("FLAC 16/44", model.repo.store.formatId == 6) { model.repo.store.formatId = 6 }
+                Chip("Hi-res", model.repo.store.formatId == 7) { model.repo.store.formatId = 7 }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "The format id is the one the original asks for: 5, 6 and 7.",
+                color = Palette.textDim, fontSize = 11.sp
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Storage & cache")
+            Spacer(Modifier.height(6.dp))
+            val songs = model.songCacheUsage()
+            val all = model.allCacheUsage()
+            Text(
+                "Cache ${com.resonance.music.play.SongCache.humanBytes(songs.second)} — " +
+                    "${songs.first} track${if (songs.first == 1) "" else "s"} kept on the phone. " +
+                    "Everything cached: ${com.resonance.music.play.SongCache.humanBytes(all.second)}.",
+                color = Palette.text, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
+                    "we'll automatically clear older files when you reach this limit. It is the player's own " +
+                    "figure from the original package (defaultMaxSpace=5000000000).",
+                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { model.clearSongCache() }) {
+                    Text("Clear cache", color = Palette.accentSoft, fontSize = 12.sp)
+                }
+                TextButton(onClick = { model.clearAllCached() }) {
+                    Text("Clear all cached data", color = Palette.textDim, fontSize = 12.sp)
+                }
+            }
+            Text(
+                "Clear app cache? This will free up space by removing temporary files. Your downloads " +
+                    "and library won't be affected — and neither button goes near the sign-in, which is " +
+                    "not kept in the cache folder at all.",
+                color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
+                    "after the typing stops, asks at most once per query, keeps the last " +
+                    "${com.resonance.music.data.Brakes.REMOTE_CACHE_QUERIES} replies " +
+                    "(using ${model.repo.remoteCacheSize}) and will not pull new music twice inside " +
+                    "${com.resonance.music.data.Brakes.UPSTREAM_MIN_GAP_S}s.",
+                color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Discovery")
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Stretch %.0f%% — the share of each batch drawn from outside your taste.".format(
+                    model.exploration * 100
+                ),
+                color = Palette.text, fontSize = 12.sp
+            )
+            Text(
+                "Default ${(EXPLORATION_SHARE * 100).toInt()}%, up to ${(MAX_EXPLORATION * 100).toInt()}%. " +
+                    "A page is ${com.resonance.music.taste.SUGGESTION_BATCH}; Autoplay queues " +
+                    "${com.resonance.music.taste.AUTOPLAY_LIMIT}; at most $MAX_PER_ARTIST tracks per artist.",
+                color = Palette.textDim, fontSize = 11.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            val scoring = (
+                "How a pick is scored: genre/artist/label/era affinity × rarity, minus " +
+                    "%.2f × the original's item rating (out of %.0f), plus %.2f novelty and %.2f for " +
+                    "a record Qobuz suggested that you do not hold. Similar picks are then separated " +
+                    "by %.2f × their cosine."
+                ).format(
+                    ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
+                    UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
+                )
+            Text(scoring, color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("This build")
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Resonance $BUILD_VERSION for Android — $BUILD_SUMMARY",
+                color = Palette.text, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "In the car it appears under media apps: For You, New for you, your library and " +
+                    "artists are browsable there, and the car's search box uses the same index.",
+                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Library ${model.repo.library.size} records · new ${model.repo.upstreamTracks} · " +
+                    "plays ${model.repo.profile.plays} · ${model.repo.store.recentSearches().size} recent searches",
+                color = Palette.textDim, fontSize = 11.sp
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Suggestions & settings")
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Every knob of the engine under a name you can keep, switch between and hand " +
+                    "to somebody else — the stretch share, the new-to-you bonuses, EPs on the " +
+                    "album shelf, and whether a new discovery arrives as its whole release.",
+                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { model.route = Route.Settings }) {
+                    Text("Open settings", color = Palette.accentSoft, fontSize = 12.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "using ${model.settings.active.ifBlank { "custom" }}",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { model.discover() }) {
+            Text("Pull new music from Qobuz now", color = Palette.accentSoft, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(70.dp))
+    }
+}
+
+// ── Sign-in ──────────────────────────────────────────────────────────────────
+
+@Composable
+fun SignInScreen(model: AppModel) {
+    // A blank screen has been the whole of the reported sign-in failure, so this
+    // screen draws itself **always**: with a sign-in in flight it offers the one
+    // thing that works, the system browser; with nothing in flight it says so and
+    // offers to start again. There is no in-app page any more — Qobuz's sign-in
+    // page came up blank inside a `WebView`, and the browser is the path that can
+    // hand `resonance://oauth` back to the app (the person's own answer of
+    // 2026-11-13: "qobuz sign-in works on all devices").
+    val url = model.signInUrl
+    val context = LocalContext.current
+    var pasted by remember { mutableStateOf("") }
+
+    /** Hand the sign-in page to the system browser. A browser can follow the
+     *  `resonance://oauth` redirect back into this app; a `WebView` cannot even
+     *  open the scheme (`net::ERR_UNKNOWN_URL_SCHEME`). */
+    fun openInBrowser(target: String) {
+        val intent = android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            Uri.parse(target)
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure {
+            model.notify("No browser would open the sign-in page: ${it.message ?: "unknown reason"}.")
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(Palette.surface).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { model.route = Route.Main }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
+            }
+            Text("Sign in to Qobuz", color = Palette.text, fontSize = 15.sp)
+        }
+
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (model.signInError != null) {
+                Text(
+                    model.signInError!!,
+                    color = Color(0xFFE0A458),
+                    fontSize = 12.sp
+                )
+            }
+
+            if (url == null) {
+                Text(
+                    "No sign-in is in progress. Start one and the browser will open the " +
+                        "Qobuz sign-in page.",
+                    color = Palette.textDim,
+                    fontSize = 12.sp
+                )
+                Button(onClick = { model.startSignIn() }) {
+                    Text("Start sign-in")
+                }
+            } else {
+                Text(
+                    "Your browser opens Qobuz's own sign-in page, and hands the answer " +
+                        "straight back to this app when you are done.",
+                    color = Palette.textDim,
+                    fontSize = 12.sp
+                )
+                Button(onClick = { openInBrowser(url) }) {
+                    Text("Open the Qobuz sign-in page")
+                }
+                TextButton(onClick = { model.startSignIn() }) {
+                    Text("Start again", color = Palette.accentSoft, fontSize = 12.sp)
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "If the browser ends on an address it cannot open, copy the whole address " +
+                    "(it carries the code) and paste it here.",
+                color = Palette.textDim,
+                fontSize = 11.sp
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = pasted,
+                    onValueChange = { pasted = it },
+                    singleLine = true,
+                    label = { Text("resonance://oauth?code=…", fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { model.completeFromAddress(pasted) }) {
+                    Text("Finish sign-in", color = Palette.accentSoft, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}

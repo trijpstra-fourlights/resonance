@@ -1,0 +1,96 @@
+# The common ground — what every copy of Resonance keeps
+
+This is the list of features the program has. It exists because the same app is
+built for more than one place — a desktop program and a phone/car app — and a
+feature has twice now stopped being drawn on one copy while it stayed on the
+other. Nobody decided to remove it; it simply was not written down anywhere, so
+the next pass did not know it had to be kept.
+
+So it is written down here and in `features.json` (the same list, for the
+program to read), and the program checks itself against it:
+
+* `resonance --feature-check` prints every feature and whether each copy still
+  carries it, and says what is missing. It prints the version each copy states
+  first, because the person asked for both halves in one breath.
+* `resonance --version-check` is that half on its own: this program's version,
+  the phone app's version and the phone's whole store number, each with the file
+  it was read out of, plus when the phone package on disk was built.
+* A unit test runs the same check on every build, so a copy that loses a feature
+  — or that is a version behind — fails the build instead of failing the person.
+* `build-all.sh` runs the same check before it builds anything, and refuses to
+  build while a copy is behind — the person asked for that on 2026-11-13: "make
+  sure all builds always are at the latest version. All builds should have
+  feature parity always."
+* The About screen inside the app shows the same list.
+
+## The rule
+
+**Add a row when a feature is added. Never delete or shorten a row.**
+
+A feature comes out of a copy only when the person asks for it to, and then the
+row is not deleted: it gains a note saying so, with the date. Removing the code
+of a listed feature without touching this file makes the build fail, which is
+the point.
+
+## Every copy carries these — thirty-two of the thirty-five rows
+
+| Feature | What it is | Desktop (Rust) | Phone + car (Kotlin) |
+| --- | --- | --- | --- |
+| **iPod-style quick picker** | A wheel of the top suggested releases: tap a sleeve to bring it to the middle, tap the middle to play that release. | `src/dial.rs`, drawn on For you and on its own Quick pick page | `ui/Dial.kt`, at the top of For you |
+| **The wheel learns from what you ask to replace** | A suggestion you ask to replace is remembered: the release never comes back, its artist and genre fall with it, and another suggestion takes its place, with the sleeve drawn flying off the wheel. It is a plain **Replace suggestion** button under the wheel and on every card — the swipe-it-off-the-wheel gesture was removed on 2026-11-13 at the person's own request, and this row is kept with this note rather than deleted. | `src/dial.rs` `DialAction::ReplaceSuggestion`, `app.rs` `replace_suggestion` | `ui/Dial.kt` `onWaveAway` |
+| **Albums for you** | A shelf of whole releases scored by the same taste profile as the tracks, one release per artist. | `app.rs` `album_suggestion_row` | `Screens.kt`, off `Repository.albumShelf()` |
+| **Suggested for you** | Tracks ranked against a taste profile built from your own library and plays. | `app.rs` `suggestion_row` | `Repository.suggestionSongs()` |
+| **Search with typo tolerance** | A local index: prefix matching, typos, phrase bonus, rarity weighting, per-kind counts. | `search.rs` `SearchIndex` | `search/Meili.kt` `SearchIndex` |
+| **Your library** | Saved tracks, the releases they came from, and artists, with a local copy so it opens instantly. | `app.rs` `library` | `ui/Screens.kt` `LibraryScreen` |
+| **Playlists** | The playlists on the account, listed and playable. | `app.rs` `playlists` | `ui/Screens.kt` `PlaylistsScreen` |
+| **The player** | Play/pause, next, previous, a seekable line and a volume control. | `app.rs` `player_bar` | `ui/App.kt` `MiniPlayer` |
+| **Real sound, the original's volume rule** | Tracks really play; volume capped at 1.0, floored at 0.0. | `audio.rs` | `play/Gain.kt` |
+| **Settings as named templates** | Every engine knob on a slider, saved as a named template you can export and import. | `app.rs` `settings_screen` | `ui/SettingsScreen.kt` |
+| **Qobuz sign-in** | Browser round-trip sign-in; no account means a sign-in gate, never an invented catalogue. | `app.rs` `account`, `qobuz.rs` | `ui/App.kt` `AccountScreen` |
+| **Version and release notes** | The app states its own version and lists what changed in each release. | `version.rs` | `Version.kt` |
+| **A home built of shelves** | Rows of records to try rather than a chart. | `app.rs` `discover` | `ui/Screens.kt` `ForYouScreen` |
+| **New music from Qobuz itself** | Album "more like this" and artist radio pulled in and re-ranked by your listening. | `app.rs` `start_upstream_fetch` | `Repository.discover()` |
+| **A mix of what you actually played** | Your real plays, newest first, grouped by artist, capped per artist. | `app.rs` "Your mix" | `Browse.mixes` ("Made for you") |
+| **This list, checked on every build** | The registry itself, and the check that reads it. | `src/features.rs` | `Version.kt` names this file |
+| **A row's own menu: the release and the artist** | Holding a row down opens Play, Play next, Add to play queue, See Release, Go to artist page and the favourite toggle — the original's own long-press menu, in its own words. | `app.rs` `row_gesture`, `row_menu` | `ui/Screens.kt` `RowMenuSheet`, `AppModel.openMenu` |
+| **The queue, in the open, navigable and orderable** | Upcoming, Current and Previous; a row can be jumped into, moved up or down, taken out, and the whole queue emptied. | `app.rs` `queue_screen`, `queue_move`, `queue_jump` | `ui/Screens.kt` `QueueScreen`, `Playback.moveItem` |
+| **The For you playlist, and the batches behind it** | The batch is a numbered playlist that can be played or queued whole, and the batches already built are pages to step back and forth between. | `app.rs` `play_page_from`, `step_page` | `AppModel.stepPage`, `Repository.stepPage` |
+| **A play from For you takes its batch with it** | Pressing play on a suggestion queues the whole page behind it, so something always follows; the same for a release on the album shelf. | `app.rs` `play_page_from`, `play_album_shelf_from` | `AppModel.playPage`, `AppModel.playAlbumShelfFrom` |
+| **A track being fetched shows that** | While a track is being resolved and fetched, the player bar and the row draw a turning arc and say "buffering…" instead of a play icon. | `app.rs` `Mark::Buffering`, `is_buffering` | `ui/Screens.kt` `BufferingArc`, `Playback.buffering` |
+| **A track played once is played from the disk the next time** | Every track played is kept under the cache folder — the original's own 5,000,000,000-byte ceiling, oldest files cleared first — so a repeat play costs no signing call and no download. | `src/cache.rs` | `play/SongCache.kt` (Media3's disk cache) |
+| **The Qobuz API is not hammered** | The live search waits for typing to stop, asks once per query and answers a repeated query from what it already has; the pull from Qobuz is not repeated within half a minute. | `app.rs` `poll_remote_search`, `SEARCH_DEBOUNCE_S` | `data/Brakes.kt`, `Repository.searchRemote` |
+| **The wheel is picked with a finger held down** | The pointer (or a thumb) may go **down anywhere** on the wheel — the middle included, which is where a thumb lands — and with it held down, moving through the suggestions brings each one in turn to the middle as the selected one. Letting go does nothing; the person refined this on 2026-11-13: *"finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center"*. | `src/dial.rs` `on_the_ring`, `DIAL_SCRUB_MIN` | `ui/Dial.kt` `DIAL_SCRUB_MIN` |
+| **The For you page is the original's own hundred** | Each page is a hundred tracks — the size the original asks its own suggestion service for when it builds the mix behind that screen. Autoplay queues the fifty of its other request. | `src/taste.rs` `SUGGESTION_LIMIT_MIX`, `AUTOPLAY_LIMIT` | `taste/Taste.kt` `SUGGESTION_LIMIT_MIX`, `AUTOPLAY_LIMIT` |
+| **A suggestion never repeats what is already queued** | A track that is already in the play queue, or playing, is never offered back; the page is filled with other music instead of being left short. | `app.rs` `suggestion_exclusions` | `Repository.setQueueExclusions` |
+| **A track is signed when it is played, not when the queue is built** | Building a queue costs no network at all: a hundred-row page is a hundred lines of text, and Qobuz is asked for one signed address at the moment that track is opened — so the first track starts at once, and one track that cannot be played does not take the rest of the queue with it. | `app.rs` `begin_playback` (signs the track it is about to play, on the audio worker) | `play/QueuePlan.kt`, `play/MediaResolver.kt` |
+| **A track that makes no sound says why** | A track that will not play has the reason put on the player itself — the words Qobuz answered with, or the app's own sentence for an output that stopped making progress (120 ms, 500 ms after 300 buffers: `libusbaudio.so` `FUN_00105150` @ `0x5150`) — instead of silence with nothing to read. | `src/audio.rs` `stalled_line`, `no sound — ` | `play/PlaybackFault`, `play/Stall.kt` |
+| **A stretch is only music you have not listened to** | Both shelves may offer a deliberate stretch outside what you play — and only ever from music your history has not touched at all: a track you have never launched, by an artist you have never played. Whatever the stretch cannot fill comes from the near list and is left unmarked, so the batch is never short and a record you play most is never handed back to you with the word "stretch" on it. | `src/taste.rs` `artist_outside_the_listening`, `suggest_skipping` | `taste/Taste.kt` `artistOutsideListening` |
+| **One version, every copy — and the program says so** | Every copy states the same version, and the program reads each copy's own files back and says whether they agree: this program's version, the phone app's version and the phone's whole store number. A copy that is a version behind stops the build instead of being found out later. | `src/version.rs` `PHONE_VERSION_CODE`, `version_check_report` | `Version.kt` `BUILD_VERSION` |
+| **A track plays from its first bytes** | Playback starts on the part of a track that has already arrived instead of after the whole file: the decoder reads from a growing buffer, a read that has caught up waits rather than reporting a false end of track, and the track's length comes from the reply's own `Content-Length`. The first-sound time is printed on the player bar. This is the half of the person's 2026-11-13 report that read *"initial play on phone does indeed take 5 seconds or so"*: the original streams through Android's own media3 player with a cache underneath, which the desktop now matches in kind. | `src/stream.rs` `FIRST_BYTES`, `Stream::live` | `play/QueuePlan.kt` (ExoPlayer + Media3's disk cache) |
+| **A finished sign-in hands itself back to the app** | When the browser finishes the Qobuz sign-in it hands the address it ended on back to the app, and the app completes the sign-in from it — the window that is already open takes it and the account appears, and a window that is not opens already signed in. No page that draws nothing, and no way to end up with a signed-in browser and an app that never noticed. | `src/handoff.rs` `deliver`, `HANDOFF_PORT`, `--install-handler` | `MainActivity.kt` `onNewIntent`, `OAuth.parseRedirect` |
+
+## Carried by one copy only, on purpose
+
+| Feature | Where | Why not the other |
+| --- | --- | --- |
+| **Artist stations** | Phone | The desktop reaches the same artist radio through its upstream pull ("More from Qobuz"). |
+| **The car's dashboard** | Phone | A desktop program has no dashboard to answer; Android Auto asks the phone app. |
+| **The window photographs itself** | Desktop | The build check runs it before the app is looked at; a phone has no window to photograph. |
+
+## Where the list lives
+
+* `features.json` — the same rows in a form the program reads, with the exact
+  words that have to be in each copy's source for the feature to count as
+  present. Edit this one when a feature's code moves; the check follows it.
+* `src/features.rs` — the checker. `resonance --feature-check`, and the unit
+  test `every_feature_is_present_in_every_copy`.
+* `src/version.rs` — the other half: `PHONE_VERSION_CODE`, the rule that derives
+  the phone's whole store number from the version (`major*10000 + minor*100 +
+  patch`), and `--version-check`'s check that every copy states the same one.
+* `build-all.sh` — writes one version number into every copy before building
+  (the phone's `Version.kt`, its `build.gradle.kts` and this program's own
+  `PHONE_VERSION_CODE`), runs the same check, and refuses to build while a copy
+  is behind.
+* `MECHANICS.md` §55 — where the numbers on the wheel come from, and which of
+  them are this rebuild's own choice rather than a value read out of the
+  original package. §60 — the pass that brought the phone level.

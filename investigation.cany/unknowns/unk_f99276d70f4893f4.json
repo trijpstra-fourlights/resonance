@@ -1,0 +1,20 @@
+{
+  "id": "unk_f99276d70f4893f4",
+  "revision": 2,
+  "question": "The person reports the phone's Qobuz sign-in as 'not working, shows blank screen i.e. the intent return is not working correctly'. Which half of that was the in-app sign-in page coming up blank, and which half was the return address being read as one query parameter (code only)? Both were fixed on 2026-11-13; no real phone was watched doing the round trip, so the two causes were not separated by measurement.",
+  "severity": "medium",
+  "domain": "sign-in",
+  "status": "resolved",
+  "probes": [
+    "Install the 1.27.0 package on a phone, start the sign-in, watch which Qobuz address the browser ends on (does it carry ?code=, #code= or code_autorisation) and whether the app comes back to the front on its own",
+    "Ask the person who reported it which screen was blank: the app's sign-in screen or Qobuz's page inside it"
+  ],
+  "evidence_for": [
+    "ev_ffedf445853d4685840445aa94bf46df0b7d2280836c5261f0823b31cf784fc9",
+    "ev_274769483371fa0ab5d725afa9bc1e8b3a82a47a49427b63406cc1e95f8128b6",
+    "ev_c98e39da8a05bd6c5974d1796e5593c59f9d201d321cc8ca747c4a54129ba492",
+    "ev_7d79cb6b5ec3e782edf6468f4ce411cf2f6e7189cde255f42752f6022947e7a1"
+  ],
+  "evidence_against": [],
+  "resolution": "Answered by the person on 2026-11-13: \"the sign-in bug report is a white screen on the webview return URI (so after login with qobuz) and the when logging in with external browser, the return intent does not seem to trigger actual signin in the app.\" That separates the two halves the rebuild had guessed between, and both are now read out of the package instead of guessed: (1) the white screen is the in-app WebView, which is BrowserActivity: its WebViewClient (es1, case 0, built by BrowserActivity->r @003e) overrides onPageFinished/onReceivedError/onReceivedSslError but not shouldOverrideUrlLoading (case 0 goes straight to invoke-super @0005), so the WebView follows Qobuz redirect into the qobuzapp scheme and has no handler to render — a blank page rather than a hand-back; (2) the external-browser half is BrowserActivity.onCreate @0041-0054, which opens Intent.ACTION_VIEW and finishes when no WebView provider exists, leaving the return to QobuzDeepLinkActivity -> airbnb deeplinkdispatch, whose routes (read class by class this pass: club, content transfer, inbox, notifications, settings, create-playlist, library, play-library-tracks, magazine, search, album/artist/award/article/focus/label/playlist/share/story/track detail, mixes) contain no sign-in route, so the intent opens the app and signs nobody in. The rebuild answers both on the desktop: the browser returns to a loopback address that answers with a real page (never blank), and a returned address is finished by the app itself — src/handoff.rs accepts it on the command line or over 127.0.0.1:43056 from a window that is already open, and --install-handler writes the desktop entry that makes a browser able to open the app with it. See fnd_4."
+}

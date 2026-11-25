@@ -1,0 +1,15 @@
+{
+  "id": "unk_b85be7f5a36409e5",
+  "revision": 2,
+  "question": "Does the display really redraw about 200 times a second on the person's monitor (their words), so the per-frame search recompute was the cause of the list being rebuilt?",
+  "severity": "low",
+  "domain": "search",
+  "status": "resolved",
+  "probes": [
+    "run the program with --search-check, which reports rebuilds over 120 frames",
+    "watch the frame counter the app now prints in the search screen's own line"
+  ],
+  "evidence_for": [],
+  "evidence_against": [],
+  "resolution": "Settled from the code and measured, without needing their monitor. app/src/app.rs update() called ctx.request_repaint() on every frame, which makes egui redraw at the display's own rate, and search_screen ran the whole search pass in its body - so the list was rebuilt once per redraw, and the rate the person saw is simply their display's. The mechanism is what mattered and it is gone: the list is now rebuilt only when the query, the sort, a filter or the catalogue changes (app::SearchCache/refresh_search), and an idle window no longer asks to be redrawn at all. Measured over this computer's saved library with the new windowless switch: --search-check neon reports '120 frames drawn with the cache: list rebuilt 1 time (1.5 ms)' against '120 frames drawn without it: list rebuilt 120 times (183.5 ms)'. Pinned by catalog::tests::the_result_list_is_built_once_however_many_frames_are_drawn; the counting is visible on the search screen itself ('this list rebuilt N times')."
+}

@@ -1,0 +1,362 @@
+package com.resonance.music.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.resonance.music.taste.MAX_EXPLORATION
+import com.resonance.music.taste.RATING_CEILING
+import com.resonance.music.taste.Tuning
+import com.resonance.music.taste.summarize
+
+/**
+ * The engine's own settings, and the named templates they can be kept as.
+ *
+ * This screen is about the app, not the account, so it opens with nobody signed
+ * in. Every knob the suggestion engine has is here, a template can be switched
+ * between, saved under a name and deleted, and a template can be written to a
+ * file and read back — handed to somebody else, or carried to another phone.
+ * The desktop build keeps the same set in `settings.json`, so a template made
+ * on one copy opens on the other.
+ */
+@Composable
+fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
+    // read the version so applying a template, saving one or deleting one is on
+    // screen at once: the settings themselves live in the store, not in state
+    @Suppress("UNUSED_EXPRESSION") model.version
+    val settings = model.settings
+    val tuning = settings.tuning
+    var newName by remember { mutableStateOf("") }
+    var newNote by remember { mutableStateOf("") }
+    var pasted by remember { mutableStateOf("") }
+    val context = LocalContext.current
+
+    // Share a template out: the system asks where to put it, then the text is
+    // written there. Nothing leaves the phone until the person picks a place.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val text = model.pendingExport
+        if (uri != null && text != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+            }.onSuccess { model.notify("Template written to the file you chose") }
+                .onFailure { model.notify("Could not write that file: ${it.message}") }
+        }
+        model.pendingExport = null
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            }.getOrNull()
+            if (text == null) model.notify("Could not read that file") else model.importTemplate(text)
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
+                }
+                Spacer(Modifier.width(4.dp))
+                Text("Settings", color = Palette.textDim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Suggestions",
+                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                color = Palette.text
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "The suggestion engine's own settings. Nothing here is about the account, so it " +
+                    "works signed out; whichever way of listening you last chose is kept and used " +
+                    "for the next batch.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+
+        // ── templates ────────────────────────────────────────────────────────
+        item {
+            CardBlock {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("Templates")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (settings.active.isBlank()) "nothing applied" else "using ${settings.active}",
+                        color = Palette.accentSoft, fontSize = 11.sp
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "A whole way of listening under a name. Tap one to apply it, or keep the " +
+                        "settings you have now as your own.",
+                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                for (t in settings.templates) {
+                    val active = t.name == settings.active
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                t.name,
+                                color = if (active) Palette.accentSoft else Palette.text,
+                                fontSize = 14.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            if (active) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("in use", color = Palette.accentSoft, fontSize = 10.sp)
+                            }
+                        }
+                        if (t.note.isNotBlank()) {
+                            Text(
+                                t.note,
+                                color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp
+                            )
+                        }
+                        Text(
+                            summarize(t),
+                            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { model.applyTemplate(t.name) }) {
+                                Text(
+                                    if (active) "Applied" else "Use",
+                                    color = Palette.accentSoft, fontSize = 12.sp
+                                )
+                            }
+                            TextButton(onClick = { model.exportTemplate(t.name) }) {
+                                Text("Share", color = Palette.textDim, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { model.deleteTemplate(t.name) }) {
+                                Text("Delete", color = Palette.textDim, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Keep these settings as…", fontSize = 11.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = newNote,
+                    onValueChange = { newNote = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("A sentence about it (optional)", fontSize = 11.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        if (model.saveCurrentAs(newName, newNote)) {
+                            newName = ""
+                            newNote = ""
+                        }
+                    }) {
+                        Text("Save as a template", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // ── the knobs ────────────────────────────────────────────────────────
+        item {
+            CardBlock {
+                SectionLabel("The knobs")
+                Spacer(Modifier.height(8.dp))
+                for (knob in Tuning.KNOBS) {
+                    val value = knob.get(tuning)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(knob.label, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            "%.2f".format(value),
+                            color = Palette.accentSoft, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Slider(
+                        value = value,
+                        onValueChange = { v -> model.setTuning(knob.set(tuning, v)) },
+                        valueRange = knob.range,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Palette.accent,
+                            activeTrackColor = Palette.accent,
+                            inactiveTrackColor = Palette.line
+                        )
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Stepper(
+                    label = "Tracks per artist at most",
+                    value = "${tuning.maxPerArtist}",
+                    onMinus = { model.setTuning(tuning.copy(maxPerArtist = (tuning.maxPerArtist - 1).coerceAtLeast(0))) },
+                    onPlus = { model.setTuning(tuning.copy(maxPerArtist = (tuning.maxPerArtist + 1).coerceAtMost(10))) }
+                )
+                Stepper(
+                    label = "Releases per artist at most",
+                    value = "${tuning.maxAlbumsPerArtist}",
+                    onMinus = { model.setTuning(tuning.copy(maxAlbumsPerArtist = (tuning.maxAlbumsPerArtist - 1).coerceAtLeast(0))) },
+                    onPlus = { model.setTuning(tuning.copy(maxAlbumsPerArtist = (tuning.maxAlbumsPerArtist + 1).coerceAtMost(10))) }
+                )
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(
+                    label = "Offer EPs on the album shelf",
+                    hint = "Off: the shelf is albums only. Qobuz's own release kind decides — " +
+                        "a single is never offered either way.",
+                    checked = tuning.includeEpsInAlbums,
+                    onChecked = { model.setTuning(tuning.copy(includeEpsInAlbums = it)) }
+                )
+                SwitchRow(
+                    label = "Whole releases for new discoveries",
+                    hint = "On: a new-discovery pick on the track shelf is offered as the whole " +
+                        "release it came from, so one suggestion is an hour of listening rather " +
+                        "than a single song. A track you already hold stays a track.",
+                    checked = tuning.albumLevelNewDiscoveries,
+                    onChecked = { model.setTuning(tuning.copy(albumLevelNewDiscoveries = it)) }
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Rarity weighting cannot be turned off: a taste few records share always " +
+                        "counts more than a common one. Fatigue subtracts the original app's own " +
+                        "item rating (out of %.0f) and the stretch share caps at %.0f%%.".format(
+                            RATING_CEILING, MAX_EXPLORATION * 100
+                        ),
+                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // ── sharing ──────────────────────────────────────────────────────────
+        item {
+            CardBlock {
+                SectionLabel("Hand a setting to somebody else")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "A template is a small JSON file — small enough to paste into a message. " +
+                        "The desktop build writes and reads the same shape.",
+                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        model.pendingExport = model.templateText(settings.active)
+                        exportLauncher.launch("resonance-template.json")
+                    }) {
+                        Text("Export a file", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                        Text("Import a file", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = pasted,
+                    onValueChange = { pasted = it },
+                    modifier = Modifier.fillMaxWidth().height(120.dp),
+                    label = { Text("…or paste a template here", fontSize = 11.sp) }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        if (model.importTemplate(pasted)) pasted = ""
+                    }) {
+                        Text("Read it in", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { pasted = model.templateText(settings.active) }) {
+                        Text("Show the JSON here", color = Palette.textDim, fontSize = 12.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(60.dp))
+        }
+    }
+}
+
+@Composable
+private fun Stepper(
+    label: String,
+    value: String,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = onMinus) { Text("−", color = Palette.accentSoft, fontSize = 16.sp) }
+        Text(value, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = onPlus) { Text("+", color = Palette.accentSoft, fontSize = 16.sp) }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    label: String,
+    hint: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Palette.text, fontSize = 13.sp)
+            Text(hint, color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChecked,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Palette.background,
+                checkedTrackColor = Palette.accent
+            )
+        )
+    }
+}

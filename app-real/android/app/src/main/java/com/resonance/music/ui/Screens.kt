@@ -1,0 +1,1791 @@
+package com.resonance.music.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.resonance.music.model.Kind
+import com.resonance.music.model.Song
+import com.resonance.music.search.SearchResults
+import com.resonance.music.taste.ALBUM_DIAL_SIZE
+import com.resonance.music.taste.AUTOPLAY_LIMIT
+import com.resonance.music.taste.EXCLUDE_QUEUED_TRACKS
+import com.resonance.music.taste.FOR_YOU_SECTIONS
+import com.resonance.music.taste.ShelfEntry
+import com.resonance.music.taste.MIX_TRACKS_PER_ARTIST
+import com.resonance.music.taste.RADIO_SEEDS_PER_KIND
+import com.resonance.music.taste.SUGGESTION_BATCH
+import com.resonance.music.taste.TASTE_WEIGHTS
+
+// ── small pieces ─────────────────────────────────────────────────────────────
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier = modifier,
+        color = Palette.textDim,
+        fontSize = 11.sp,
+        letterSpacing = 1.2.sp,
+        fontWeight = FontWeight.Medium
+    )
+}
+
+@Composable
+fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScopeAlias.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Palette.surface)
+            .border(1.dp, Palette.line, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        content = content
+    )
+}
+
+/** Alias so the card's slot reads like a normal column body without exporting
+ *  Compose's receiver in every call site. */
+typealias ColumnScopeAlias = androidx.compose.foundation.layout.ColumnScope
+
+@Composable
+fun Chip(
+    text: String,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val bg = if (selected) Palette.accent.copy(alpha = 0.18f) else Palette.surfaceHigh
+    val fg = if (selected) Palette.accentSoft else Palette.textDim
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+fun fmtDuration(seconds: Int): String {
+    if (seconds <= 0) return "—"
+    val m = seconds / 60
+    val s = seconds % 60
+    return "%d:%02d".format(m, s)
+}
+
+fun fmtMs(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TrackRow(
+    song: Song,
+    subtitle: String? = null,
+    badge: String? = null,
+    trailing: String? = null,
+    /** True while this very track is being fetched: the row shows a turning arc
+     *  instead of a play icon, so a press that is doing something says so. */
+    buffering: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) "Row options" else null
+            )
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            CoverArt(song.album.ifBlank { song.title }, 48.dp, cover = song.cover)
+            if (buffering) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BufferingArc(20.dp)
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                song.title,
+                color = Palette.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            val line = subtitle ?: "${song.artist} — ${song.album}"
+            Text(
+                if (buffering) "buffering…" else line,
+                color = if (buffering) Palette.accentSoft else Palette.textDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (badge != null) {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Palette.accent.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(badge, color = Palette.accentSoft, fontSize = 10.sp)
+                    }
+                    if (trailing != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(trailing, color = Palette.textDim, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        if (buffering) {
+            BufferingArc(16.dp)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(fmtDuration(song.durationS), color = Palette.textDim, fontSize = 11.sp)
+    }
+}
+
+/**
+ * The turning arc a row and the player bar draw while a track is being fetched.
+ *
+ * The original's own state for this is `isBuffering`
+ * (`tracking_player_issue_player_status_buffering`, read out of the package's
+ * string resources), and its own player logs stall on it ("Player stuck
+ * buffering and not loading for …"). The desktop copy draws the same thing with
+ * its own `Mark::Buffering`; a phone has a spinner, which is what this is.
+ */
+@Composable
+fun BufferingArc(size: Dp) {
+    CircularProgressIndicator(
+        modifier = Modifier.size(size),
+        color = Palette.accentSoft,
+        strokeWidth = 2.dp
+    )
+}
+
+/**
+ * One row of the For-you shelf that is a **whole release** rather than a track:
+ * a new-discovery pick, offered as the record it came from. This is the
+ * album-level treatment the "Albums for you" shelf has always had, applied to
+ * the track shelf.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ReleasePickRow(
+    entry: ShelfEntry.Release,
+    onPlay: () -> Unit,
+    onOpen: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) "Release options" else null
+            )
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArt(entry.title, 48.dp, cover = entry.cover)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.title,
+                color = Palette.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                listOfNotNull(
+                    entry.artist,
+                    "${entry.trackCount} track${if (entry.trackCount == 1) "" else "s"}",
+                    if (entry.held < entry.trackCount) "${entry.held} here" else null
+                ).joinToString(" · "),
+                color = Palette.textDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Palette.accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text("WHOLE RELEASE", color = Palette.accentSoft, fontSize = 9.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(entry.reason, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+            }
+        }
+        TextButton(onClick = onOpen) {
+            Text("Open", color = Palette.textDim, fontSize = 11.sp)
+        }
+        Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(20.dp))
+    }
+}
+
+// ── For You ──────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int) -> Unit) {
+    // read the version so a rebuild of the engines repaints the list
+    val v = model.version
+    val picks = remember(v) { model.repo.suggestionSongs() }
+    // the same batch, with a new-discovery pick offered as the whole release it
+    // came from when the settings ask for that (the default)
+    val shelf = remember(v) { model.repo.shelfEntries }
+    val albumPicks = remember(v) { model.repo.albumShelf() }
+    val stations = remember(v) { model.repo.stations() }
+    val mixes = remember(v) { model.repo.mixes() }
+    val profile = model.repo.profile
+    val topGenres = remember(v) { profile.topGenres(5) }
+    var showHow by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("For you", style = androidx.compose.material3.MaterialTheme.typography.displaySmall, color = Palette.text)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "${picks.size}",
+                    color = Palette.accentSoft,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Picked from your own plays across genre, artist, label and era — then re-ranked for " +
+                    "rarity, with a deliberate slice of things you have never played.",
+                color = Palette.textDim,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+
+        stickyHeader {
+            Row(
+                Modifier.fillMaxWidth().background(Palette.background).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FOR_YOU_SECTIONS.forEachIndexed { i, name ->
+                    if (i > 0) Text("·", color = Palette.line, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(name, color = Palette.textDim, fontSize = 11.sp)
+                }
+            }
+        }
+
+        // ── The For you playlist, and the pages behind it ────────────────────
+        // The batch on screen is a numbered playlist that can be played or queued
+        // whole, and the batches already built are pages to step back and forth
+        // between — instead of losing the one that was being looked at.
+        item {
+            CardBlock {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("For you playlist")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "page ${model.repo.pageIndex + 1} of ${model.repo.pageCount.coerceAtLeast(1)}",
+                        color = Palette.textDim, fontSize = 11.sp
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
+                        "service for when it builds the mix behind this screen. Autoplay queues the first " +
+                        "$AUTOPLAY_LIMIT of a page, the size of its other request.",
+                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { model.stepPage(-1) }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack, "Earlier page",
+                            tint = if (model.repo.pageIndex > 0) Palette.accentSoft else Palette.line
+                        )
+                    }
+                    IconButton(onClick = { model.stepPage(1) }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward, "Later page",
+                            tint = if (model.repo.pageIndex < model.repo.pageCount - 1) Palette.accentSoft else Palette.line
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    PillAction("Play playlist", filled = true) { model.playPage() }
+                    Spacer(Modifier.width(6.dp))
+                    PillAction("Queue it") { model.queuePage() }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PillAction("Autoplay") { model.autoplay() }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Continue playing similar content at the end of the queue.",
+                        color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // The wheel first, always drawn: the picker is the point, and it does
+        // not wait for the shelf behind it to fill up. When there is nothing to
+        // put on it yet the screen says so rather than silently dropping it.
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(FOR_YOU_SECTIONS[0])
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "the dial \u00b7 hold a finger down and move to pick \u00b7 Replace suggestion swaps one out",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
+            if (onWheel.isEmpty()) {
+                Text(
+                    "Nothing on the wheel yet \u2014 follow a few artists, play something, or tap " +
+                        "\u201cNew from Qobuz\u201d below, and the wheel fills in.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            } else {
+                AlbumDial(
+                    albums = onWheel,
+                    onPlay = { model.playAlbum(it) },
+                    onOpen = { onOpenAlbum(it.albumKey) },
+                    onWaveAway = { model.waveAway(it) }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(FOR_YOU_SECTIONS[1])
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${albumPicks.size} releases",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "Whole releases, not single tracks: each is scored on its strongest track, " +
+                    "kept to one per artist, and a record you do not already hold comes first.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+            )
+            val held = remember(v) { model.repo.undescribedReleases() }
+            if (held > 0) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "$held release${if (held == 1) "" else "s"} Qobuz has not described are " +
+                        "held back rather than guessed to be albums.",
+                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        item {
+            if (albumPicks.isEmpty()) {
+                Text(
+                    "No whole-release suggestions yet. The shelf fills from your own plays \u2014 " +
+                        "and from Qobuz's own \u201cmore like this\u201d and artist radio, re-ranked by " +
+                        "your listening.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(albumPicks) { a ->
+                        AlbumCard(
+                            suggestion = a,
+                            onPlay = { model.playAlbum(a) },
+                            onOpen = { onOpenAlbum(a.albumKey) },
+                            onWaveAway = { model.waveAway(a) },
+                            onLongClick = { model.openMenu(MenuTarget.Album(a.albumKey), a.title) }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel(FOR_YOU_SECTIONS[2])
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${shelf.count { it is ShelfEntry.Release }} whole releases",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        itemsIndexed(shelf.take(SUGGESTION_BATCH)) { i, entry ->
+            val busyHere = entry.let { e ->
+                val qid = when (e) {
+                    is ShelfEntry.Track -> e.song.qid
+                    is ShelfEntry.Release -> e.firstQid
+                }
+                model.playback.buffering && model.playback.currentQid == qid
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${i + 1}",
+                    color = Palette.textDim.copy(alpha = 0.6f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.width(22.dp)
+                )
+                Box(Modifier.weight(1f)) {
+                    when (entry) {
+                        is ShelfEntry.Track -> TrackRow(
+                            entry.song,
+                            subtitle = "${entry.song.artist} — ${entry.song.album}",
+                            badge = if (entry.suggestion.exploratory) "STRETCH" else null,
+                            trailing = entry.suggestion.reasons.firstOrNull(),
+                            buffering = busyHere,
+                            onLongClick = {
+                                model.openMenu(
+                                    MenuTarget.Track(entry.song.id),
+                                    entry.song.title
+                                )
+                            },
+                            onClick = { model.playSuggestions(entry.song.qid) }
+                        )
+                        is ShelfEntry.Release -> ReleasePickRow(
+                            entry,
+                            onPlay = { model.playSuggestions(entry.firstQid) },
+                            onOpen = { onOpenAlbum(entry.albumKey) },
+                            onLongClick = {
+                                model.openMenu(MenuTarget.Album(entry.albumKey), entry.title)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (stations.isNotEmpty()) {
+            item {
+                SectionLabel(FOR_YOU_SECTIONS[3])
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "A station around each artist you play — a run of tracks, not a list of " +
+                        "other similar artists.",
+                    color = Palette.textDim, fontSize = 12.sp
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            items(stations) { st ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { model.playList(st.songs) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CoverArt(st.name, 44.dp, cover = st.songs.firstOrNull()?.cover)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            st.name, color = Palette.text, fontSize = 14.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text("Radio · ${st.songs.size} tracks", color = Palette.textDim, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(22.dp))
+                }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+        }
+
+        if (mixes.isNotEmpty()) {
+            item {
+                SectionLabel(FOR_YOU_SECTIONS[4])
+                Spacer(Modifier.height(6.dp))
+            }
+            items(mixes) { (name, songs) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { model.playList(songs) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CoverArt(name, 44.dp, cover = songs.firstOrNull()?.cover)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name, color = Palette.text, fontSize = 14.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text("${songs.size} tracks from your own plays", color = Palette.textDim, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(22.dp))
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+
+        item {
+            CardBlock {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("How it scores")
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { showHow = !showHow }) {
+                        Text(if (showHow) "Hide" else "Details", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    TASTE_WEIGHTS.joinToString("  ·  ") { "${it.first} ${(it.second * 100).toInt()}%" },
+                    color = Palette.text,
+                    fontSize = 12.sp
+                )
+                if (showHow) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Rarity weighting (idf) means a taste few records share counts more than a common one. " +
+                            "Fatigue subtracts the original app's own item rating — 4×recency + 2×launches/5 + " +
+                            "3×plays/30, out of 900 — so a track played to death today drops hard. A diversity pass " +
+                            "removes near-duplicates and caps one artist at $MIX_TRACKS_PER_ARTIST tracks per batch.",
+                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        item {
+            CardBlock {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        SectionLabel("Stretch")
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "How much of the list comes from outside your taste",
+                            color = Palette.textDim, fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        "%.0f%%".format(model.exploration * 100),
+                        color = Palette.accentSoft,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = model.exploration,
+                    onValueChange = { model.updateStretch(it) },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Palette.accent,
+                        activeTrackColor = Palette.accent,
+                        inactiveTrackColor = Palette.line
+                    )
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Batch ${SUGGESTION_BATCH} · Autoplay ${AUTOPLAY_LIMIT} · seeds ${RADIO_SEEDS_PER_KIND}/kind",
+                        color = Palette.textDim, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { model.discover() }) {
+                        Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 12.sp)
+                    }
+                }
+                if (EXCLUDE_QUEUED_TRACKS) {
+                    Text(
+                        "A track already in the play queue, or playing, is never offered back as a " +
+                            "suggestion — the original's own filter on the list it gets back (Lfr4;->a).",
+                        color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                    )
+                }
+                Text(
+                    model.repo.status,
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+                if (model.repo.upstreamNote.isNotBlank()) {
+                    Text(model.repo.upstreamNote, color = Color(0xFFE0A458), fontSize = 10.sp)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (topGenres.isNotEmpty()) {
+            item {
+                SectionLabel("Your taste")
+                Spacer(Modifier.height(8.dp))
+                CardBlock {
+                    Row {
+                        if (profile.plays > 0) {
+                            Text("${profile.plays} plays", color = Palette.text, fontSize = 13.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "${profile.windowPlays} in the last 7 days",
+                                color = Palette.textDim, fontSize = 13.sp
+                            )
+                        } else {
+                            Text(
+                                "shaped by your saved library — play something and it sharpens",
+                                color = Palette.textDim, fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    for ((genre, weight) in topGenres) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(genre, color = Palette.text, fontSize = 13.sp, modifier = Modifier.width(104.dp))
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Palette.line)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(weight.coerceIn(0.05f, 1f))
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Palette.accent)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("%.2f".format(weight), color = Palette.textDim, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    val artists = remember(v) { profile.topArtists(model.repo.catalog, 4) }
+                    if (artists.isNotEmpty()) {
+                        Text(
+                            "Artists: " + artists.joinToString(", ") { it.first },
+                            color = Palette.textDim, fontSize = 11.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(20.dp))
+            Text(
+                if (model.repo.demo) {
+                    "Sample library. Sign in on the Account tab to build this list from your own music."
+                } else {
+                    "Every pick carries a reason. Play one and the list re-ranks around what you did."
+                },
+                color = Palette.textDim, fontSize = 11.sp
+            )
+            Spacer(Modifier.height(60.dp))
+        }
+    }
+}
+
+// ── Search ───────────────────────────────────────────────────────────────────
+
+@Composable
+fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int) -> Unit) {
+    @Suppress("UNUSED_EXPRESSION") model.version
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = model.query,
+            onValueChange = { model.onQueryChange(it) },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("tracks, albums, artists, labels, genres", color = Palette.textDim, fontSize = 14.sp) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, tint = Palette.textDim) },
+            trailingIcon = {
+                if (model.query.isNotEmpty()) {
+                    IconButton(onClick = { model.onQueryChange("") }) {
+                        Icon(Icons.Filled.Clear, null, tint = Palette.textDim)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Palette.accent,
+                unfocusedBorderColor = Palette.line,
+                focusedContainerColor = Palette.surface,
+                unfocusedContainerColor = Palette.surface,
+                focusedTextColor = Palette.text,
+                unfocusedTextColor = Palette.text
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { model.submitSearch() })
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "list rebuilt ${model.searchRebuilds} time${if (model.searchRebuilds == 1) "" else "s"}" +
+                    " — once per change, not once per frame",
+                color = Palette.textDim, fontSize = 10.sp
+            )
+        }
+        Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("All", model.kindFilter == null) { model.chooseKind(null) }
+            Chip("Tracks", model.kindFilter == Kind.TRACK) { model.chooseKind(Kind.TRACK) }
+            Chip("Albums", model.kindFilter == Kind.ALBUM) { model.chooseKind(Kind.ALBUM) }
+            Chip("Artists", model.kindFilter == Kind.ARTIST) { model.chooseKind(Kind.ARTIST) }
+        }
+
+        if (model.query.isBlank()) {
+            if (model.recent.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("Recent searches")
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { model.clearRecent() }) {
+                        Text("Clear", color = Palette.textDim, fontSize = 11.sp)
+                    }
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(model.recent) { q ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { model.useRecent(q) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Search, null, tint = Palette.textDim, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(q, color = Palette.text, fontSize = 14.sp)
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "The index runs on this device: prefixes, accents folded, and typos tolerated " +
+                        "(one edit from four letters, two from five). Try “ambint” or “larkn”.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+            return
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${model.results.hits.size} results",
+                color = Palette.textDim, fontSize = 11.sp
+            )
+            if (model.remoteSearching) {
+                Spacer(Modifier.width(8.dp))
+                Text("also asking Qobuz…", color = Palette.accentSoft, fontSize = 11.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            if (model.results.byGenre.isNotEmpty()) {
+                Text(
+                    model.results.byGenre.take(2).joinToString(" · ") { "${it.first} ${it.second}" },
+                    color = Palette.textDim, fontSize = 10.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+
+        val merged = remember(model.results, model.version) { model.repo.mergedSongs() }
+        LazyColumn(Modifier.weight(1f)) {
+            items(model.results.hits) { hit ->
+                when (hit.kind) {
+                    Kind.TRACK -> {
+                        val song = merged.getOrNull(hit.id)
+                        if (song != null) {
+                            TrackRow(
+                                song,
+                                subtitle = "${song.artist} — ${song.album} · ${song.genre}",
+                                trailing = if (hit.matchedFields.isNotEmpty())
+                                    "matched " + hit.matchedFields.joinToString("/") else null,
+                                onClick = { model.playSong(song) }
+                            )
+                        }
+                    }
+                    Kind.ALBUM -> {
+                        val key = hit.id
+                        val songs = model.albumSongs(key)
+                        val first = songs.firstOrNull()
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenAlbum(key) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CoverArt(model.albumTitle(key), 48.dp, cover = first?.cover)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    model.albumTitle(key), color = Palette.text,
+                                    fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                                )
+                                Text(
+                                    "${first?.artist ?: ""} · " +
+                                        model.repo.merged.albumKindLabel(key) + " · " +
+                                        model.repo.merged.albumTracksCount(key) + " tracks",
+                                    color = Palette.textDim, fontSize = 12.sp
+                                )
+                            }
+                            Text("ALBUM", color = Palette.textDim, fontSize = 9.sp)
+                        }
+                    }
+                    Kind.ARTIST -> {
+                        val name = model.artistName(hit.id)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpenArtist(hit.id) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CoverArt(name, 48.dp, radius = 24.dp, cover = model.artistSongs(hit.id).firstOrNull()?.cover)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${model.artistSongs(hit.id).size} tracks in the index",
+                                    color = Palette.textDim, fontSize = 12.sp
+                                )
+                            }
+                            Text("ARTIST", color = Palette.textDim, fontSize = 9.sp)
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+}
+
+// ── Library ──────────────────────────────────────────────────────────────────
+
+/** What the library is showing: tracks, whole releases, or artists — the same
+ *  three ways in the desktop build's Library screen offers. */
+private enum class LibraryView { TRACKS, ALBUMS, ARTISTS }
+
+@Composable
+fun LibraryScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int) -> Unit) {
+    @Suppress("UNUSED_EXPRESSION") model.version
+    var view by remember { mutableStateOf(LibraryView.TRACKS) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Text(
+                "Your library",
+                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                color = Palette.text
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${model.repo.library.size} recordings · ${model.repo.library.artistNames.size} artists",
+                color = Palette.textDim, fontSize = 13.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Tracks", view == LibraryView.TRACKS) { view = LibraryView.TRACKS }
+                Chip("Albums", view == LibraryView.ALBUMS) { view = LibraryView.ALBUMS }
+                Chip("Artists", view == LibraryView.ARTISTS) { view = LibraryView.ARTISTS }
+                Chip(if (model.repo.isSignedIn) "Sync" else "Sign in") {
+                    if (model.repo.isSignedIn) model.syncLibrary() else model.tab = Tab.ACCOUNT
+                }
+            }
+            if (model.repo.demo) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "This is a small sample library so the app is usable before signing in. " +
+                        "Your own saved music replaces it on the Account tab.",
+                    color = Color(0xFFE0A458), fontSize = 11.sp, lineHeight = 16.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        when (view) {
+            LibraryView.ARTISTS -> itemsIndexed(model.repo.library.artistNames) { key, name ->
+                val count = model.repo.library.songs.count { it.artistKey == key }
+                if (count == 0) return@itemsIndexed
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpenArtist(key) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CoverArt(
+                        name, 44.dp, radius = 22.dp,
+                        cover = model.repo.library.songs.firstOrNull { it.artistKey == key }?.cover
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(name, color = Palette.text, fontSize = 15.sp)
+                        Text("$count tracks", color = Palette.textDim, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            LibraryView.ALBUMS -> {
+                // the releases the account actually holds, grouped the way the
+                // rest of the app groups them, with their real sleeves
+                val albums = model.repo.merged.songs
+                    .filter { it.inLibrary }
+                    .groupBy { it.albumKey }
+                items(albums.keys.toList()) { key ->
+                    val songs = albums[key] ?: return@items
+                    val first = songs.firstOrNull()
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpenAlbum(key) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArt(model.albumTitle(key), 56.dp, cover = first?.cover)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                model.albumTitle(key), color = Palette.text, fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                listOfNotNull(
+                                    first?.artist?.takeIf { it.isNotBlank() },
+                                    first?.year?.takeIf { it > 0 }?.toString(),
+                                    // the release's own size, not how many of its
+                                    // tracks are saved here; and Qobuz's word for
+                                    // what kind of release it is
+                                    "${model.repo.merged.albumTracksCount(key)} track" +
+                                        if (model.repo.merged.albumTracksCount(key) == 1) "" else "s",
+                                    model.repo.merged.albumKindLabel(key)
+                                        .takeIf { it != "album" }
+                                ).joinToString(" · "),
+                                color = Palette.textDim, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            Icons.Filled.PlayArrow, null, tint = Palette.accentSoft,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            LibraryView.TRACKS -> items(model.repo.library.songs) { song ->
+                TrackRow(song, onClick = { model.playSong(song) })
+            }
+        }
+        item { Spacer(Modifier.height(60.dp)) }
+    }
+}
+
+// ── Album & artist detail ────────────────────────────────────────────────────
+
+@Composable
+fun AlbumScreen(model: AppModel, key: Int, onBack: () -> Unit) {
+    // The release's own page reads the release in full: an album a suggestion
+    // only carried a track or two of opens with every track it has, not the
+    // part that happened to be filed. The picker already states the real size;
+    // this makes the page agree with it.
+    LaunchedEffect(key) { model.loadAlbum(key) }
+    val songs = remember(key, model.version) { model.albumSongs(key) }
+    val first = songs.firstOrNull()
+    val real = model.repo.merged.albumTracksCount(key)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
+                }
+                Spacer(Modifier.width(4.dp))
+                Text("Album", color = Palette.textDim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row {
+                CoverArt(model.albumTitle(key), 108.dp, radius = 14.dp, cover = first?.cover)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(
+                        model.albumTitle(key),
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                        color = Palette.text
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(first?.artist ?: "", color = Palette.textDim, fontSize = 13.sp)
+                    Text(
+                        listOfNotNull(
+                            first?.genre,
+                            first?.label,
+                            first?.year?.takeIf { it > 0 }?.toString()
+                        ).joinToString(" · "),
+                        color = Palette.textDim, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    val loaded = songs.size
+                    Text(
+                        listOfNotNull(
+                            model.repo.merged.albumKindLabel(key),
+                            // the release's own size, then how much of it is here
+                            "$real track${if (real == 1) "" else "s"} on the release",
+                            if (loaded < real) "$loaded loaded here" else null
+                        ).joinToString(" · "),
+                        color = Palette.textDim, fontSize = 11.sp
+                    )
+                    if (model.albumLoading) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "reading the whole release\u2026",
+                            color = Palette.accentSoft, fontSize = 11.sp
+                        )
+                    } else if (loaded < real && loaded > 0) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (model.repo.isSignedIn) {
+                                "the rest of the release could not be read just now"
+                            } else {
+                                "sign in on the Account tab to open the whole release"
+                            },
+                            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            TextButton(onClick = { model.playList(songs, 0) }) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft)
+                Spacer(Modifier.width(6.dp))
+                Text("Play album", color = Palette.accentSoft)
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        items(songs) { song ->
+            TrackRow(song, onClick = {
+                model.playList(songs, songs.indexOf(song).coerceAtLeast(0))
+            })
+        }
+    }
+}
+
+@Composable
+fun ArtistScreen(model: AppModel, key: Int, onBack: () -> Unit) {
+    val songs = remember(key, model.version) { model.artistSongs(key) }
+    val name = model.artistName(key)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text) }
+                Spacer(Modifier.width(4.dp))
+                Text("Artist", color = Palette.textDim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoverArt(name, 88.dp, radius = 44.dp, cover = songs.firstOrNull()?.cover)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(
+                        name,
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                        color = Palette.text
+                    )
+                    Text("${songs.size} tracks", color = Palette.textDim, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            TextButton(onClick = { model.playList(songs, 0) }) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft)
+                Spacer(Modifier.width(6.dp))
+                Text("Play all", color = Palette.accentSoft)
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        items(songs) { song ->
+            TrackRow(song, subtitle = song.album, onClick = { model.playSong(song) })
+        }
+    }
+}
+
+// ── full player ──────────────────────────────────────────────────────────────
+
+@Composable
+fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
+    val p = model.playback
+    val title = p.currentTitle ?: "Nothing playing"
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Palette.surfaceHigh, Palette.background)
+                )
+            )
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text) }
+            Spacer(Modifier.weight(1f))
+            SectionLabel("Now playing")
+            Spacer(Modifier.weight(1f))
+            // The queue is one press away from what is playing, the way the
+            // original's own player reaches it.
+            IconButton(onClick = onOpenQueue) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, "Queue", tint = Palette.text)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        CoverArt(
+            currentAlbumSeed(p.currentAlbum, title), 260.dp, radius = 20.dp,
+            cover = p.currentCover
+        )
+        Spacer(Modifier.height(28.dp))
+        Text(
+            title,
+            style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+            color = Palette.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            listOf(p.currentArtist, p.currentAlbum).filter { it.isNotBlank() }.joinToString(" — "),
+            color = Palette.textDim, fontSize = 14.sp
+        )
+        Spacer(Modifier.height(26.dp))
+        Slider(
+            value = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f,
+            onValueChange = { frac -> p.seekTo((frac * p.durationMs).toLong()) },
+            colors = SliderDefaults.colors(
+                thumbColor = Palette.accent,
+                activeTrackColor = Palette.accent,
+                inactiveTrackColor = Palette.line
+            )
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(fmtMs(p.positionMs), color = Palette.textDim, fontSize = 11.sp)
+            Text(fmtMs(p.durationMs), color = Palette.textDim, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { p.previous() }, modifier = Modifier.size(56.dp)) {
+                Icon(Icons.Filled.SkipPrevious, null, tint = Palette.text, modifier = Modifier.size(32.dp))
+            }
+            Spacer(Modifier.width(26.dp))
+            Box(
+                Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Palette.accent)
+                    .clickable { p.toggle() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (p.buffering) {
+                    BufferingArc(34.dp)
+                } else {
+                    Icon(
+                        if (p.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        null, tint = Color.White, modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(26.dp))
+            IconButton(onClick = { p.next() }, modifier = Modifier.size(56.dp)) {
+                Icon(Icons.Filled.SkipNext, null, tint = Palette.text, modifier = Modifier.size(32.dp))
+            }
+        }
+        if (p.buffering) {
+            Spacer(Modifier.height(8.dp))
+            Text("buffering…", color = Palette.accentSoft, fontSize = 11.sp)
+        }
+        // The reason a track did not play: Qobuz's own words when it would not
+        // sign an address, or the original's stalled line when the output
+        // stopped making progress. Shown on the player, not swallowed.
+        if (p.fault != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(p.fault!!, color = Color(0xFFE0A458), fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Volume", color = Palette.textDim, fontSize = 11.sp)
+            Spacer(Modifier.width(10.dp))
+            Slider(
+                value = p.gain,
+                onValueChange = { p.setVolume(it) },
+                valueRange = 0f..1f,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Palette.accent,
+                    activeTrackColor = Palette.accent,
+                    inactiveTrackColor = Palette.line
+                )
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("%.0f%%".format(p.gain * 100), color = Palette.text, fontSize = 12.sp)
+        }
+        Text(
+            "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
+                "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4).",
+            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+        )
+        if (p.error != null) {
+            Spacer(Modifier.height(18.dp))
+            Text(p.error!!, color = Color(0xFFE0A458), fontSize = 11.sp)
+        }
+    }
+}
+
+private fun currentAlbumSeed(album: String, title: String): String =
+    album.ifBlank { title }
+
+// ── Playlists ────────────────────────────────────────────────────────────────
+
+/**
+ * The account's playlists, listed and playable — the same list the desktop
+ * copy's Playlists screen shows, read from the same
+ * `playlist/getUserPlaylists` call. It is a tab of its own here: the person
+ * said the phone's navigation read oddly and that features kept going missing,
+ * so what every copy carries is written down in `app/FEATURES.md` and checked
+ * on every build.
+ */
+@Composable
+fun PlaylistsScreen(model: AppModel) {
+    val v = model.version
+    val lists = remember(v) { model.repo.playlists }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Text(
+                "Playlists",
+                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                color = Palette.text
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (lists.isEmpty()) {
+                    "No playlists on this account yet."
+                } else {
+                    "${lists.size} on your Qobuz account \u00b7 tap one to play it"
+                },
+                color = Palette.textDim, fontSize = 13.sp
+            )
+            if (model.repo.demo) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "The playlists on a Qobuz account are read when the library syncs.",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (lists.isEmpty()) {
+            item {
+                Text(
+                    "A playlist made in Qobuz appears here after the next sync \u2014 press " +
+                        "\u201cSync\u201d on the Library tab.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
+        } else {
+            items(lists) { p ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CoverArt(p.title, 52.dp, radius = 10.dp, cover = p.cover)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            p.title, color = Palette.text, fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            listOfNotNull(
+                                p.owner.takeIf { it.isNotBlank() },
+                                "${p.tracksCount} track${if (p.tracksCount == 1) "" else "s"}"
+                            ).joinToString(" \u00b7 "),
+                            color = Palette.textDim, fontSize = 12.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = { model.playPlaylist(p.id, p.title) }) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            "Play ${p.title}",
+                            tint = Palette.accentSoft,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── sample-library banner ────────────────────────────────────────────────────
+
+/** Shown above every tab while the invented demo catalogue is what the app
+ *  holds. Those names are examples, not Qobuz records. */
+@Composable
+fun DemoBanner(onSignIn: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF3A2A16))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Sample library",
+                color = Color(0xFFE0A458), fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "These artists and records are invented examples, not Qobuz records. " +
+                    "Sign in to replace them with your own music.",
+                color = Color(0xFFD8C3A5), fontSize = 10.sp, lineHeight = 14.sp
+            )
+        }
+        TextButton(onClick = onSignIn) {
+            Text("Sign in", color = Color(0xFFE0A458), fontSize = 12.sp)
+        }
+    }
+}
+
+// ── the queue, in the open ───────────────────────────────────────────────────
+
+/**
+ * The queue, open and navigable: what is playing, what is coming, and what has
+ * already been played — the original's own three groups
+ * (`player_queue_next_items` = "Upcoming", `player_queue_current_item` =
+ * "Current", `player_queue_previous_items` = "Previous", under
+ * `player_queue_tab_title` = "Queue"). A row can be jumped into, moved up or
+ * down, or taken out, and the whole queue can be emptied in one go
+ * ("Clear queue?", whose own warning reads "This will empty your queue, stop
+ * playback, and close the player.").
+ *
+ * The original drags a row to reorder it (`player_content_desc_drag` = "Drag
+ * queue item"); this is the same move with two buttons on the row, like the
+ * desktop copy's, so it works one-handed and for anyone who cannot drag.
+ *
+ * A play from For you queues its whole page here, so something always follows.
+ */
+@Composable
+fun QueueScreen(model: AppModel, onBack: () -> Unit) {
+    val p = model.playback
+    val rows = p.queue
+    val current = p.queuePosition()
+    val upcoming = if (current != null) (current + 1 until rows.size).toList()
+        else (0 until rows.size).toList()
+    val before = if (current != null) (0 until current).toList() else emptyList()
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
+                }
+                Text(
+                    "Queue",
+                    style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+                    color = Palette.text
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (current != null) "item ${current + 1} of ${rows.size}"
+                    else "${rows.size} item${if (rows.size == 1) "" else "s"}",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "These actions apply to all tracks in your queue: previous, current, and upcoming. " +
+                    "A row can be jumped into, moved, or taken out; a play from For you queues its " +
+                    "whole page here, so something always follows.",
+                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PillAction(if (p.buffering) "buffering…" else if (p.isPlaying) "Pause" else "Play", filled = true) {
+                    p.toggle()
+                }
+                Spacer(Modifier.width(8.dp))
+                PillAction("Previous") { p.previous() }
+                Spacer(Modifier.width(8.dp))
+                PillAction("Next") { p.next() }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PillAction("Queue the For you playlist (${model.repo.pageSongs().size})") {
+                    model.queuePage()
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Clear play queue",
+                    color = Color(0xFFE0716B), fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { model.queueClear() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Clear queue? This will empty your queue and stop playback.",
+                    color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (rows.isEmpty()) {
+            item {
+                Text("Nothing here yet.", color = Palette.text, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Nothing else is queued up — play something from a shelf, or use a row's own " +
+                        "menu to add it here.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Try adding new tracks to your queue.",
+                    color = Palette.textDim, fontSize = 11.sp
+                )
+            }
+            return@LazyColumn
+        }
+
+        item { SectionLabel("Upcoming (${upcoming.size})") }
+        if (upcoming.isEmpty()) {
+            item {
+                Text("Nothing else is queued up", color = Palette.textDim, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+        items(upcoming) { i ->
+            val row = p.rowAt(i) ?: return@items
+            val busy = p.buffering && p.currentQid == row.qid
+            QueueRowCard(
+                position = i + 1,
+                row = row,
+                busy = busy,
+                playing = false,
+                onJump = { model.queueJump(i) },
+                onUp = { model.queueMove(i, -1) },
+                onDown = { model.queueMove(i, 1) },
+                onRemove = { model.queueRemove(i) },
+                onMenu = { model.openMenu(MenuTarget.Queued(i), row.title) }
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionLabel("Current")
+            Spacer(Modifier.height(6.dp))
+        }
+        item {
+            if (current == null) {
+                Text("Nothing is playing.", color = Palette.textDim, fontSize = 12.sp)
+            } else {
+                val row = p.rowAt(current)
+                if (row != null) {
+                    QueueRowCard(
+                        position = current + 1,
+                        row = row,
+                        busy = p.buffering,
+                        playing = p.isPlaying,
+                        onJump = { },
+                        onUp = { model.queueMove(current, -1) },
+                        onDown = { model.queueMove(current, 1) },
+                        onRemove = { model.queueRemove(current) },
+                        onMenu = { model.openMenu(MenuTarget.Queued(current), row.title) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionLabel("Previous (${before.size})")
+            Spacer(Modifier.height(6.dp))
+        }
+        if (before.isEmpty()) {
+            item {
+                Text(
+                    "Nothing played from this queue yet.",
+                    color = Palette.textDim, fontSize = 12.sp
+                )
+            }
+        }
+        items(before) { i ->
+            val row = p.rowAt(i) ?: return@items
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "%3d".format(i + 1), color = Palette.textDim.copy(alpha = 0.6f),
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    row.title, color = Palette.textDim, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { model.queueJump(i) }
+                )
+                Text(row.artist, color = Palette.textDim, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+/** One queue row: its place, what it is, and the four things that can be done
+ *  to it — jump in, up, down, out — plus its own menu. */
+@Composable
+private fun QueueRowCard(
+    position: Int,
+    row: Playback.QueueRow,
+    busy: Boolean,
+    playing: Boolean,
+    onJump: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onRemove: () -> Unit,
+    onMenu: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Palette.surface)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "%3d".format(position), color = Palette.textDim,
+            fontSize = 11.sp, fontFamily = FontFamily.Monospace
+        )
+        Spacer(Modifier.width(6.dp))
+        if (busy) {
+            BufferingArc(18.dp)
+        } else {
+            Icon(
+                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                null, tint = Palette.accentSoft, modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable { onJump() }
+        ) {
+            Text(
+                row.title, color = Palette.text, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
+                color = if (busy) Palette.accentSoft else Palette.textDim,
+                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onUp) { Text("▲", color = Palette.textDim, fontSize = 13.sp) }
+        IconButton(onClick = onDown) { Text("▼", color = Palette.textDim, fontSize = 13.sp) }
+        IconButton(onClick = onRemove) { Text("✕", color = Palette.textDim, fontSize = 13.sp) }
+        IconButton(onClick = onMenu) { Text("⋯", color = Palette.accentSoft, fontSize = 15.sp) }
+    }
+}
+
+// ── a row's own menu ─────────────────────────────────────────────────────────
+
+/**
+ * The menu a held-down row opens, drawn over everything else.
+ *
+ * The entries are the original's own, in its own words: "Play", "Play next"
+ * (`options_action_readAfter`), "Add to play queue" (`options_action_addToQueue`),
+ * then "See Release" (`track_option_seeAlbum`) and "Go to artist page"
+ * (`library_go_to_artist_page`) for a track, "See Artist"
+ * (`album_view_artist_button`) for a release — plus its favourite toggle
+ * ("Add to favorites" / "Remove from favorites"). Nothing here is this
+ * rebuild's invention; what is this rebuild's own is doing it with a finger
+ * held on the row, which is the original's own gesture.
+ */
+@Composable
+fun RowMenuSheet(model: AppModel) {
+    val menu = model.menu ?: return
+    val target = menu.target
+    Box(Modifier.fillMaxSize()) {
+        // a scrim: a press anywhere else puts the menu away, as a menu does
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable { model.closeMenu() }
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(Palette.surfaceHigh)
+                .padding(16.dp)
+        ) {
+            Text(menu.title, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                when (target) {
+                    is MenuTarget.Track -> "Track options"
+                    is MenuTarget.Album -> "Release options"
+                    is MenuTarget.Artist -> "Artist options"
+                    is MenuTarget.Queued -> "Queue options"
+                },
+                color = Palette.textDim, fontSize = 11.sp
+            )
+            Spacer(Modifier.height(10.dp))
+
+            MenuEntry("Play") { model.menuPlay(target) }
+            MenuEntry("Play next") { model.menuPlayNext(target) }
+            MenuEntry("Add to play queue") { model.menuEnqueue(target) }
+
+            when (target) {
+                is MenuTarget.Track -> {
+                    MenuEntry("See Release") { model.menuSeeRelease(target) }
+                    MenuEntry("Go to artist page") { model.menuGoArtist(target) }
+                    MenuEntry("Add to favorites") { model.menuFavourite(target, true) }
+                    MenuEntry("Remove from favorites") { model.menuFavourite(target, false) }
+                }
+                is MenuTarget.Album -> {
+                    MenuEntry("Open the release") { model.menuSeeRelease(target) }
+                    MenuEntry("See Artist") { model.menuGoArtist(target) }
+                }
+                is MenuTarget.Artist -> {
+                    MenuEntry("See the artist's first release") { model.menuSeeRelease(target) }
+                }
+                is MenuTarget.Queued -> {
+                    MenuEntry("Play this queue item now") { model.menuPlay(target) }
+                    MenuEntry("See Release") { model.menuSeeRelease(target) }
+                    MenuEntry("Go to artist page") { model.menuGoArtist(target) }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            MenuEntry("Close") { model.closeMenu() }
+        }
+    }
+}
+
+@Composable
+private fun MenuEntry(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Palette.text,
+        fontSize = 14.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 11.dp)
+    )
+}
+
+

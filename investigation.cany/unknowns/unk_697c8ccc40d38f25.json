@@ -1,0 +1,17 @@
+{
+  "id": "unk_697c8ccc40d38f25",
+  "revision": 2,
+  "question": "Which Qobuz field decides album-vs-single for the album shelf, release_type or product_type, when live album/get rows disagree (release_type=album with product_type=single at 4-5 tracks, and release_type=single with product_type=album at 6 tracks)?",
+  "severity": "medium",
+  "domain": "recommendations",
+  "status": "resolved",
+  "probes": [
+    "a live album/get survey of the candidates the suggestion engine pulls (done this session: 60 rows in checks/deep19/live_release_taxonomy.json)",
+    "one sentence from the person: should a 5-track row Qobuz calls product_type=single be offered as an album, and should a 6-track row it calls release_type=single stay off the shelf?"
+  ],
+  "evidence_for": [
+    "ev_e25f5fa7a3e41af1b87c11ffea5fefcb98ea808fa519e553b03c74df20c07825"
+  ],
+  "evidence_against": [],
+  "resolution": "Settled by measurement, and the answer is both fields, in Qobuz's own order. release_type and product_type are two different vocabularies and neither alone is enough: over 60 releases the suggester actually pulled (live album/get replies, checks/deep19/live_release_taxonomy.json) product_type=album matched product_type=single 49/60, and release_type=album/product_type=single (4-5 tracks) and release_type=single/product_type=album (6 tracks) both occur. Which one the original app's own UI is built on is answered by its resources: release_type_albums ('Albums') sits beside release_type_ep_single ('EPs & Singles'), i.e. Qobuz has two product kinds (album, single) and files EPs with singles - so product_type is the field that orders its two shelves, and release_type refines it. The rebuild therefore reads product_type first and release_type second (app/src/catalog.rs Album::is_single_or_ep). What is left is taste, not evidence: whether a 5-track row Qobuz calls product_type=single should be offered as an album, and whether a 6-track release_type=single row should stay off. Both are one-line changes; the rule is pinned by catalog::tests::release_kind_follows_qobuz_type_before_the_count."
+}

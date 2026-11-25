@@ -1,0 +1,20 @@
+{
+  "id": "unk_608690699dc6b672",
+  "revision": 2,
+  "question": "Does Qobuz's radio/artist endpoint still answer, and what exactly does it return - can the rebuild use it as a second source of suggestions?",
+  "severity": "medium",
+  "domain": "recommendations",
+  "status": "resolved",
+  "probes": [
+    "call radio/artist with a real signed-in session",
+    "read com.qobuz.android.data.remote.radio.dto.RadioDto and its Moshi adapter for the wire names"
+  ],
+  "evidence_for": [
+    "ev_d81c674aa44d831e7f01599750db1bddceb4c42f9eb2524f4b5c114a56714e3d",
+    "ev_ec3b866b92c85a890696e92bb80fc30d274deda89eb8674b29d832b08c886b1c",
+    "ev_a4cbdd1e0908a72e493f4b19af18c5d2aa32adc8f3018ed813676ae3665c51f7",
+    "ev_cf8ed674f36a68f0f6cb25ff6c9adaf3ccf90f0fe4076f2264e26ee5a3f7bbc0"
+  ],
+  "evidence_against": [],
+  "resolution": "Settled by reading the APK and then calling the endpoint. RadioDtoJsonAdapter;-><init> (classes3.dex offsets 0006-0014) registers exactly seven wire names: type, algorithm, title, images, duration, track_count, tracks; RadioDto's fields a-g are those seven. Called live on 2026-11-09 with a signed-in session, radio/artist?artist_id=902548 returned 200 with exactly those keys, track_count 30 and 30 tracks - the limit parameter is ignored. Its tracks have no streamable flag (sampled ids answer streamable true from track/get), name their artist in an artists list rather than a performer object, and carry genre and label on the nested album but no release date. Four seeds gave 120 distinct tracks, 0 of 120 already saved on the account, all 120 with genre, label, artist and cover. Implemented as qobuz::radio_artist / radio_tracks_from and wired into the upstream fetch as the second source beside album/suggest."
+}

@@ -1,0 +1,14 @@
+{
+  "id": "unk_fe9e6f061b11672f",
+  "revision": 1,
+  "question": "The desktop now starts a track on its first bytes instead of after the whole file, but its first-sound time from a cold song cache has not been timed end to end on this computer's own network, so the improvement over the old download-then-play path is verified in kind (an integration test proves the play request is handed over during the download gap, with 256 kB of the track in memory) rather than by a stopwatch.",
+  "severity": "low",
+  "domain": "playback",
+  "status": "open",
+  "probes": [
+    "Empty the song cache, start a fresh queue on this desktop while watching the player bar's own \"first sound after X s\" figure, and repeat for a track already in the cache, on this network and on a second one",
+    "Time the same track on the phone over a data connection and compare with the person's own figure, about 5 s"
+  ],
+  "evidence_for": [],
+  "evidence_against": []
+}

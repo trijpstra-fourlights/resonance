@@ -1,0 +1,1149 @@
+package com.resonance.music.data
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.resonance.music.model.Catalog
+import com.resonance.music.model.Kind
+import com.resonance.music.model.PlayEvent
+import com.resonance.music.model.PlaySource
+import com.resonance.music.model.Song
+import com.resonance.music.model.orderedAlbumSongs
+import com.resonance.music.net.Credentials
+import com.resonance.music.net.WEB_APP_ID
+import com.resonance.music.net.QobuzApi
+import com.resonance.music.net.QobuzException
+import com.resonance.music.net.RemotePlaylist
+import com.resonance.music.net.RemoteTrack
+import com.resonance.music.search.SearchIndex
+import com.resonance.music.search.SearchResults
+import com.resonance.music.net.MediaFile
+import com.resonance.music.net.StreamLadder
+import com.resonance.music.play.SignedTrack
+import com.resonance.music.taste.Recommender
+import com.resonance.music.taste.ALBUM_SUGGESTION_LIMIT
+import com.resonance.music.taste.AlbumSuggestion
+import com.resonance.music.taste.EXCLUDE_QUEUED_TRACKS
+import com.resonance.music.taste.EXCLUDE_SEED_TRACKS
+import com.resonance.music.taste.SUGGESTION_BATCH
+import com.resonance.music.taste.SUGGESTION_PAGES_KEPT
+import com.resonance.music.taste.ShelfEntry
+import com.resonance.music.taste.Suggestion
+import com.resonance.music.taste.TasteProfile
+import com.resonance.music.taste.radioSeedPlan
+import com.resonance.music.taste.seedTrackIds
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+
+/**
+ * The app's single meeting point for the three things that matter: the Qobuz
+ * account's library, the play history the taste engine learns from, and the two
+ * upstream sources that make a suggestion list worth reading.
+ *
+ * Nothing here touches the UI; every network call is a suspend function so the
+ * screens never block on Qobuz.
+ */
+class Repository private constructor(private val ctx: Context) {
+
+    val store = Store(ctx)
+
+    @Volatile var library = Catalog()
+        private set
+    @Volatile var catalog = Catalog()
+        private set
+    /** catalogue + upstream + the Qobuz hits this session's searches brought in;
+     *  the search index and every album/artist lookup resolve against this, so a
+     *  hit's ids stay valid. */
+    @Volatile var merged = Catalog()
+        private set
+    @Volatile var profile = TasteProfile()
+        private set
+    @Volatile var suggestions: List<Suggestion> = emptyList()
+        private set
+    /** The whole-release shelf, ranked by the same profile (see
+     *  `taste::Recommender::suggestAlbums`). The dial and the "Albums for you"
+     *  row both read this. */
+    @Volatile var albumSuggestions: List<AlbumSuggestion> = emptyList()
+        private set
+    @Volatile var history: List<PlayEvent> = emptyList()
+        private set
+    /** The account's playlists, read with the library. The desktop copy's
+     *  Playlists screen has had these from the first build; the phone lists the
+     *  same ones, because `app/FEATURES.md` says every copy keeps them. */
+    @Volatile var playlists: List<RemotePlaylist> = emptyList()
+        private set
+    @Volatile var status: String = "Starting…"
+        private set
+    @Volatile var demo = false
+        private set
+    @Volatile var upstreamTracks = 0
+        private set
+    @Volatile var upstreamNote: String = ""
+        private set
+    @Volatile var lastDiscoveryAt: Long = 0L
+        private set
+    /** The releases whose sleeve has been waved off the wheel, remembered across
+     *  runs. The album shelf and the wheel leave them out, and their artists and
+     *  genres fall with them — the gesture teaches the engine. */
+    @Volatile var wavedAway: Set<Int> = emptySet()
+        private set
+    /** The order a release's tracks were read from Qobuz in, by album key, so a
+     *  freshly opened album lists its tracks in the release's own order rather
+     *  than in whatever order they happened to be filed. */
+    @Volatile var albumOrder: Map<Int, List<String>> = emptyMap()
+        private set
+
+    /**
+     * What the player must not offer back as a suggestion: every track in the
+     * play queue, and the one playing. The original reads exactly this off its
+     * queue (`Lcx8;->f` fills `listenedTracksIds` from the queue's last
+     * [com.resonance.music.taste.LISTENED_WINDOW] entries) and drops those
+     * tracks from the reply (`Lfr4;->a`).
+     */
+    @Volatile var queuedIds: Set<Int> = emptySet()
+        private set
+
+    /** The tracks one suggestion request must not offer back: what is queued or
+     *  playing, plus — when [EXCLUDE_SEED_TRACKS] — the tracks the batch's taste
+     *  was read from, which `Lfr4;->a` filters out in its second pass. */
+    private fun exclusions(): Set<Int> {
+        val out = HashSet<Int>()
+        if (EXCLUDE_QUEUED_TRACKS) out.addAll(queuedIds)
+        if (EXCLUDE_SEED_TRACKS) out.addAll(seedTrackIds(history))
+        return out
+    }
+
+    /**
+     * The player tells the engine what is queued, so a fresh batch is other
+     * music rather than the same records again. Called whenever the queue
+     * changes (see `AppModel.publishQueue`), which is what makes the rule
+     * visible while the app is open rather than only at the next start.
+     */
+    fun setQueueExclusions(ids: Set<Int>) {
+        if (ids == queuedIds) return
+        queuedIds = ids
+        synchronized(lock) {
+            rebuildLists()
+            pushPage()
+        }
+    }
+
+    /**
+     * One batch, kept as a page of the For you playlist: the tracks, the album
+     * shelf and the track shelf that were on screen together. Keeping them
+     * together is what makes "back" mean the batch the person was looking at.
+     */
+    private data class SuggestionPage(
+        val tracks: List<Suggestion>,
+        val albums: List<AlbumSuggestion>,
+        val shelf: List<ShelfEntry>
+    )
+
+    /** The pages built so far, and which one is on screen. */
+    @Volatile private var pages: List<SuggestionPage> = emptyList()
+    @Volatile var pageIndex: Int = 0
+        private set
+
+    val pageCount: Int get() = pages.size
+
+    /** Every page built, in the order they were built. */
+    private fun rebuildLists() {
+        val set = store.settings()
+        profile = TasteProfile.build(catalog, history)
+        rankLists(set.tuning, set.tuning.share())
+    }
+
+    /** Rank every list from the current catalogue, history and waved-away set.
+     *  The caller holds [lock]. */
+    private fun rankLists(tuning: com.resonance.music.taste.Tuning, share: Float) {
+        val rec = Recommender(catalog)
+        val away = wavedAway
+        val skip = exclusions()
+        suggestions = rec.suggest(profile, history, SUGGESTION_BATCH, tuning, away, skip)
+        albumSuggestions =
+            rec.suggestAlbums(profile, history, ALBUM_SUGGESTION_LIMIT, tuning, away)
+        shelfEntries = rec.shelfEntries(profile, history, SUGGESTION_BATCH, tuning, away, skip)
+    }
+
+    /**
+     * File the batch just built as a page and show it.
+     *
+     * The pages behind the one being shown are kept — that is what "go back and
+     * forth" reads — and the pages ahead of it are dropped, because a newly
+     * built batch is a new future. A batch the same as the one on screen is not
+     * filed again: the engine is rebuilt after the library is read and after
+     * every play, and filing each of those would fill the list with copies of
+     * one batch. The list is capped, so a long session cannot pile pages up.
+     */
+    private fun pushPage() {
+        val now = pages.getOrNull(pageIndex)
+        val same = now != null &&
+            now.tracks.size == suggestions.size &&
+            now.albums.size == albumSuggestions.size &&
+            now.tracks.map { it.songId } == suggestions.map { it.songId }
+        if (same) return
+        val kept = if (pageIndex + 1 < pages.size) pages.subList(0, pageIndex + 1).toList() else pages
+        val next = kept + SuggestionPage(suggestions.toList(), albumSuggestions.toList(), shelfEntries.toList())
+        pages = if (next.size > SUGGESTION_PAGES_KEPT) next.takeLast(SUGGESTION_PAGES_KEPT) else next
+        pageIndex = pages.size - 1
+    }
+
+    /** Stand on the page at [index]: the batch built then is what the shelves
+     *  draw again, unchanged. */
+    fun showPage(index: Int) {
+        if (pages.isEmpty()) return
+        pageIndex = index.coerceIn(0, pages.size - 1)
+        val p = pages[pageIndex]
+        suggestions = p.tracks
+        albumSuggestions = p.albums
+        shelfEntries = p.shelf
+    }
+
+    /** Step one page back (`-1`) or forward (`+1`). False when there is nothing
+     *  that way, so a screen can grey its own button out. */
+    fun stepPage(by: Int): Boolean {
+        if (pages.isEmpty()) return false
+        val want = pageIndex + by
+        if (want < 0 || want >= pages.size) return false
+        showPage(want)
+        return true
+    }
+
+    private val lock = Any()
+    private var upstream: Catalog = Catalog()
+    private var searchExtra: Catalog = Catalog()
+    private var index: SearchIndex? = null
+    private var indexStamp = 0
+    private var indexBuiltFor = -1
+
+    private var credentials: Credentials? = null
+    private val urlCache = HashMap<String, Pair<Long, SignedTrack>>()
+
+    /** Queries already asked of Qobuz, with the count each brought back. A
+     *  repeated query is answered from here rather than asked again
+     *  (`Brakes.REMOTE_CACHE_QUERIES` of them are kept). */
+    private val remoteCache = LinkedHashMap<String, Int>()
+
+    // ── session ──────────────────────────────────────────────────────────────
+
+    val isSignedIn: Boolean get() = store.isSignedIn
+
+    fun api(): QobuzApi? {
+        if (!store.isSignedIn) return null
+        val creds = credentials ?: runCatching { credentials() }.getOrNull() ?: return null
+        val secrets = LinkedHashSet<String>()
+        if (store.signingSecret.isNotBlank()) secrets.add(store.signingSecret)
+        secrets.addAll(creds.candidates())
+        return QobuzApi(
+            appId = creds.appId.ifBlank { store.appId },
+            token = store.token,
+            signingSecrets = secrets.toList()
+        )
+    }
+
+    /** Reads the player bundle once per process (the signing secret and the
+     *  sign-in `private_key` live there). Whatever it cannot read this time is
+     *  filled from the copy kept from a run that could read it, so a phone that
+     *  is offline — or a page that answered with its shell instead of its
+     *  script — never loses the credentials it already had, and the app id is
+     *  always the one the browser sign-in is registered against. */
+    fun credentials(): Credentials {
+        credentials?.let { return it }
+        val fresh = Credentials.fetch()
+        val merged = fresh.copy(
+            appId = fresh.appId.ifBlank { WEB_APP_ID },
+            appSecret = fresh.appSecret.ifBlank { store.appSecret },
+            privateKey = fresh.privateKey.ifBlank { store.privateKey },
+            signingSecrets = (fresh.signingSecrets + store.signingSecret)
+                .filter { it.isNotBlank() }.distinct()
+        )
+        credentials = merged
+        if (store.appId.isBlank()) store.appId = merged.appId
+        if (store.privateKey.isBlank()) store.privateKey = merged.privateKey
+        if (store.appSecret.isBlank()) store.appSecret = merged.appSecret
+        if (store.signingSecret.isBlank()) store.signingSecret = merged.signingSecrets.firstOrNull().orEmpty()
+        return merged
+    }
+
+    fun signOut() {
+        store.clearSession()
+        synchronized(lock) {
+            upstream = Catalog()
+            searchExtra = Catalog()
+            upstreamTracks = 0
+            rebuild()
+            loadDemoIfEmpty()
+        }
+    }
+
+    // ── start-up ─────────────────────────────────────────────────────────────
+
+    fun ensureLoaded() {
+        wavedAway = store.wavedAwayAlbums()
+        if (catalog.size > 0) return
+        synchronized(lock) {
+            if (catalog.size > 0) return
+            val cached = store.loadLibrary()
+            if (cached != null && cached.length() > 0) {
+                library = Catalog()
+                for (i in 0 until cached.length()) {
+                    val o = cached.optJSONObject(i) ?: continue
+                    library.put(
+                        qid = o.optString("qid"),
+                        title = o.optString("title"),
+                        artist = o.optString("artist"),
+                        album = o.optString("album"),
+                        label = o.optString("label"),
+                        genre = o.optString("genre"),
+                        year = o.optInt("year"),
+                        durationS = o.optInt("duration"),
+                        plays = o.optInt("plays"),
+                        hires = o.optBoolean("hires"),
+                        cover = o.optString("cover").ifBlank { null },
+                        inLibrary = true,
+                        artistQid = o.optString("artistQid"),
+                        albumQid = o.optString("albumQid"),
+                        albumTracksCount = o.optInt("albumTracksCount", 0),
+                        albumReleaseType = o.optString("albumReleaseType"),
+                        albumProductType = o.optString("albumProductType")
+                    )
+                }
+                demo = false
+                status = "${library.size} records from your saved library"
+                seedProfileFromLibrary()
+            } else {
+                loadDemoIfEmpty()
+            }
+            rebuild()
+        }
+    }
+
+    private fun loadDemoIfEmpty() {
+        if (library.size > 0) return
+        val tracks = readAsset("sample_catalog.json") ?: return
+        val arr = JSONObject(tracks).optJSONArray("tracks") ?: return
+        val demoCat = Catalog()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            demoCat.put(
+                qid = o.optString("id"),
+                title = o.optString("title"),
+                artist = o.optString("artist"),
+                album = o.optString("album"),
+                label = o.optString("label"),
+                genre = o.optString("genre"),
+                year = o.optInt("year"),
+                durationS = o.optInt("duration"),
+                plays = o.optInt("plays"),
+                hires = false,
+                cover = null,
+                inLibrary = true,
+                artistQid = "",
+                albumQid = ""
+            )
+        }
+        library = demoCat
+        demo = true
+        status = "Sample library — sign in to use your own music"
+        if (!store.demoSeeded) {
+            seedDemoPlays(demoCat)
+            store.demoSeeded = true
+        }
+        loadHistory()
+    }
+
+    /** Gives the sample library a listening history, so the suggestion engine has
+     *  something to learn from on a fresh install. */
+    private fun seedDemoPlays(cat: Catalog) {
+        val picks = listOf(0, 1, 4, 9, 11, 14, 19, 22, 27, 31, 36, 40, 44, 47, 52, 56, 61, 65, 70, 74)
+        val rows = ArrayList<Triple<String, Long, Pair<Boolean, PlaySource>>>()
+        val now = System.currentTimeMillis()
+        for ((i, idx) in picks.withIndex()) {
+            val song = cat.songs.getOrNull(idx) ?: continue
+            val ageH = (i * 9 + 3).toLong()
+            val source = when (i % 4) {
+                0 -> PlaySource.LIBRARY
+                1 -> PlaySource.SEARCH
+                2 -> PlaySource.SUGGESTION
+                else -> PlaySource.LIBRARY
+            }
+            rows.add(Triple(song.qid, now - ageH * 3_600_000, (i % 5 != 0) to source))
+        }
+        store.saveHistory(rows)
+    }
+
+    /**
+     * A record that arrived with the account's library is not something the
+     * person played, but it does say what they like. The desktop build shapes
+     * its profile from these `library_seed` rows (lighter than a play, and never
+     * counted as one); without them a freshly signed-in phone would offer its
+     * first fifty saved tracks and call that a suggestion.
+     */
+    private fun seedProfileFromLibrary() {
+        if (library.size == 0) return
+        val existing = store.loadHistory()
+        val known = library.songs.map { it.qid }.toHashSet()
+        val seeded = existing.count { it.optString("source") == PlaySource.LIBRARY_SEED.name }
+        if (seeded >= minOf(220, library.size / 4)) return
+
+        // keep what the person actually played on this library; the rows the
+        // sample catalogue left behind point at records that are no longer here
+        val real = existing.filter {
+            it.optString("source") != PlaySource.LIBRARY_SEED.name && it.optString("qid") in known
+        }
+
+        val step = maxOf(1, library.size / 220)
+        val picks = library.songs.filterIndexed { i, _ -> i % step == 0 }.take(220)
+        if (picks.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val rows = ArrayList<Triple<String, Long, Pair<Boolean, PlaySource>>>()
+        for ((i, song) in picks.withIndex()) {
+            // spread over the last month, so the 7-day recency clock in the
+            // rating formula does not treat the whole library as "just played"
+            val ageH = 12L + (i * 3L)
+            rows.add(Triple(song.qid, now - ageH * 3_600_000, false to PlaySource.LIBRARY_SEED))
+        }
+        for (o in real) {
+            rows.add(
+                Triple(
+                    o.optString("qid"),
+                    o.optLong("at", now),
+                    o.optBoolean("completed", true) to
+                        runCatching { PlaySource.valueOf(o.optString("source")) }
+                            .getOrDefault(PlaySource.LIBRARY)
+                )
+            )
+        }
+        store.saveHistory(rows)
+    }
+
+    private fun readAsset(name: String): String? = try {
+        ctx.assets.open(name).use { BufferedReader(it.reader()).readText() }
+    } catch (e: Exception) {
+        null
+    }
+
+    // ── rebuilding the engines ───────────────────────────────────────────────
+
+    fun rebuild() {
+        synchronized(lock) {
+            val cat = Catalog()
+            cat.addAll(library)
+            cat.addAll(upstream)
+            catalog = cat
+            merged = buildMerged()
+            loadHistory()
+            val set = store.settings()
+            profile = TasteProfile.build(cat, history)
+            rankLists(set.tuning, set.tuning.share())
+            pushPage()
+            index = null
+            indexBuiltFor = -1
+            indexStamp++
+        }
+    }
+
+    private fun loadHistory() {
+        val rows = store.loadHistory()
+        val now = System.currentTimeMillis()
+        val out = ArrayList<PlayEvent>(rows.size)
+        for (o in rows) {
+            val qid = o.optString("qid")
+            val song = catalog.byQid(qid) ?: continue
+            val at = o.optLong("at", now)
+            val source = runCatching { PlaySource.valueOf(o.optString("source")) }
+                .getOrDefault(PlaySource.LIBRARY)
+            out.add(
+                PlayEvent(
+                    songId = song.id,
+                    ageS = ((now - at) / 1000).coerceAtLeast(0),
+                    completed = o.optBoolean("completed", true),
+                    source = source
+                )
+            )
+        }
+        // newest first, as the original's `ORDER BY pt.played_at DESC`
+        history = out.sortedBy { it.ageS }
+    }
+
+    fun refreshSuggestions(exploration: Float = store.exploration) {
+        synchronized(lock) {
+            val set = store.settings()
+            val next = set.copy(tuning = set.tuning.copy(explorationShare = exploration))
+            store.saveSettings(next)
+            profile = TasteProfile.build(catalog, history)
+            rankLists(next.tuning, next.tuning.share())
+            pushPage()
+        }
+    }
+
+    /** The For-you track shelf, with a new discovery offered as the whole release
+     *  it came from when the settings ask for that (the default). */
+    @Volatile var shelfEntries: List<ShelfEntry> = emptyList()
+
+    /** How many of the releases in the catalogue Qobuz has not described at all
+     *  — held back from the album shelf rather than guessed at. */
+    fun undescribedReleases(): Int = catalog.albumUndescribedReleases()
+
+    /** Rebuild every ranked list after a setting changed, so a template switch
+     *  or a moved slider is visible at once. */
+    fun reRank() {
+        synchronized(lock) {
+            val set = store.settings()
+            profile = TasteProfile.build(catalog, history)
+            rankLists(set.tuning, set.tuning.share())
+            pushPage()
+        }
+    }
+
+    /**
+     * A sleeve pushed off the wheel: the release is remembered as waved away and
+     * the shelves are ranked again without it. The gesture is the person saying
+     * no, so it is kept — not a setting, a memory. Its artist and genre drop
+     * with it (see `Recommender.suggestAlbums`).
+     */
+    fun dismissAlbum(albumKey: Int) {
+        store.waveAwayAlbum(albumKey)
+        synchronized(lock) {
+            wavedAway = store.wavedAwayAlbums()
+            rankNow()
+        }
+    }
+
+    /** Put a waved-away release back — for a swipe the person did not mean. */
+    fun restoreAlbum(albumKey: Int) {
+        store.unWaveAwayAlbum(albumKey)
+        synchronized(lock) {
+            wavedAway = store.wavedAwayAlbums()
+            rankNow()
+        }
+    }
+
+    /** Rank every list again from the current catalogue, history and waved-away
+     *  set. The caller holds [lock]. */
+    private fun rankNow() {
+        val set = store.settings()
+        rankLists(set.tuning, set.tuning.share())
+    }
+
+    fun suggestionSongs(): List<Pair<Song, Suggestion>> =
+        suggestions.mapNotNull { s -> catalog.songs.getOrNull(s.songId)?.let { it to s } }
+
+    /** One page of the For you playlist, as songs ready to queue — the whole
+     *  batch on the page being shown. */
+    fun pageSongs(): List<Song> =
+        suggestions.mapNotNull { s -> catalog.songs.getOrNull(s.songId) }
+
+    /** The whole-release shelf: the top [n] releases, best first. */
+    fun albumShelf(n: Int = ALBUM_SUGGESTION_LIMIT): List<AlbumSuggestion> =
+        albumSuggestions.take(n)
+
+    /** The tracks of one suggested release, in catalogue order, ready to queue. */
+    fun suggestedAlbumSongs(albumKey: Int): List<Song> {
+        // the release's own order when its page has been opened (its tracks are
+        // then read in full), else the tracks the catalogue happens to hold
+        val ordered = albumSongsOrdered(albumKey)
+        if (ordered.isNotEmpty()) return ordered
+        return catalog.songs.filter { it.albumKey == albumKey }
+    }
+
+    /** The tracks the person has actually played, newest first (library seeds are
+     *  not plays and are dropped). This is the taste engine's own input, exposed
+     *  so the browse shelves and the car tree seed from the same thing. */
+    fun playedSongs(): List<Song> =
+        history.filter { !it.isLibrarySeed }
+            .mapNotNull { catalog.songs.getOrNull(it.songId) }
+
+    // ── browse shelves (the phone screens and the car tree share these) ───────
+
+    /** "Made for you": mixes from the play history, the taste picks when there is
+     *  no history yet. See [Browse.mixes]. */
+    fun mixes(): List<Pair<String, List<Song>>> =
+        Browse.mixes(catalog, history, suggestionSongs().map { it.first })
+
+    /** Artist stations around the artists the person plays. See [Browse.radioStations]. */
+    fun stations(): List<Station> = Browse.radioStations(catalog, profile, playedSongs())
+
+    /** The tracks of one station, by the artist key it is named for. */
+    fun stationSongs(artistKey: Int): List<Song> = Browse.stationFor(catalog, artistKey)
+
+    /** Recent plays, newest first. */
+    fun recentlyPlayed(): List<Song> = Browse.recentlyPlayed(catalog, history)
+
+    /** Genre folders over everything known (library + upstream). */
+    fun genreBuckets(): List<Pair<String, List<Song>>> = Browse.genreBuckets(merged)
+
+    fun genreSongs(genre: String): List<Song> = merged.songs.filter { it.genre == genre }
+
+    /** Album folders over everything known (library + upstream). */
+    fun albumBuckets(): List<Pair<Int, List<Song>>> = Browse.albumBuckets(merged)
+
+    fun albumSongs(albumKey: Int): List<Song> = merged.songs.filter { it.albumKey == albumKey }
+
+    /** The tracks of one release, in the release's own order when it has been
+     *  read from Qobuz, with anything else that shares the release appended so
+     *  nothing on the release is ever hidden. */
+    fun albumSongsOrdered(albumKey: Int): List<Song> =
+        orderedAlbumSongs(albumOrder[albumKey], merged.songs, albumKey)
+
+    /**
+     * The tracks of one release, read in full from Qobuz. An album the app holds
+     * only a track or two of — which a discovery pick usually is — opens with
+     * every track it has rather than the few that happened to be filed: the
+     * person opened the release, so the release is what they should see. The
+     * tracks are filed into the session catalogue so they play and search like
+     * any other, and the release's own order is kept so the page reads top to
+     * bottom.
+     */
+    suspend fun loadAlbumTracks(albumKey: Int): Result<Int> = withContext(Dispatchers.IO) {
+        val client = api() ?: return@withContext Result.failure(
+            QobuzException("opening the whole release needs a signed-in Qobuz account")
+        )
+        // The release's own id first — a suggestion the picker called "10 tracks"
+        // may be a record this app holds no track of at all, so there is no song
+        // to read an album id off; the id was remembered beside the count.
+        val albumId = merged.albumQobuzId(albumKey).ifBlank {
+            (merged.songs.firstOrNull { it.albumKey == albumKey && it.albumQid.isNotBlank() }
+                ?: library.songs.firstOrNull { it.albumKey == albumKey && it.albumQid.isNotBlank() }
+                ?: upstream.songs.firstOrNull { it.albumKey == albumKey && it.albumQid.isNotBlank() })
+                ?.albumQid.orEmpty()
+        }
+        if (albumId.isBlank()) return@withContext Result.failure(
+            QobuzException("this release carries no Qobuz id to read")
+        )
+        try {
+            val tracks = client.albumTracks(albumId)
+            if (tracks.isEmpty()) return@withContext Result.success(0)
+            var added = 0
+            synchronized(lock) {
+                val extra = Catalog()
+                extra.addAll(searchExtra)
+                for (t in tracks) {
+                    if (extra.byQid(t.id) != null) continue
+                    extra.put(
+                        qid = t.id, title = t.title, artist = t.artist, album = t.album,
+                        label = t.label, genre = t.genre, year = t.year,
+                        durationS = t.durationS, plays = 0, hires = t.hires,
+                        cover = t.cover, inLibrary = library.byQid(t.id) != null,
+                        artistQid = t.artistId, albumQid = t.albumId,
+                        albumTracksCount = t.albumTracksCount,
+                        albumReleaseType = t.albumReleaseType,
+                        albumProductType = t.albumProductType
+                    )
+                    added++
+                }
+                searchExtra = extra
+                merged = buildMerged()
+                index = null
+                indexStamp++
+                // the release's own order, so the opened page reads top to bottom
+                albumOrder = albumOrder + (albumKey to tracks.map { it.id })
+                status = "opened “${merged.albumTitle(albumKey)}” — ${tracks.size} tracks"
+            }
+            Result.success(added)
+        } catch (e: Exception) {
+            Log.e("Resonance", "album open failed", e)
+            Result.failure(e)
+        }
+    }
+
+    // ── playing ──────────────────────────────────────────────────────────────
+
+    /** A play the engines can learn from. Library seeds are not plays. */
+    fun recordPlay(qid: String, source: PlaySource, completed: Boolean) {
+        if (qid.isBlank()) return
+        val now = System.currentTimeMillis()
+        val rows = store.loadHistory().toMutableList()
+        rows.add(
+            JSONObject()
+                .put("qid", qid)
+                .put("at", now)
+                .put("completed", completed)
+                .put("source", source.name)
+        )
+        // keep the log bounded: the rating pass reads 250 rows at a time, and
+        // nothing older than a year can change a suggestion
+        val trimmed = rows.takeLast(2000)
+        val arr = ArrayList<Triple<String, Long, Pair<Boolean, PlaySource>>>()
+        for (o in trimmed) {
+            arr.add(
+                Triple(
+                    o.optString("qid"),
+                    o.optLong("at", now),
+                    o.optBoolean("completed", true) to
+                        runCatching { PlaySource.valueOf(o.optString("source")) }
+                            .getOrDefault(PlaySource.LIBRARY)
+                )
+            )
+        }
+        store.saveHistory(arr)
+        synchronized(lock) {
+            loadHistory()
+            rankNow()
+        }
+    }
+
+    /** Signed, direct CDN URL for one track (the same `track/getFileUrl` the
+     *  original asks for). Cached for four minutes; Qobuz's links expire. */
+    fun streamUrl(qid: String, formatId: Int = store.formatId): String =
+        streamSource(qid, formatId).url
+
+    /**
+     * Everything needed to play one track: the signed address, the quality Qobuz
+     * really served, and the reply's own restriction code when the plan would not
+     * serve what was asked for.
+     *
+     * The walk is [StreamLadder.of] — the chosen quality, then CD quality, then
+     * MP3 320 — so a track that cannot be streamed at the quality that was chosen
+     * still plays at the next one down instead of not playing at all. Every
+     * answer is kept for four minutes (Qobuz's links carry their own expiry), and
+     * the *reason* each step failed is kept, so when nothing works the person is
+     * told what Qobuz said rather than "nothing plays".
+     *
+     * Called **one track at a time**, at the moment the player opens that track
+     * (`play.MediaResolver`) — never for a whole queue in advance.
+     */
+    fun streamSource(qid: String, formatId: Int = store.formatId): SignedTrack {
+        val client = api() ?: throw QobuzException("streaming needs a signed-in Qobuz account")
+        var why = "Qobuz answered without a stream address for this track"
+        for (fmt in StreamLadder.of(formatId)) {
+            val key = "$qid:$fmt"
+            val hit = urlCache[key]
+            if (hit != null && System.currentTimeMillis() - hit.first < 4 * 60_000) {
+                return hit.second
+            }
+            try {
+                val file = client.trackFileUrl(qid, fmt)
+                val signed = SignedTrack(
+                    qid = qid,
+                    url = file.url,
+                    askedFormat = fmt,
+                    servedFormat = file.servedFormat,
+                    mimeType = file.mimeType,
+                    restriction = file.restriction
+                )
+                urlCache[key] = System.currentTimeMillis() to signed
+                return signed
+            } catch (e: Exception) {
+                // The next quality down may still be playable, so it is tried;
+                // what this one said is kept in case none of them work.
+                why = e.message?.takeIf { it.isNotBlank() } ?: why
+            }
+        }
+        throw QobuzException(why)
+    }
+
+    /** Warm the four-minute cache for a track that is about to play, so the join
+     *  between two queued tracks does not wait on a signing call. Best-effort:
+     *  a failure here is reported by the resolver when the track is opened. */
+    fun prefetchStream(qid: String) {
+        if (qid.isBlank() || !isSignedIn) return
+        runCatching { streamSource(qid) }
+    }
+
+    fun songByQid(qid: String): Song? = catalog.byQid(qid)
+
+    // ── the account's library ────────────────────────────────────────────────
+
+    /** Pulls the account's saved tracks, page by page (the original's page size
+     *  is 150), and rebuilds the engines from them. */
+    suspend fun syncLibrary(maxPages: Int = 8): Result<Int> = withContext(Dispatchers.IO) {
+        val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+        try {
+            val fresh = Catalog()
+            var offset = 0
+            var pages = 0
+            while (pages < maxPages) {
+                val page = client.favoriteTracks(limit = 150, offset = offset)
+                if (page.isEmpty()) break
+                for (t in page) fresh.put(
+                    qid = t.id,
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    label = t.label,
+                    genre = t.genre,
+                    year = t.year,
+                    durationS = t.durationS,
+                    plays = 0,
+                    hires = t.hires,
+                    cover = t.cover,
+                    inLibrary = true,
+                    artistQid = t.artistId,
+                    albumQid = t.albumId,
+                    albumTracksCount = t.albumTracksCount,
+                    albumReleaseType = t.albumReleaseType,
+                    albumProductType = t.albumProductType
+                )
+                offset += page.size
+                pages++
+                if (page.size < 150) break
+            }
+            // The account's *saved albums*, so a release whose one saved track
+            // is here still reads as the size Qobuz reports, and a single is
+            // known to be one. Best-effort: the tracks above are the library.
+            try {
+                for (a in client.favoriteAlbums(limit = 150)) {
+                    fresh.noteAlbum(a.title, a.tracksCount, a.releaseType, a.productType, a.id)
+                }
+            } catch (e: Exception) {
+                Log.w("Resonance", "saved albums not read: ${e.message}")
+            }
+            // The account's playlists, so the phone carries the list the desktop
+            // screen carries. Best-effort, like the saved albums above: a
+            // playlist that cannot be read must not cost the library.
+            try {
+                val lists = client.userPlaylists(limit = 100)
+                synchronized(lock) { playlists = lists }
+            } catch (e: Exception) {
+                Log.w("Resonance", "playlists not read: ${e.message}")
+            }
+            if (fresh.size == 0) {
+                return@withContext Result.failure(QobuzException("the account's saved tracks came back empty"))
+            }
+            synchronized(lock) {
+                library = fresh
+                demo = false
+                store.saveLibrary(serialise(fresh))
+                seedProfileFromLibrary()
+                rebuild()
+                status = "${fresh.size} records from your saved library" +
+                    if (pages >= maxPages) " (first ${fresh.size} of the collection)" else ""
+            }
+            Result.success(fresh.size)
+        } catch (e: Exception) {
+            Log.e("Resonance", "library sync failed", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun serialise(cat: Catalog): JSONArray {
+        val arr = JSONArray()
+        for (s in cat.songs) {
+            arr.put(
+                JSONObject()
+                    .put("qid", s.qid).put("title", s.title).put("artist", s.artist)
+                    .put("album", s.album).put("label", s.label).put("genre", s.genre)
+                    .put("year", s.year).put("duration", s.durationS).put("plays", s.plays)
+                    .put("hires", s.hires).put("cover", s.cover ?: "")
+                    .put("artistQid", s.artistQid).put("albumQid", s.albumQid)
+                    .put("albumTracksCount", s.albumTracksCount)
+                    .put("albumReleaseType", s.albumReleaseType)
+                    .put("albumProductType", s.albumProductType)
+            )
+        }
+        return arr
+    }
+
+    // ── discovery: the two upstream Qobuz sources ────────────────────────────
+
+    /**
+     * Seeds from what the person actually plays here, then pulls candidates from
+     * Qobuz's own `album/suggest` (expanded to tracks with `album/get`) and
+     * `radio/artist`. Both carry real ids, genre, label and cover, so the taste
+     * engine can rank music the account does not hold yet.
+     *
+     * The pull is not repeated inside `Brakes.UPSTREAM_MIN_GAP_S`: the person
+     * asked for the API not to be hammered, and pressing the button twice in a
+     * row is exactly that. The wait is reported rather than silent, so a button
+     * that does nothing says why.
+     */
+    suspend fun discover(): Result<Int> = withContext(Dispatchers.IO) {
+        val since = (System.currentTimeMillis() - lastDiscoveryAt) / 1000
+        if (lastDiscoveryAt > 0 && since < Brakes.UPSTREAM_MIN_GAP_S) {
+            val wait = Brakes.UPSTREAM_MIN_GAP_S - since
+            return@withContext Result.failure(
+                QobuzException("just pulled — the next pull is in ${wait}s (one pull every ${Brakes.UPSTREAM_MIN_GAP_S}s)")
+            )
+        }
+        val client = api() ?: return@withContext Result.failure(
+            QobuzException("sign in to pull new music from Qobuz")
+        )
+        try {
+            val played = history.filter { !it.isLibrarySeed }
+                .mapNotNull { catalog.songs.getOrNull(it.songId) }
+            val albumIds = played.map { it.albumQid }.filter { it.isNotBlank() }
+            val artistIds = played.map { it.artistQid }.filter { it.isNotBlank() }
+            // fall back to the library's own newest records when nothing has been played
+            val libAlbums = library.songs.map { it.albumQid }.filter { it.isNotBlank() }
+            val libArtists = library.songs.map { it.artistQid }.filter { it.isNotBlank() }
+            val (albumSeeds, artistSeeds) = radioSeedPlan(
+                (albumIds + libAlbums).distinct(),
+                (artistIds + libArtists).distinct()
+            )
+
+            val notes = ArrayList<String>()
+            val candidates = LinkedHashMap<String, RemoteTrack>()
+            val albumCandidates = ArrayList<String>()
+            // release title → (its own track count, its `release_type`, its
+            // `product_type`), read off Qobuz's album objects so a single is
+            // known to be one and a real album is not mistaken for one just
+            // because one track of it is loaded
+            val albumMeta = HashMap<String, Triple<Int, String, String>>()
+            // release title → its own Qobuz album id, kept beside the size so a
+            // release whose tracks are never expanded (so no song carries the id)
+            // can still be opened whole from its page
+            val releaseIds = HashMap<String, String>()
+
+            for (seed in albumSeeds.take(20)) {
+                try {
+                    for (a in client.albumSuggest(seed, 8)) {
+                        // the release's own size and kind, kept for every album
+                        // the suggestion names — not only the few whose tracks
+                        // are expanded below
+                        albumMeta[a.title] = Triple(a.tracksCount, a.releaseType, a.productType)
+                        if (a.id.isNotBlank()) releaseIds[a.title] = a.id
+                        if (a.id.isNotBlank() && albumCandidates.size < 24 &&
+                            !albumCandidates.contains(a.id)
+                        ) albumCandidates.add(a.id)
+                    }
+                } catch (e: Exception) {
+                    notes.add("album/suggest: ${e.message}")
+                }
+            }
+            for (albumId in albumCandidates.take(4)) {
+                try {
+                    for (t in client.albumTracks(albumId)) {
+                        if (candidates.size >= 120) break
+                        candidates.putIfAbsent(t.id, t)
+                    }
+                } catch (e: Exception) {
+                    notes.add("album/get: ${e.message}")
+                }
+            }
+            for (seed in artistSeeds.take(20)) {
+                if (candidates.size >= 120) break
+                try {
+                    for (t in client.radioArtist(seed, 30)) {
+                        if (candidates.size >= 120) break
+                        candidates.putIfAbsent(t.id, t)
+                    }
+                } catch (e: Exception) {
+                    notes.add("radio/artist: ${e.message}")
+                }
+            }
+
+            // The artist-radio half answers with tracks whose nested album
+            // often carries no kind and no size at all, so every one of those
+            // releases would read as an undescribed one-track release and be
+            // held back from the album shelf. Each is looked up once here, so
+            // its own `release_type`, `product_type` and `tracks_count` are
+            // known instead of guessed at.
+            val undescribed = candidates.values
+                .filter {
+                    it.albumReleaseType.isBlank() && it.albumProductType.isBlank() &&
+                        it.albumTracksCount <= 0
+                }
+                .map { it.albumId to it.album }
+                .filter { it.first.isNotBlank() && it.second.isNotBlank() }
+                .distinctBy { it.first }
+            for ((albumId, title) in undescribed.take(8)) {
+                if (albumMeta.containsKey(title)) continue
+                try {
+                    val info = client.albumInfo(albumId)
+                    val m = Triple(info.tracksCount, info.releaseType, info.productType)
+                    albumMeta[title] = m
+                    if (albumId.isNotBlank()) releaseIds[title] = albumId
+                    if (info.title.isNotBlank()) {
+                        albumMeta[info.title] = m
+                        if (info.id.isNotBlank()) releaseIds[info.title] = info.id
+                    }
+                } catch (e: Exception) {
+                    notes.add("album/get: ${e.message}")
+                }
+            }
+
+            val next = Catalog()
+            for (t in candidates.values) {
+                // never re-file music the account already holds as "new"
+                if (library.byQid(t.id) != null) continue
+                val meta = albumMeta[t.album]
+                next.put(
+                    qid = t.id, title = t.title, artist = t.artist, album = t.album,
+                    label = t.label, genre = t.genre, year = t.year,
+                    durationS = t.durationS, plays = 0, hires = t.hires,
+                    cover = t.cover, inLibrary = false,
+                    artistQid = t.artistId, albumQid = t.albumId,
+                    albumTracksCount = if (t.albumTracksCount > 0) t.albumTracksCount
+                        else (meta?.first ?: 0),
+                    albumReleaseType = t.albumReleaseType.ifBlank { meta?.second.orEmpty() },
+                    albumProductType = t.albumProductType.ifBlank { meta?.third.orEmpty() }
+                )
+            }
+            for ((title, meta) in albumMeta) {
+                next.noteAlbum(title, meta.first, meta.second, meta.third, releaseIds[title].orEmpty())
+            }
+            synchronized(lock) {
+                upstream = next
+                upstreamTracks = next.size
+                upstreamNote = notes.distinct().take(2).joinToString("; ")
+                lastDiscoveryAt = System.currentTimeMillis()
+                rebuild()
+                status = "${next.size} new records from Qobuz radio and “more like this”"
+            }
+            Result.success(next.size)
+        } catch (e: Exception) {
+            Log.e("Resonance", "discovery failed", e)
+            Result.failure(e)
+        }
+    }
+
+    // ── search ───────────────────────────────────────────────────────────────
+
+    private fun buildMerged(): Catalog {
+        val m = Catalog()
+        m.addAll(catalog)
+        m.addAll(searchExtra)
+        return m
+    }
+
+    private fun currentIndex(): SearchIndex {
+        val stamp = indexStamp + searchExtra.size
+        if (index == null || indexBuiltFor != stamp) {
+            index = SearchIndex(merged)
+            indexBuiltFor = stamp
+        }
+        return index!!
+    }
+
+    fun search(query: String, kind: Kind? = null, genre: String? = null): SearchResults {
+        ensureLoaded()
+        return currentIndex().search(query, kind, genre)
+    }
+
+    /** Qobuz's catalogue, ranked by the same local engine — so a query for
+     *  something outside the library still comes back through the Meilisearch
+     *  rules (typos, prefixes, field weights) rather than by the server's order.
+     *
+     *  On a leash, as the person asked ("use debounce everywhere and cache
+     *  results"): a query shorter than `Brakes.MIN_REMOTE_QUERY` is answered
+     *  locally only, a query already fetched is answered from what is already
+     *  here, and a query that has just been answered is not asked again — the
+     *  wait itself lives in the screen (`AppModel.onQueryChange`), which is
+     *  where the typing is. */
+    suspend fun searchRemote(query: String, limit: Int = 30): Result<Int> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+        if (q.length < Brakes.MIN_REMOTE_QUERY) return@withContext Result.success(0)
+        synchronized(lock) {
+            remoteCache[q]?.let { return@withContext Result.success(it) }
+        }
+        try {
+            val found = client.searchTracks(q, limit)
+            var added = 0
+            synchronized(lock) {
+                val extra = Catalog()
+                extra.addAll(searchExtra)
+                for (t in found) {
+                    if (extra.byQid(t.id) != null) continue
+                    extra.put(
+                        qid = t.id, title = t.title, artist = t.artist, album = t.album,
+                        label = t.label, genre = t.genre, year = t.year,
+                        durationS = t.durationS, plays = 0, hires = t.hires,
+                        cover = t.cover, inLibrary = false,
+                        artistQid = t.artistId, albumQid = t.albumId,
+                        albumTracksCount = t.albumTracksCount,
+                        albumReleaseType = t.albumReleaseType,
+                        albumProductType = t.albumProductType
+                    )
+                    added++
+                }
+                searchExtra = extra
+                merged = buildMerged()
+                index = null
+                indexStamp++
+                rememberRemote(q, added)
+            }
+            Result.success(added)
+        } catch (e: Exception) {
+            Log.e("Resonance", "remote search failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Keep a query's result count, oldest first, capped at
+     *  `Brakes.REMOTE_CACHE_QUERIES` — the desktop's own `REMOTE_CACHE_QUERIES`.
+     *  The ordering is the insertion order of a `LinkedHashMap`, so the oldest
+     *  query is the one that goes. */
+    private fun rememberRemote(q: String, added: Int) {
+        remoteCache[q] = added
+        while (remoteCache.size > Brakes.REMOTE_CACHE_QUERIES) {
+            val oldest = remoteCache.keys.firstOrNull() ?: break
+            remoteCache.remove(oldest)
+        }
+    }
+
+    /** How many queries are remembered right now. Shown on the storage card, so
+     *  the brake is visible rather than merely claimed. */
+    val remoteCacheSize: Int get() = synchronized(lock) { remoteCache.size }
+
+    /** One playlist's tracks, filed into the catalogue the screens read from, so
+     *  a playlist plays exactly like any other queue. */
+    suspend fun playlistSongs(id: String): Result<List<Song>> = withContext(Dispatchers.IO) {
+        val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+        try {
+            val tracked = client.playlistTracks(id)
+            val extra = Catalog()
+            extra.addAll(searchExtra)
+            for (t in tracked) {
+                if (extra.byQid(t.id) != null) continue
+                extra.put(
+                    qid = t.id, title = t.title, artist = t.artist, album = t.album,
+                    label = t.label, genre = t.genre, year = t.year,
+                    durationS = t.durationS, plays = 0, hires = t.hires,
+                    cover = t.cover, inLibrary = false,
+                    artistQid = t.artistId, albumQid = t.albumId,
+                    albumTracksCount = t.albumTracksCount,
+                    albumReleaseType = t.albumReleaseType,
+                    albumProductType = t.albumProductType
+                )
+            }
+            var songs: List<Song>
+            synchronized(lock) {
+                searchExtra = extra
+                merged = buildMerged()
+                index = null
+                indexStamp++
+                songs = tracked.mapNotNull { merged.byQid(it.id) }
+            }
+            Result.success(songs)
+        } catch (e: Exception) {
+            Log.e("Resonance", "playlist read failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Everything the engines can see right now, including remote search hits —
+     *  the search screen resolves its hits against this. */
+    fun mergedSongs(): List<Song> = merged.songs
+
+    // ── favourites ───────────────────────────────────────────────────────────
+
+    suspend fun toggleFavourite(song: Song, add: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+        try {
+            if (add) client.get(
+                "favorite/create", listOf("track_ids" to song.qid)
+            ) else client.get(
+                "favorite/delete", listOf("track_ids" to song.qid)
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    companion object {
+        @Volatile private var instance: Repository? = null
+
+        fun get(context: Context): Repository {
+            instance?.let { return it }
+            synchronized(Repository::class.java) {
+                instance?.let { return it }
+                return Repository(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+}
