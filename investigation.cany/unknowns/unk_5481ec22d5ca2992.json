@@ -1,0 +1,14 @@
+{
+  "id": "unk_5481ec22d5ca2992",
+  "revision": 2,
+  "question": "Is the web player private_key (6lz8C03UDIC7) accepted by /oauth/callback with the Android app id 312369995 as X-App-Id?",
+  "severity": "low",
+  "domain": "sign-in",
+  "status": "resolved",
+  "probes": [
+    "Call oauth/callback with the Android app id and the web private_key and read Qobuz answer"
+  ],
+  "evidence_for": [],
+  "evidence_against": [],
+  "resolution": "Settled practically by the person, 2026-11-13: sign-in works on all devices. The build does not hand-mix credential pairs - it exchanges the code with the private_key that comes with the app_id it signed in under - so this narrow combination question is moot for the shipped flow; the flow itself is confirmed working. No live oauth/callback with a mixed app id / private_key was measured here. the person's own answer, 2026-11-13: \"regarding you questions, qobuz sign-in works on all devices.\""
+}

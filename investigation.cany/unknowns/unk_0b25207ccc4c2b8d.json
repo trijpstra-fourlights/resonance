@@ -1,0 +1,18 @@
+{
+  "id": "unk_0b25207ccc4c2b8d",
+  "revision": 2,
+  "question": "How does the original app decide which tracks to suggest (its ranking formula)?",
+  "severity": "high",
+  "domain": "recommendations",
+  "status": "resolved",
+  "probes": [
+    "native/static read of the dynamic/suggest response handling",
+    "a network capture of a logged-in session"
+  ],
+  "evidence_for": [
+    "ev_8d9ad1e826915084d3c07fc3da27ae4508c1e31b513587fb064b704871ab2c97",
+    "ev_dfcff1e545213d2314260f8748b24c913fe6ae8b9cc1cf6f8217ca1c720cba8e"
+  ],
+  "evidence_against": [],
+  "resolution": "Settled: the ranking is remote. The app builds DynamicSuggestionsRequest(limit:int, listenedTracksIds:List, tracksToAnalyse:List) and posts it to the dynamic/suggest endpoint; no client-side scoring of suggestions exists in the APK (10 references, all in the DTO, its Moshi adapter, init and copy). The rebuild therefore supplies its own local taste model written from scratch in app/ - see MECHANICS.md, Suggestion engine. What remains unknown is the server-side formula, which is not in the APK."
+}

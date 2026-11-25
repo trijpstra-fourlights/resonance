@@ -1,0 +1,75 @@
+{
+  "revision": 6,
+  "brief": null,
+  "plan": [],
+  "hypotheses": [],
+  "findings": [
+    {
+      "id": "fnd_1",
+      "statement": "The phone and car copy's new screens draw correctly on a real screen. The 1.23.0 package was installed on the running Android 37 emulator (adb install -r; dumpsys package reports versionCode 12300 / versionName 1.23.0) and photographed: the For you page states 'For you 100' with the FOR YOU PLAYLIST card (page 1 of 1, Play playlist / Queue it / Autoplay) and its rows; a long press on a track row opens the row menu with the original's own entries (Play, Play next, Add to play queue, See Release, Go to artist page, Add to favourites, Remove from favourites, Close); playing a track queues the whole hundred-track page ('Queue: item 1 of 100', UPCOMING (99), a move up / move down / remove button per row, 'Queue the For you playlist (100)', 'Clear play queue' with its warning); the mini player and the full player both draw the buffering arc and the word 'buffering...' while the stream is being fetched, instead of a play icon; the Account screen shows 'THIS BUILD - Resonance 1.23.0 for Android', so the phone states the same version the desktop does. Eight screenshots are in app/shots/phone/.",
+      "evidence_ids": [
+        "ev_8e03aa0894e269e1eec118fcddc074371acb5ba713aa4ca6492c8aebda9599bf",
+        "ev_ea7139094cb09b50f00eb6bddca9c73bb461ca7eee5d140d30a3c025a310131c"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_2",
+      "statement": "The reported Android playback failure was the queue being signed row by row while it was built: pressing play on the hundred-track For-you page left the player at state NONE for over a minute with 100 connections to www.qobuz.com open at once and then STOPPED with nothing played, while a small queue played in 21 s. After the queue was made to carry the app's own track addresses (QueuePlan/TrackUri) and each track is signed as the player opens it (MediaResolver), the same page enters BUFFERING within about 2 s and plays, and a repeat play from the card needs no signature at all.",
+      "evidence_ids": [
+        "ev_29825123f4f11b52097ed74af8b21d3da0b15677c8484b88aa10288b787de1b8",
+        "ev_e4315204bba961576dcdc60c76354441438e518918321ea501b0fe9b76a5eb30",
+        "ev_ca754930163d77ceb1d956f59e3b0ff86125e08d293f75366b4b621595bc15bf",
+        "ev_2514b03540cf42d9eef2a8a8998d00fa1d242f2088920f830b523467283d0adf"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_3",
+      "statement": "The original app hands a browser return to the app's own deep-link parser as a whole URI, not as one query parameter: QobuzDeepLinkActivity.onCreate (classes.dex) reads Intent;->getDataString() at code-unit 0076 after filtering the intent's extras. The rebuild's phone copy read Uri;->getQueryParameter(\"code\") instead, so a return in any other shape was dropped in silence, and its sign-in screen drew nothing at all when no sign-in was in flight — the two blank screens of the person's 2026-11-13 report. Both are fixed: MainActivity hands the whole address to OAuth.parseRedirect, the screen always draws, and the in-app WebView that came up blank is gone in favour of the system browser.",
+      "evidence_ids": [
+        "ev_d459cd16ebe0e889e5203d78e807e356b28008d98fb62c37e0a493233cfdd0c1",
+        "ev_ea7139094cb09b50f00eb6bddca9c73bb461ca7eee5d140d30a3c025a310131c"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_4",
+      "statement": "The original phone app's Qobuz sign-in has no code that handles the browser's return, which is the two halves the person reported. Its in-app browser activity (com.qobuz.android.mobile.component.navigation.browser.BrowserActivity) loads the sign-in page in a WebView built by its own static r(WebView,String,d6a,Context), which installs the WebViewClient es1 with case index 0 (BrowserActivity->r @003e, const/4 v0); that client overrides onPageFinished, onReceivedError and onReceivedSslError but NOT shouldOverrideUrlLoading — for case 0 that method falls straight through to invoke-super at @0005 — so when Qobuz redirects to the app's own qobuzapp scheme the WebView navigates into a scheme it cannot render and draws nothing (the blank page reported). When no WebView provider exists, BrowserActivity.onCreate opens the URL with Intent.ACTION_VIEW and finishes the activity (@0041-0054), so the return arrives at QobuzDeepLinkActivity, whose onCreate hands the whole URI (Intent->getDataString @0076) to com.airbnb.deeplinkdispatch — whose route table holds only club, content transfer, inbox, notifications, settings, create-playlist, library, play-library-tracks, magazine, search, the album/artist/award/article/focus/label/playlist/share/story/track detail pages and the mixes, with no sign-in route at all: the return opens the app and finishes nothing, exactly as reported. The rebuild therefore completes the sign-in on the desktop from the returned address itself (src/handoff.rs: the window already open takes the address on 127.0.0.1:43056 and finishes the sign-in there; a window that is not takes it as it starts; the loopback listener answers the browser with a real page instead of a blank one).",
+      "evidence_ids": [
+        "ev_ffedf445853d4685840445aa94bf46df0b7d2280836c5261f0823b31cf784fc9",
+        "ev_dcf1efad02228e1833c4b2f706e2271e95561f4cf5ce819dd6b69146f6b0529f",
+        "ev_274769483371fa0ab5d725afa9bc1e8b3a82a47a49427b63406cc1e95f8128b6",
+        "ev_168f061732693c8415bc1e7b9d8d4867879dbb99924f952ea1e8582868f5b392",
+        "ev_f82c6384ec1586823c77f022595ab2959a9807fce557ebdc0c087cf64b6b3627",
+        "ev_72d9bb2cdf27c3029ba45bb914fbd20f68a3e6e360ccab5582ddefe5b18593ce",
+        "ev_631162f88934a597e14285042aada383dae9cf1e4cabca5390e78eb70712e158",
+        "ev_c98e39da8a05bd6c5974d1796e5593c59f9d201d321cc8ca747c4a54129ba492",
+        "ev_c5bf625ea266e684431e166bd02d1116252519c0e893251e4dbc7763c43268d7",
+        "ev_7d79cb6b5ec3e782edf6468f4ce411cf2f6e7189cde255f42752f6022947e7a1",
+        "ev_2fda89dc28c907b3b7e1d3fb6dd7dc0a044af9c4f3ef253f478534c6048b34cc",
+        "ev_b56841c864dc5de70457fe5b92f8fc168881348e4506b969ce85c85fe6aee5ae",
+        "ev_f56ae050798834412c9ddafb7d341b6faf68c91331202ada22c51f693874989c",
+        "ev_bfe53080c5a94fef629e3e1f41259bef609edee2d09cd71c19a4b150a6be7057",
+        "ev_700c759c71ae837eedca0c2b17e31f2489d4f4a5b0c051779ec6750903048642"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_5",
+      "statement": "The original phone app streams a track instead of downloading it first, which is what its own first-play wait is made of. It ships androidx.media3 (ExoPlayer) and streams through media3's CacheDataSource on top of a cache — CacheDataSource's own methods are called from inside the package (isReadingFromCache, isWritingToCache, isReadingFromUpstream, closeCurrentSource, openNextSource, 132 references in all) — and its media store keeps a stream kind apart from the two download kinds (com.qobuz.android.media.domain.model.store.MediaStoreType$InternalStream beside $InternalDownload and $ExternalDownload), with the stream cache's own accounting in com.qobuz.android.media.store.internal.ext.CacheInitialisationProperties (maxSpace, usedSpace, totalSpace, durationMs, path, attempt, succeed, type). Playback therefore starts on the part of the file that has arrived while the rest keeps coming. Nothing in the package preloads the next track (a classes-find for 'preload' returns 0 classes), so the wait is the player's own buffering, not a cache miss. The person's own report of the original is about 5 seconds to first sound on a phone. The rebuild used to download the whole file before starting (and 17-35 s was measured on the emulator for that); src/stream.rs now hands the decoder the stream as it arrives, waits for 256 kB before decoding, takes the track's length from the CDN's own Content-Length, and the player bar shows the measured first-sound time.",
+      "evidence_ids": [
+        "ev_a62201376e6f77c0686e8a119bc45698393074f56a2ca74fe9e0b9a422a785e1",
+        "ev_308c6e9a76275536832d302ff297dc05e25b761be258d779cd3e87202a5a474c",
+        "ev_502814b6a937dd6081762f3f8c7d96f3b5691c7052212c30e89cddf1e421b81f",
+        "ev_dc09b1dee4bcbac20922bec1027769b4b3806d027e96eda84157450e10af3a3d",
+        "ev_c5f9c5f9b6d602cb96a9f9947937c0db02c18047964feae1fb60bfe26e18e0eb",
+        "ev_60ee464ca313b651c53371369b2ce05bec11f9349cd75ce3e46f8459b0e96768",
+        "ev_1131eb5cf84048995be27af6af0940630be9cb9ebc97ca190cacc09069365e74"
+      ],
+      "confidence": "observed"
+    }
+  ],
+  "handoff": "Turn of 2026-11-13 (evening). The person reported four things in one message; all four are fixed in the build, which now states 1.27.0 on every copy.\n\nWHAT WAS DONE\n1. The stretch: a record is only ever called a stretch, and only ever offered by the stretch slice, when the person's own history has not touched it (never launched, by an artist never played). The old rule measured distance with the catalogue's rarity weight (Idf ln(n/(1+df)), floored 0.05), so the artist whose records fill the catalogue scored as the least familiar music in it, and ties fell back to the score order — the engine's favourites. That is exactly the report. Pinned by taste::tests::a_record_from_an_artist_you_play_most_is_never_a_stretch (both shelves), and two tests that encoded the old rule were corrected.\n2. The batch is never handed over short: whatever the stretch pool cannot fill comes from the near list and is left unmarked.\n3. The wheel: the button may go down anywhere, the middle included, and with it held down, moving brings each suggestion to the middle as the selected one. Letting go does nothing. src/dial.rs (QuickPick now keeps only 'selected') and android ui/Dial.kt.\n4. The swipe-it-off wave-off is removed on both copies; replacing a suggestion is a plain button (DialAction::ReplaceSuggestion / PillAction(\"Replace suggestion\")). features.json row waved-away-wheel is KEPT with a note, as that file's own rule requires.\n5. The phone's sign-in: the in-app WebView is gone (it came up blank); the screen always draws itself (it used to return before drawing when no sign-in was in flight — a blank screen); MainActivity hands the WHOLE address to OAuth.parseRedirect (it read only getQueryParameter(\"code\") and dropped every other shape in silence). Evidence: the original reads Intent;->getDataString() in QobuzDeepLinkActivity.onCreate (classes.dex code-unit 0076, ev_d459cd16ebe0e889e5203d78e807e356b28008d98fb62c37e0a493233cfdd0c1); its own deep-link scheme is qobuzapp (ev_ea7139094cb09b50f00eb6bddca9c73bb461ca7eee5d140d30a3c025a310131c).\n\nVERIFIED\n* cargo build / --release clean; cargo test 142 passed 0 failed; dial/taste tests for each change; --feature-check 33 rows present everywhere; --version-check every copy 1.27.0 / 12700.\n* Phone copy: :app:compileDebugKotlin and :app:testDebugUnitTest (65 tests, 0 failed).\n* New switch:  prints the batch the engine would offer right now, each row's stretch flag, plays here and why — this is how 'not sure what is happening there' is answered without the window. Run against the signed-in account it showed 12 rows, 10 stretches, none of them by an artist with a play here.\n* rebuild_check: build passed, app-screenshot passed (1350x1461), mechanics passed (281 values).\n\nLEFT OPEN / TRAPS\n* unk_f99276d70f4893f4 (new): which half of the reported phone sign-in failure was the blank in-app page and which was the single-parameter reader — both are fixed but no real phone was watched, so they were not separated. The emulator on this machine (emulator-5554) has the account signed in, so the return path can be exercised there next turn.\n* unk_89ff9bfac1dc402c still open (emulator's first-track latency).\n* Traps: mechanics.json names the version in three rows (current version / phone build version / version every copy states / phone versionCode for X) — bumping Cargo.toml without those fails the mechanics check. checks/deep27/ca.sh passes --project <investigation.cany> for most tools, but rebuild-check takes its own --project and wants the WORKSPACE folder (the one holding craft.json), not the .cany folder.\n* The person's own listening was not reproduced here (this computer has 2 saved plays); the fix is pinned by a synthetic catalogue shaped like the report.",
+  "updated": "2026-11-13T18:15:47Z"
+}

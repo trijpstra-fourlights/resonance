@@ -1,0 +1,21 @@
+{
+  "id": "unk_5400e33e95e66a39",
+  "revision": 3,
+  "question": "Can a rebuild play real Qobuz audio streams?",
+  "severity": "medium",
+  "domain": "playback",
+  "status": "resolved",
+  "probes": [
+    "check whether the app login/API credentials can be obtained without the user account"
+  ],
+  "evidence_for": [
+    "ev_c824f47b77bab72f77499e6da4f68f99e2ff23dcb9f4a39cec5528c334f28430",
+    "ev_0f6a49d6c428705d93f7b5e5bce79a031f403c587d8d731f641c7c51814a2e72",
+    "ev_9e80f393539aeb4f58406dae0785540066da58b880a3fd9be01f75bdeb3cc764",
+    "ev_105c1b6ba9533ffdc693b46f265ae41de882224bd29ffb327c1d5248c2e7074e",
+    "ev_db5527911b5444a2190d7d65508fc7d643d5b804f34e36594472c2c99ba430b7",
+    "ev_edcb9f77ef0dc4b97c5b713d282fdd2c33f1289c60335d06957b2c4f7f4c82fb"
+  ],
+  "evidence_against": [],
+  "resolution": "Corrected: YES, a rebuild can - this resolution said no and that was wrong. The three JNI functions do assemble their strings at run time, but their XOR operands sit in .rodata, so app_id 312369995, app_secret e79f8b9be485692b0e5f9dd895826368 and the oAuth secret are recoverable byte-for-byte on both ABIs (MECHANICS section 27), and the web player bundle supplies the signing secret as well. Verified first-hand 2026-11-09: the app signed track/getFileUrl for track 3775640 (a track it discovered through its own radio/artist source) and the URL it returned answered HTTP 206, content-type audio/mpeg, with an MP3 frame sync at the first bytes. The transport is no longer visual - app/src/audio.rs decodes and plays what the signed URL serves."
+}
