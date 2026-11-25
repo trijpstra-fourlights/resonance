@@ -1,0 +1,29 @@
+# Build output and caches
+/app-real/target/
+/app-real/target-*/
+/app-real/dist/
+/app-real/resonance.tar.xz
+/app-real/android/app/build/
+/app-real/android/.gradle/
+/app-real/android/local.properties
+/app-real/resonance/
+
+# Generated screenshots
+/app-real/shots/
+/app-real/app/
+/app-real/app_shots/
+/app-real/android/app/shots/
+
+# Craft Anything investigation evidence (large; contains extracted APK contents)
+/checks/
+/pinned/
+/investigation.cany/evidence/
+
+# Generated tool state
+/feed.json
+/usage.json
+/build-activity.log
+/inbox/
+
+# Root `app` is an absolute symlink to the external Craft Anything workspace
+/app
