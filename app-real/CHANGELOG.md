@@ -10,6 +10,31 @@ separately shipped installers: the numbering is applied afterwards, and no
 earlier copy of the program knew its own version. Everything from 1.12.0 on is
 recorded as it happens.
 
+## 1.31.0 — 2026-12-10 — The recommender as a library other apps can take
+
+The taste engine the phone runs is now an Android library of its own, so
+another app with its own Qobuz client can add Resonance's recommender with one
+Gradle dependency. The phone builds against the same module, so what another
+app installs is what the phone ships.
+
+- new: **the engine as an AAR, with a Qobuz-keyed helper and its own guide.**
+  `com.resonance:resonance-taste-android` carries the generated bindings, the
+  engine for three ABIs and a helper (`com.resonance.music.taste.qobuz`) that
+  takes Qobuz ids in and gives Qobuz ids back: it de-duplicates the catalogue,
+  makes missing album and artist rows, drops plays, skips and dismissals the
+  catalogue does not hold (so a stale play is never credited to the first
+  track), and computes ages at call time. `android/taste/README.md` is the
+  integration guide; its quick start is compiled and run as a test.
+- build: the `:taste` Android library module (`android/taste/`) holds the
+  bindings and the `.so` files; `:app` depends on it, `build.sh` writes the
+  `cargo ndk` output into it, and it refuses to package without them. It
+  publishes to mavenLocal and GitHub Packages, versioned from `Cargo.toml`.
+- build: `taste-ffi/bindgen.sh` regenerates the Kotlin bindings the one recorded
+  way (byte-identical to the checked-in file); `--check` fails on stale bindings
+  and runs in `./build-all.sh check`.
+- build: consumer R8 rules ship in the AAR, keeping JNA and the bindings in a
+  minified host app.
+
 ## 1.30.0 — 2026-12-10 — Search that behaves like a search
 
 The search box was two lists: a debug panel of the live reply above, the

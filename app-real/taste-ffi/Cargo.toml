@@ -1,6 +1,6 @@
 [package]
 name = "resonance_taste_ffi"
-version = "1.29.0"
+version = "1.31.0"
 edition = "2021"
 description = "UniFFI bindings for the shared Resonance taste engine (Kotlin/Android)."
 

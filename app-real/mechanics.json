@@ -917,8 +917,8 @@
   {
    "name": "current version",
    "group": "version tracking",
-   "value": "1.30.0",
-   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.30.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
+   "value": "1.31.0",
+   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.31.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
   },
   {
    "name": "version scheme",
@@ -1196,7 +1196,7 @@
   {
    "name": "phone build version",
    "group": "version tracking",
-   "value": "1.30.0",
+   "value": "1.31.0",
    "source": "app/android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION and app/android/app/build.gradle.kts versionName/versionCode — the same number as app/Cargo.toml, so every copy states the same version; app/build-all.sh writes both phone numbers from Cargo.toml before it builds and `resonance --version-check` reads them back, which is the person's ask of 2026-11-13",
    "note": "The phone copy is level as of 1.22.0: the ten rows that read 'not carried, on purpose' are all carried by the Kotlin sources now, and resonance --feature-check says so."
   },
@@ -1561,16 +1561,16 @@
   {
    "name": "version every copy states",
    "group": "feature parity",
-   "value": "1.30.0",
+   "value": "1.31.0",
    "unit": "",
    "source": "app/Cargo.toml (the one place the number is chosen) + android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION + android/app/build.gradle.kts versionName + app/src/version.rs PHONE_VERSION_CODE; app/build-all.sh writes all three phone-side numbers from Cargo.toml before it builds, and `resonance --version-check` reads them back and fails while a copy is behind (the person's ask of 2026-11-13)"
   },
   {
-   "name": "phone versionCode for 1.30.0",
+   "name": "phone versionCode for 1.31.0",
    "group": "feature parity",
-   "value": 13000,
+   "value": 13100,
    "unit": "",
-   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 13000` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
+   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 13100` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
   },
   {
    "name": "copies whose version is read back",

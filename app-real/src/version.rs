@@ -31,7 +31,7 @@ pub const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 /// How many releases the history holds, as of 1.30.0: 35 entries in
 /// `CHANGELOG.md`, newest first. A number rather than a sentence, because the
 /// sheet of values kept beside this program states it.
-pub const RELEASES_IN_THE_HISTORY: usize = 35;
+pub const RELEASES_IN_THE_HISTORY: usize = 36;
 
 /// This build's version, from `Cargo.toml`.
 pub const VERSION_TEXT: &str = env!("CARGO_PKG_VERSION");
@@ -58,7 +58,7 @@ pub const CHANGELOG_FILE: &str = "CHANGELOG.md";
 /// builds anything, and `resonance --version-check` reads those files back and
 /// says whether every copy states it. The test at the foot of this file fails
 /// the build if the number here and the version in `Cargo.toml` ever disagree.
-pub const PHONE_VERSION_CODE: u32 = 13000;
+pub const PHONE_VERSION_CODE: u32 = 13100;
 
 /// The whole number Android stores for a version: `major*10000 + minor*100 +
 /// patch`. 1.22.0 → 12200, so the store-style number rises with the version
