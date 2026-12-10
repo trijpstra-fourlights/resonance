@@ -1,0 +1,121 @@
+name: CI
+
+# The pull-request gate, and the reusable half of the release workflow: the
+# release run re-tests the merged result before it builds anything.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Rust checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # eframe/winit and rodio/cpal link against system libraries. The first CI
+      # run is the confirmation that this is the whole list on ubuntu-24.04.
+      - name: Install native libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+
+      - name: Test the release scripts
+        run: sh scripts/test-dev-version.sh
+
+      - name: Unit tests
+        run: cargo test --workspace
+
+      - name: Version and feature parity, and stale bindings
+        run: ./build-all.sh check
+
+      # `check` refuses only when a copy is behind; this refuses to let that
+      # repair slip into the run unnoticed. A version bump is committed, never
+      # written by CI on a PR.
+      - name: The phone files are committed in sync
+        run: git diff --exit-code
+
+  version-guard:
+    name: Version moves forward
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare the PR version with main's dev version
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          pr=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+          main=$(git show origin/main:Cargo.toml | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -1)
+          if [ "$pr" = "$main" ]; then
+            echo "Cargo.toml stays at $pr; this PR does not bump the version."
+            exit 0
+          fi
+          main_dev=$(sh scripts/dev-version.sh origin/main)
+          echo "PR version: $pr"
+          echo "main's dev version: $main_dev"
+          newest=$(printf '%s\n%s\n' "$pr" "$main_dev" | sort -V | tail -1)
+          if [ "$newest" != "$pr" ] || [ "$pr" = "$main_dev" ]; then
+            echo "::error::Cargo.toml version $pr must be greater than main's dev version $main_dev (a release must not go backwards on an installed phone)"
+            exit 1
+          fi
+
+  android:
+    name: Android tests
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_NDK_VERSION: "30.0.16248370"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The engine's Android build fills target/ with three ABIs; cache the
+          # registry only, not those multi-GB outputs.
+          cache-targets: false
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Install the NDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: JVM tests (app)
+        working-directory: android
+        run: ./build.sh testDebugUnitTest
+
+      - name: JVM tests (engine library)
+        working-directory: android
+        run: ./build.sh :taste:testDebugUnitTest
