@@ -49,8 +49,28 @@ generated KDoc in `com.resonance.music.taste.ffi` is the reference.
 | `minSdk` | 23 |
 | ABIs | `arm64-v8a`, `armeabi-v7a`, `x86_64` (no 32-bit `x86`) |
 | JVM target | 17 |
+| Kotlin | **2.4.21** — the compiler that built the AAR; an older one cannot read its metadata and fails with "Module was compiled with an incompatible version of Kotlin" |
+| Android Gradle Plugin | 8.9 or newer (the AAR's metadata declares `minAndroidGradlePluginVersion=1.0.0`); AGP 9's built-in Kotlin also works |
 | JNA | 5.14.0 (Android AAR), arrives transitively; do not declare it yourself |
 | Rust toolchain | not needed; the `.so` files are inside the AAR |
+
+On Kotlin 2.4 the old `android.kotlinOptions { jvmTarget = "17" }` block is a
+script compilation error. Set the target with the current DSL, which is also
+what the build in this repository uses:
+
+```kotlin
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+```
+
+AGP 9 and newer enable Kotlin without the `org.jetbrains.kotlin.android`
+plugin; applying that plugin there fails ("no longer required for Kotlin support
+since AGP 9.0"). On AGP 8.9 keep the plugin, at Kotlin 2.4.21.
 
 ## 3. Install
 
