@@ -87,6 +87,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # The hosted runner has no Android SDK. This puts `sdkmanager` and `adb`
+      # on PATH and exports ANDROID_HOME/ANDROID_SDK_ROOT; the NDK is installed
+      # below. `build.sh` uses ANDROID_HOME/ANDROID_NDK_HOME when they are set.
+      - uses: android-actions/setup-android@v3
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
