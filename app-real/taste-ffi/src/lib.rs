@@ -2,8 +2,9 @@
 //!
 //! This crate holds no scoring logic: it converts the records the phone sends
 //! into the engine's model, calls the engine, and converts the answers back.
-//! The Kotlin generated from it is checked in under
-//! `android/app/src/main/java/com/resonance/music/taste/ffi/`.
+//! The Kotlin generated from it (`taste-ffi/bindgen.sh`) is checked in under
+//! `android/taste/src/main/java/com/resonance/music/taste/ffi/`, in the `:taste`
+//! Android library module the phone app and the published AAR share.
 
 uniffi::setup_scaffolding!();
 

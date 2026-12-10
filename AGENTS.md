@@ -6,7 +6,7 @@ Resonance: a rebuilt Qobuz client. Desktop is Rust + eframe/egui (`app-real/src`
 
 - **Work in `app-real/`.** Everything runnable (Cargo project, build scripts, `features.json`, `mechanics.json`, `android/`) lives there.
 - **`app` at the repo root is an absolute symlink** to the live Craft Anything workspace, `/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real`. It matches `app-real/` today but is a separate copy: edits through `app/` change the external workspace, not this repo.
-- **`app-real/` is a Cargo workspace**: the root package `resonance` (the desktop app), `taste/` (`resonance-taste`, the pure engine; depends only on `serde`) and `taste-ffi/` (`resonance_taste_ffi`, the UniFFI bindings the phone loads). The generated Kotlin is checked in at `android/app/src/main/java/com/resonance/music/taste/ffi/`.
+- **`app-real/` is a Cargo workspace**: the root package `resonance` (the desktop app), `taste/` (`resonance-taste`, the pure engine; depends only on `serde`) `taste-ffi/` (`resonance_taste_ffi`, the UniFFI bindings the phone loads) and `search/` (`resonance-search`). The generated Kotlin is checked in at `android/taste/src/main/java/com/resonance/music/taste/ffi/`, in the `:taste` Android library module; regenerate it only with `taste-ffi/bindgen.sh` (never hand-edit; `--check` must stay byte-identical).
 - `craft.json`, `feed.json`, `usage.json`, `investigation.cany/`, `checks/`, `pinned/` are generated tool state and evidence, not source. Do not hand-edit them.
 - Do not search or copy recursively without exclusions: `app-real/target*` and `dist/` are multi-GB, `pinned/2` is 4 GB, `checks/` is 83 MB.
 
@@ -18,7 +18,7 @@ Run from `app-real/`:
 - `cargo test --workspace` — 169 tests, ~1 s; no network, account, or sound card needed. Upstreams are stubbed in `src/stub.rs`, following the red-green TDD rule in `app-real/AGENTS.md`.
 - `cargo test -p resonance-taste` — the shared engine alone (37 unit tests and the golden fixture); it has no eframe, network or IO.
 - `cargo test <substring>` — a single test or module.
-- `./build-all.sh check` — release build plus the version/feature parity gate (it may rewrite phone version files). `./build-all.sh linux|portable|windows|android` builds copies; `./build-windows.sh` downloads Zig on first use.
+- `./build-all.sh check` — release build plus the version/feature parity gate (it may rewrite phone version files) and `taste-ffi/bindgen.sh --check` (stale Kotlin bindings fail it). `./build-all.sh linux|portable|windows|android` builds copies; `./build-windows.sh` downloads Zig on first use.
 - `dist/` and `resonance.tar.xz` are build products; the parity gate reads source, not these binaries. Refresh them with `./build-all.sh portable|windows` (they can lag the version in `Cargo.toml`).
 - Linker quirks: the Linux build uses the system `cc` (`.cargo/config.toml` no longer hard-codes an external absolute path). The Windows build (`./build-windows.sh`, target `x86_64-pc-windows-gnu`) prefers the system MinGW-w64 (`x86_64-w64-mingw32-gcc`) and falls back to the `toolchain-win/cc` Zig wrappers when there is no MinGW-w64; `build-windows.sh` exports the target's linker and CC/AR/CXX itself, and puts `toolchain-win/bin` on PATH only on the Zig route.
 
@@ -54,7 +54,8 @@ From `app-real/`, `target/release/resonance`:
 ## Android
 
 - `cd android && ./build.sh assembleDebug` (or `testDebugUnitTest`). Needs JDK 17 and an Android SDK; it finds a system Gradle under `~/.gradle/wrapper/dists` because no wrapper is checked in. `emulator-5554` was used for on-device checks.
-- The phone's engine is Rust: `build.sh` needs `cargo-ndk` and the NDK (`ANDROID_NDK_HOME`, default `/opt/android-sdk/ndk/30.0.16248370`). It builds `libresonance_taste_ffi.so` for `arm64-v8a`, `armeabi-v7a` and `x86_64` into `app/src/main/jniLibs` (generated, ignored), and a host build into `app-real/target/debug` for the JVM tests. `cargo install cargo-ndk` once per machine; the three `rustup target add …-linux-android` targets too.
+- The phone's engine is Rust: `build.sh` needs `cargo-ndk` and the NDK (`ANDROID_NDK_HOME`, default `/opt/android-sdk/ndk/30.0.16248370`). It builds `libresonance_taste_ffi.so` for `arm64-v8a`, `armeabi-v7a` and `x86_64` into `taste/src/main/jniLibs` (generated, ignored; the `:taste` module refuses to package without them), and a host build into `app-real/target/debug` for the JVM tests. `cargo install cargo-ndk` once per machine; the three `rustup target add …-linux-android` targets too.
+- `android/taste` is the engine as an AAR library (`com.resonance:resonance-taste-android`, version read from the root `Cargo.toml`): the generated bindings, a Qobuz-keyed helper (`com.resonance.music.taste.qobuz`) and bundled R8 rules. `:app` depends on it as `project(":taste")`. `./build.sh :taste:testDebugUnitTest` runs its tests; `./build.sh :taste:publishToMavenLocal` publishes it. Integration docs for other apps: `app-real/android/taste/README.md`. Publishing to GitHub Packages is an external mutation; only on explicit request.
 
 ## Conventions
 

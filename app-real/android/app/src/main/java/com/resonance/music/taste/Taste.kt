@@ -187,7 +187,8 @@ const val ARTISTS_TO_UNLOCK = 3
 //
 // Everything above this line is the phone's own wording of the numbers; the
 // scoring itself now runs in `resonance-taste`, reached through the generated
-// UniFFI bindings in `taste/ffi/`. This file converts the phone's model into
+// UniFFI bindings in the `:taste` library module (android/taste/, package
+// `com.resonance.music.taste.ffi`). This file converts the phone's model into
 // the engine's records and the answers back.
 
 private val FFI_CONSTANTS = ffiConstants()

@@ -35,7 +35,8 @@
 #   ./build-all.sh android      the phone and car APK
 #   ./build-all.sh check        change nothing and build nothing: just say whether
 #                               every copy is level and how much of the list each
-#                               one carries
+#                               one carries, and whether the phone's generated
+#                               Kotlin bindings still match the engine
 #
 # It is a convenience, not a replacement: `cargo build`, `./build-portable.sh`,
 # `./build-windows.sh` and `android/build.sh` are what it calls, and each can be
@@ -208,8 +209,19 @@ build_android() {
     (cd android && ./build.sh assembleDebug)
 }
 
+# 2b. The phone's Kotlin bindings, checked against the engine they call. They are
+#     generated (taste-ffi/bindgen.sh), checked in, and shipped in the `:taste`
+#     AAR; a binding left behind after an FFI change fails here, before the
+#     phone or the AAR is built from it.
+bindings_check() {
+    echo
+    echo "── the Kotlin bindings of the shared engine, regenerated and compared"
+    ./taste-ffi/bindgen.sh --check
+}
+
 sync_phone_version
 parity_check
+bindings_check
 
 case "$what" in
     all)      build_linux; build_portable; build_windows; build_bundle; build_android ;;
