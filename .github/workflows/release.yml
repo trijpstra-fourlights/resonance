@@ -179,9 +179,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # Puts `sdkmanager`/`adb` on PATH and exports ANDROID_HOME; the NDK is
-      # installed below. The hosted runner ships no Android SDK.
-      - uses: android-actions/setup-android@v3
+      # The hosted runner ships the Android SDK (and cmdline-tools) but not on
+      # PATH. Point `build.sh`'s ANDROID_HOME at it and put its sdkmanager/bin
+      # on PATH; the NDK is installed below. ANDROID_SDK_ROOT is left unset on
+      # purpose: build.sh clears it so AGP cannot see two SDK trees.
+      - name: Locate the preinstalled Android SDK
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          tools=$(ls -d "$sdk"/cmdline-tools/*/bin 2>/dev/null | sort -V | tail -1)
+          echo "PATH=$tools:$sdk/platform-tools:$PATH" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
