@@ -978,8 +978,9 @@ fn cmd_cpu_info() {
     println!("the operating system stops it before its first line runs.");
     println!();
     if cfg!(target_os = "windows") {
-        println!("It was linked against the zig toolchain's own Windows C library, so");
-        println!("nothing has to be installed beside it: this one file is the whole program.");
+        println!("It is linked against a MinGW-w64 Windows C library (the system one, or");
+        println!("the copy Zig carries when there is no system MinGW-w64), so nothing has");
+        println!("to be installed beside it: this one file is the whole program.");
         println!("It starts on Windows 10 or newer, on any 64-bit Intel or AMD CPU; a copy");
         println!("for a different processor is made by building it again with `-C target-cpu=…`.");
     } else {

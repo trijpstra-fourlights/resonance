@@ -1,35 +1,12 @@
 # Build settings for this app.
 #
-# The build check does not run in a normal shell: in its environment there is no
-# C compiler and no /usr/bin/gcc at all, so the linker step fails with
-#   error: linker `/usr/bin/gcc` not found
-# whenever the tree actually has something to link — the older setting only ever
-# "passed" while nothing needed relinking. Link with the small linker driver in
-# toolchain/ instead: it links with the rust-lld that ships with the Rust
-# toolchain, using the start-up objects and GNU ld scripts in toolchain/lib
-# (which re-root themselves to wherever the machine really keeps its libc).
+# The Linux host needs no linker override: this machine has a working
+# `/usr/bin/cc`, `clang` and `ld.lld`, so rustc's default `cc` linker works. An
+# earlier revision pointed at an absolute `/home/thomas/.../toolchain/cc` shim,
+# which no longer exists here.
 #
-# An absolute path is used, and nothing else in the environment is touched, so
-# that cc-rs and other crate build scripts keep looking for a real C compiler on
-# PATH and never pick the linker driver up as if it were one.
-[target.x86_64-unknown-linux-gnu]
-linker = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain/cc"
-
-# The Windows build. Same idea as the Linux one above, and only ever used when
-# the build asks for the windows target — a plain `cargo build` still makes the
-# Linux program and ignores all of this.
-#
-# Rust for Windows has no Microsoft toolchain on this computer, so toolchain-win/
-# drives Zig, which brings its own Windows C library and linker in one download.
-# build-windows.sh does the whole thing end to end.
-[target.x86_64-pc-windows-gnu]
-linker = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain-win/cc"
-ar = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain-win/ar"
-
-[env]
-# The one part of the tree with C in it is the TLS library (ring). When the
-# Windows target is built, its build script must compile for Windows too, so it
-# is pointed at the same wrapper rather than at this computer's Linux compiler.
-CC_x86_64_pc_windows_gnu = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain-win/cc"
-AR_x86_64_pc_windows_gnu = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain-win/ar"
-CXX_x86_64_pc_windows_gnu = "/home/thomas/Documents/Craft Anything/com-qobuz-music-10-1-3-0-26102008-minapi/app-real/toolchain-win/cc"
+# The Windows target is configured entirely by build-windows.sh, not here: it
+# exports CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER and the target's CC/AR/CXX
+# for whichever toolchain it picked (a system MinGW-w64, or Zig through
+# toolchain-win/ as a fallback). Keeping those out of this file means the two
+# routes cannot disagree about which linker is in use.
