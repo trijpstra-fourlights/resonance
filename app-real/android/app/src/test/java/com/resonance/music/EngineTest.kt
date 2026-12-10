@@ -436,7 +436,7 @@ class EngineTest {
         history.add(PlayEvent(2, 1L, false, PlaySource.LIBRARY))
         history.add(PlayEvent(1, 7 * 86_400L, false, PlaySource.LIBRARY))
 
-        val top = topRatedItems(history, 10)
+        val top = topRatedItems(catalog(), history, 10)
         assertEquals(3, top.size)
         assertEquals(0, top[0].songId)
         assertEquals(840, top[0].rating)
@@ -449,10 +449,10 @@ class EngineTest {
         // a library seed is neither a launch nor a play, so it is not rated
         val withSeed = ArrayList(history)
         withSeed.add(PlayEvent(3, 0L, true, PlaySource.LIBRARY_SEED))
-        assertTrue(topRatedItems(withSeed, 10).none { it.songId == 3 })
+        assertTrue(topRatedItems(catalog(), withSeed, 10).none { it.songId == 3 })
 
         // the cap belongs to the caller, never to the original
-        assertEquals(2, topRatedItems(history, 2).size)
-        assertTrue(topRatedItems(history, 0).isEmpty())
+        assertEquals(2, topRatedItems(catalog(), history, 2).size)
+        assertTrue(topRatedItems(catalog(), history, 0).isEmpty())
     }
 }

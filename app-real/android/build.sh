@@ -11,6 +11,9 @@ set -e
 
 JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk}
 ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+if [ ! -d "$ANDROID_HOME" ] && [ -d /opt/android-sdk ]; then
+    ANDROID_HOME=/opt/android-sdk
+fi
 unset ANDROID_SDK_ROOT
 export JAVA_HOME ANDROID_HOME
 
@@ -24,6 +27,22 @@ if [ -z "$GRADLE" ]; then
     fi
 fi
 
+ANDROID_DIR=$(cd "$(dirname "$0")" && pwd)
+APP_REAL=$(cd "$ANDROID_DIR/.." && pwd)
+export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/30.0.16248370}
+
+# The shared taste engine. The JVM unit tests load the host build; the phone
+# packages the NDK build (cargo ndk writes the four ABIs' `.so` files straight
+# into the app's jniLibs folder).
+cargo build --manifest-path "$APP_REAL/Cargo.toml" -p resonance_taste_ffi
+(
+    cd "$APP_REAL"
+    cargo ndk --platform 23 \
+        -t arm64-v8a -t armeabi-v7a -t x86_64 \
+        -o "$ANDROID_DIR/app/src/main/jniLibs" \
+        build --release -p resonance_taste_ffi
+)
+
 TASK=${1:-assembleDebug}
 shift 2>/dev/null || true
-exec "$GRADLE" --project-dir "$(dirname "$0")" "$TASK" --console=plain "$@"
+exec "$GRADLE" --project-dir "$ANDROID_DIR" "$TASK" --console=plain "$@"
