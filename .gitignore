@@ -21,6 +21,10 @@
 /pinned/
 /investigation.cany/evidence/
 
+# IDE project files (machine-local)
+/.idea/
+/app-real/.idea/
+
 # Generated tool state
 /.kilo/
 /feed.json
