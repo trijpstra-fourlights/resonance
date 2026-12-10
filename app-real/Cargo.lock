@@ -2984,11 +2984,21 @@ dependencies = [
  "egui",
  "image",
  "libc",
+ "resonance-search",
  "resonance-taste",
  "rodio",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "resonance-search"
+version = "1.30.0"
+dependencies = [
+ "resonance-taste",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3003,6 +3013,7 @@ dependencies = [
 name = "resonance_taste_ffi"
 version = "1.29.0"
 dependencies = [
+ "resonance-search",
  "resonance-taste",
  "uniffi",
 ]

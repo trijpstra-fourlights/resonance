@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "taste", "taste-ffi"]
+members = [".", "taste", "taste-ffi", "search"]
 resolver = "2"
 
 [package]
@@ -16,6 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json", "tls"] }
 resonance-taste = { path = "taste" }
+resonance-search = { path = "search" }
 # Sound. `rodio` is a decoder + output stream on top of cpal, which is the
 # desktop equivalent of the ExoPlayer the original Android app streams through:
 # it takes the signed `track/getFileUrl` bytes and puts them on the sound card.
