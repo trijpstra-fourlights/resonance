@@ -22,11 +22,11 @@ package com.resonance.music.data
  *   inside this many seconds, however many times the button is pressed.
  */
 object Brakes {
-    /** The desktop's `SEARCH_DEBOUNCE_S` (0.4 s), in milliseconds. */
-    const val SEARCH_DEBOUNCE_MS = 400L
+    /** The shared `DEFAULT_DEBOUNCE_MS` (300 ms): the same wait as the desktop. */
+    const val SEARCH_DEBOUNCE_MS = 300L
 
     /** The desktop's `SEARCH_DEBOUNCE_S`, as the seconds it is written in there. */
-    const val SEARCH_DEBOUNCE_S = 0.4
+    const val SEARCH_DEBOUNCE_S = 0.3
 
     /** The desktop's `MIN_REMOTE_QUERY`. */
     const val MIN_REMOTE_QUERY = 2

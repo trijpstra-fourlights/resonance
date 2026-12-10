@@ -1,0 +1,1096 @@
+{
+ "query": "i/o",
+ "tracks": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "album": {
+     "artist": {
+      "albums_count": 177,
+      "id": 45994,
+      "image": null,
+      "name": "Sinéad O'Connor",
+      "picture": null,
+      "slug": "sinead-o-connor"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 6045,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "lzlj4m11j8vea",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg"
+     },
+     "label": {
+      "albums_count": 1155,
+      "id": 3734978,
+      "name": "Chrysalis Records",
+      "slug": "chrysalis-records-5",
+      "supplier_id": 147
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+     "media_count": 2,
+     "parental_warning": false,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 169131767,
+     "release_date_download": "1990-03-20",
+     "release_date_original": "1990-03-20",
+     "release_date_purchase": "1990-03-20",
+     "release_date_stream": "1990-03-20",
+     "released_at": 637887600,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1777845600,
+     "title": "I Do Not Want What I Haven't Got",
+     "tracks_count": 21,
+     "upc": "0810098500968",
+     "version": "Deluxe Version"
+    },
+    "audio_info": {
+     "replaygain_track_gain": -5.59,
+     "replaygain_track_peak": 0.989288
+    },
+    "composer": {
+     "id": 42267,
+     "name": "Prince"
+    },
+    "copyright": "2016 Chrysalis Records Limited 1990 Chrysalis Records Limited",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 310,
+    "hires": false,
+    "hires_streamable": false,
+    "id": 169131773,
+    "isrc": "GBAYK0900007",
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+    "media_number": 1,
+    "parental_warning": false,
+    "performer": {
+     "id": 45994,
+     "name": "Sinéad O'Connor"
+    },
+    "performers": "Prince Rogers Nelson, ComposerLyricist - Prince Nelson, Composer - Sinéad O'Connor, MainArtist",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1777845600,
+    "release_date_download": "1990-03-20",
+    "release_date_original": "1990-03-20",
+    "release_date_purchase": "1990-03-20",
+    "release_date_stream": "1990-03-20",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1777845600,
+    "title": "Nothing Compares 2 U",
+    "track_number": 6,
+    "version": "2009 Remaster",
+    "work": null
+   },
+   {
+    "album": {
+     "artist": {
+      "albums_count": 120,
+      "id": 121231,
+      "image": null,
+      "name": "System Of A Down",
+      "picture": null,
+      "slug": "system-of-a-down"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 2602,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "0696998706224",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/24/62/0696998706224_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/24/62/0696998706224_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/24/62/0696998706224_50.jpg"
+     },
+     "label": {
+      "albums_count": 12,
+      "id": 10464477,
+      "name": "American/Columbia",
+      "slug": "americancolumbia",
+      "supplier_id": 23
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+     "media_count": 1,
+     "parental_warning": true,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 37455616,
+     "release_date_download": "2002-11-26",
+     "release_date_original": "2002-11-26",
+     "release_date_purchase": "2002-11-26",
+     "release_date_stream": "2002-11-26",
+     "released_at": 1038265200,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1781906400,
+     "title": "Steal This Album!",
+     "tracks_count": 16,
+     "upc": "0696998706224",
+     "version": null
+    },
+    "audio_info": {
+     "replaygain_track_gain": -12.37,
+     "replaygain_track_peak": 1
+    },
+    "composer": {
+     "id": 162128,
+     "name": "Daron Malakian"
+    },
+    "copyright": "(P) 2002 Columbia Records, a division of Sony Music Entertainment. With American Recordings, LLC.",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 188,
+    "hires": false,
+    "hires_streamable": false,
+    "id": 37455624,
+    "isrc": "USSM10213326",
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+    "media_number": 1,
+    "parental_warning": true,
+    "performer": {
+     "id": 121231,
+     "name": "System Of A Down"
+    },
+    "performers": "System Of A Down, Associated Performer, Main Artist\r - Shavo Odadjian, Composer\r - Rick Rubin and Daron Malakian, Producer\r - Daron Malakian, Composer, Producer\r - Lindsay Chase\r - Stu Phillips, Composer, Lyricist\r - Dino Paredes\r - Glen Larson, Composer, Lyricist\r - Serj Tankian, Lyricist\r - Rich Balmer and Dwight Hume, Assistant Engineer\r - Dwight Hume, Assistant Engineer\r - John Dolmayan, Lyricist\r - ANDY WALLACE, Mixing Engineer\r - Vlado Meller, Mastering Engineer\r - Camille Pfister, Lyricist\r - David Schiffman and Thom Russo, Recording Engineer\r - Thom Russo, Recording Engineer",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1781906400,
+    "release_date_download": "2002-11-26",
+    "release_date_original": "2002-11-26",
+    "release_date_purchase": "2002-11-26",
+    "release_date_stream": "2002-11-26",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1781906400,
+    "title": "I-E-A-I-A-I-O",
+    "track_number": 8,
+    "version": null,
+    "work": null
+   }
+  ]
+ },
+ "albums": {
+  "offset": 0,
+  "limit": 3,
+  "total": 3,
+  "items": [
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 865,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 8238,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "qh4nk4ui13hab",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg"
+    },
+    "label": {
+     "albums_count": 161,
+     "id": 295857,
+     "name": "Real World",
+     "slug": "real-world-1",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 2,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1796511600,
+    "qobuz_id": 230026863,
+    "release_date_download": "2023-12-01",
+    "release_date_original": "2023-12-01",
+    "release_date_stream": "2023-12-01",
+    "released_at": 1701385200,
+    "sampleable": true,
+    "slug": "i-o-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1796511600,
+    "title": "i/o",
+    "tracks_count": 24,
+    "upc": "0884108013854",
+    "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/qh4nk4ui13hab",
+    "version": null
+   },
+   {
+    "ai_generated": false,
+    "articles": [],
+    "artist": {
+     "albums_count": 109,
+     "id": 2901092,
+     "image": null,
+     "name": "Camellia",
+     "picture": null,
+     "slug": "camellia"
+    },
+    "artists": [
+     {
+      "id": 2901092,
+      "name": "Camellia",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 3239,
+    "genre": {
+     "color": "#0070ef",
+     "id": 10,
+     "name": "Klassiek",
+     "path": [
+      10
+     ],
+     "slug": "classique"
+    },
+    "hires": false,
+    "hires_streamable": false,
+    "id": "ktx27ku1oq06a",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/6a/q0/ktx27ku1oq06a_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/6a/q0/ktx27ku1oq06a_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/6a/q0/ktx27ku1oq06a_50.jpg"
+    },
+    "label": {
+     "albums_count": 21,
+     "id": 7250051,
+     "name": "Camellia",
+     "slug": "camellia-3",
+     "supplier_id": 155
+    },
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "media_count": 1,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1788559200,
+    "qobuz_id": 295557952,
+    "release_date_download": "2020-09-27",
+    "release_date_original": "2020-09-27",
+    "release_date_stream": "2020-09-27",
+    "released_at": 1601157600,
+    "sampleable": true,
+    "slug": "tera-i-o-camellia-",
+    "streamable": true,
+    "streamable_at": 1788559200,
+    "title": "Tera I / O",
+    "tracks_count": 10,
+    "upc": "0859756155034",
+    "url": "https://www.qobuz.com/fr-fr/album/tera-i-o-camellia-/ktx27ku1oq06a",
+    "version": null
+   },
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 831,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 232,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "ngt1aiisk4ula",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/la/4u/ngt1aiisk4ula_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/la/4u/ngt1aiisk4ula_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/la/4u/ngt1aiisk4ula_50.jpg"
+    },
+    "label": {
+     "albums_count": 83,
+     "id": 227053,
+     "name": "Real World Productions Ltd.",
+     "slug": "realworldproductionsltd",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 1,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1782165600,
+    "qobuz_id": 205155834,
+    "release_date_download": "2023-04-06",
+    "release_date_original": "2023-04-06",
+    "release_date_stream": "2023-04-06",
+    "released_at": 1680732000,
+    "sampleable": true,
+    "slug": "i-o-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1782165600,
+    "title": "i/o",
+    "tracks_count": 1,
+    "upc": "0884108014431",
+    "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/ngt1aiisk4ula",
+    "version": "Bright-Side Mix"
+   }
+  ]
+ },
+ "artists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "albums_count": 67,
+    "id": 2663291,
+    "image": {
+     "extralarge": "https://static.qobuz.com/images/artists/covers/large/f58635a13c95d793ff5a9b6657835a0e.jpg",
+     "large": "https://static.qobuz.com/images/artists/covers/large/f58635a13c95d793ff5a9b6657835a0e.jpg",
+     "medium": "https://static.qobuz.com/images/artists/covers/medium/f58635a13c95d793ff5a9b6657835a0e.jpg",
+     "mega": "https://static.qobuz.com/images/artists/covers/large/f58635a13c95d793ff5a9b6657835a0e.jpg",
+     "small": "https://static.qobuz.com/images/artists/covers/small/f58635a13c95d793ff5a9b6657835a0e.jpg"
+    },
+    "name": "i_o",
+    "picture": "https://static.qobuz.com/images/artists/covers/small/f58635a13c95d793ff5a9b6657835a0e.jpg",
+    "slug": "i-o-2"
+   },
+   {
+    "albums_count": 17,
+    "id": 3051592,
+    "image": null,
+    "name": "I/O",
+    "picture": null,
+    "slug": "i-o-3"
+   }
+  ]
+ },
+ "playlists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "created_at": 1471605450,
+    "description": "Born in Oxford in the early 90s, Radiohead could have followed in the footsteps of many British rock bands before them. Buoyed by the success of the single Creep, the band, made up of Thom Yorke, Jonny and Colin Greenwood, Ed O'Brien and Phil Selway, consolidated their success with the album The Bends in 1995.\r\n\r\nBut everything changed for Radiohead in 1997, when OK Computer hit record stores. After the release of this adventurous album, a major milestone in the history of alternative rock, nothing would ever be the same again. The band then entered the 2000s with Kid A, a record that was the antithesis of its predecessor, which saw the Oxford quintet embarking on a long and successful creative and experimental phase, culminating in 2007's In Rainbows. Their latest album, A Moon Shaped Pool, was released in 2016.\r\n\r\nOften copied, never equalled, we invite you to rediscover the fascinating discography of Radiohead, one of the most influential bands of their generation.",
+    "duration": 18440,
+    "featured_artists": [
+     {
+      "albums_count": 343,
+      "id": 43840,
+      "image": null,
+      "name": "Radiohead",
+      "picture": null,
+      "slug": "radiohead"
+     },
+     {
+      "albums_count": 0,
+      "id": 29178905,
+      "image": null,
+      "name": "Radiohead  ‍",
+      "picture": null,
+      "slug": "radiohead-4"
+     }
+    ],
+    "genres": [
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 1249303,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/31/68/0634904086831_300.jpg",
+      "https://static.qobuz.com/images/covers/69/79/0634904077969_300.jpg",
+      "https://static.qobuz.com/images/covers/65/80/0634904078065_300.jpg",
+      "https://static.qobuz.com/images/covers/63/82/0634904078263_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/1249303_6b08a3f001dc7396a4813caa1cdad49c_rectangle.jpg",
+     "square": {
+      "full": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/large/df93ca66c48b07e8e881a6eae52507d5.jpg",
+      "medium": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/medium/df93ca66c48b07e8e881a6eae52507d5.jpg",
+      "thumbnail": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/thumbnail/df93ca66c48b07e8e881a6eae52507d5.jpg"
+     }
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/1249303_6b08a3f001dc7396a4813caa1cdad49c_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/1249303_6b08a3f001dc7396a4813caa1cdad49c_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/31/68/0634904086831_50.jpg",
+     "https://static.qobuz.com/images/covers/69/79/0634904077969_50.jpg",
+     "https://static.qobuz.com/images/covers/65/80/0634904078065_50.jpg",
+     "https://static.qobuz.com/images/covers/63/82/0634904078263_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/31/68/0634904086831_150.jpg",
+     "https://static.qobuz.com/images/covers/69/79/0634904077969_150.jpg",
+     "https://static.qobuz.com/images/covers/65/80/0634904078065_150.jpg",
+     "https://static.qobuz.com/images/covers/63/82/0634904078263_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/31/68/0634904086831_300.jpg",
+     "https://static.qobuz.com/images/covers/69/79/0634904077969_300.jpg",
+     "https://static.qobuz.com/images/covers/65/80/0634904078065_300.jpg",
+     "https://static.qobuz.com/images/covers/63/82/0634904078263_300.jpg"
+    ],
+    "indexed_at": 1796236439,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "Radiohead",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1471608072,
+    "published_from": 1741896000,
+    "published_to": 2145913200,
+    "slug": "radiohead-ideal-discography",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "39",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Artistes\",\"en\":\"Artists\",\"de\":\"K\\u00fcnstlerinnen & K\\u00fcnstler\",\"it\":\"Artisti\",\"nl\":\"Artists\",\"es\":\"Artistas\",\"pt\":\"Artistas\",\"pl\":\"Arty\\u015bci\",\"ja\":\"\\u30a2\\u30fc\\u30c6\\u30a3\\u30b9\\u30c8\"}",
+      "slug": "artist"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1741896000,
+    "tracks_count": 70,
+    "updated_at": 1796236439,
+    "users_count": 537
+   },
+   {
+    "created_at": 1533045482,
+    "description": "With his unique alloy of blues, folk, country and jazz, JJ Cale is still one of rock's most influential hermits. Worshipped by Eric Clapton, the writer of \"After Midnight\" and \"Cocaine\", who spent a part of his life living in a trailer is the very incarnation of laid-back cool. Calm and collected, JJ Cale was the Big Brother o' Blues.<br><br>Photo © 2019 JJ Cale under exclusive license to Because Music",
+    "duration": 7501,
+    "featured_artists": [
+     {
+      "albums_count": 164,
+      "id": 35992,
+      "image": null,
+      "name": "JJ Cale",
+      "picture": null,
+      "slug": "j-j-cale"
+     },
+     {
+      "albums_count": 26,
+      "id": 135984,
+      "image": null,
+      "name": "JJ Cale",
+      "picture": null,
+      "slug": "jj-cale"
+     },
+     {
+      "albums_count": 12,
+      "id": 4072003,
+      "image": null,
+      "name": "JJ Cale",
+      "picture": null,
+      "slug": "jj-cale-2"
+     }
+    ],
+    "genres": [
+     {
+      "id": 2,
+      "name": "Blues/Country/Folk",
+      "path": [
+       2
+      ],
+      "slug": "blues-country-folk"
+     },
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 1852457,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/22/04/0004228300422_300.jpg",
+      "https://static.qobuz.com/images/covers/12/00/0004228100012_300.jpg",
+      "https://static.qobuz.com/images/covers/22/10/0004228421022_300.jpg",
+      "https://static.qobuz.com/images/covers/52/10/0004228001052_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/1852457_bd7b096c6b91619c2bb772e1ad6d3222_rectangle.jpg"
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/1852457_bd7b096c6b91619c2bb772e1ad6d3222_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/1852457_bd7b096c6b91619c2bb772e1ad6d3222_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/22/04/0004228300422_50.jpg",
+     "https://static.qobuz.com/images/covers/12/00/0004228100012_50.jpg",
+     "https://static.qobuz.com/images/covers/22/10/0004228421022_50.jpg",
+     "https://static.qobuz.com/images/covers/52/10/0004228001052_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/22/04/0004228300422_150.jpg",
+     "https://static.qobuz.com/images/covers/12/00/0004228100012_150.jpg",
+     "https://static.qobuz.com/images/covers/22/10/0004228421022_150.jpg",
+     "https://static.qobuz.com/images/covers/52/10/0004228001052_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/22/04/0004228300422_300.jpg",
+     "https://static.qobuz.com/images/covers/12/00/0004228100012_300.jpg",
+     "https://static.qobuz.com/images/covers/22/10/0004228421022_300.jpg",
+     "https://static.qobuz.com/images/covers/52/10/0004228001052_300.jpg"
+    ],
+    "indexed_at": 1796897741,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "JJ. Cale",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1532988000,
+    "published_from": 1556229600,
+    "published_to": 2145913200,
+    "slug": "jj-cale",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "39",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Artistes\",\"en\":\"Artists\",\"de\":\"K\\u00fcnstlerinnen & K\\u00fcnstler\",\"it\":\"Artisti\",\"nl\":\"Artists\",\"es\":\"Artistas\",\"pt\":\"Artistas\",\"pl\":\"Arty\\u015bci\",\"ja\":\"\\u30a2\\u30fc\\u30c6\\u30a3\\u30b9\\u30c8\"}",
+      "slug": "artist"
+     },
+     {
+      "featured_tag_id": "11",
+      "genre_tag": {
+       "genre_id": "2",
+       "name": "Blues/Country/Folk"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Blues-country-folk\",\"en\":\"Blues-country-folk\",\"de\":\"Blues-country-folk\",\"it\":\"Blues-country-folk\",\"nl\":\"Blues-country-folk\",\"es\":\"Blues-country-folk\",\"pt\":\"Blues-country-folk\",\"pl\":\"Blues \\/ Country \\/ Folk\",\"ja\":\"Blues-country-folk\"}",
+      "slug": "blues-country-folk"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1556229600,
+    "tracks_count": 38,
+    "updated_at": 1796897741,
+    "users_count": 181
+   }
+  ]
+ },
+ "stories": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "authors": [
+     {
+      "id": "philippe-daussin",
+      "name": "Philippe Daussin",
+      "slug": "philippe-daussin"
+     }
+    ],
+    "description_short": "Connecting a smartphone, or a tablet, to a DAC, portable or not, requires the use of suitable connectors, and this is not always easy, whether on Android or on iOS.\r\n",
+    "display_date": 1520726700,
+    "id": "5Y6ERZNMQRLZJAXP6HRZZBBC3I",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/5FKZJO65PNM7DKHKSM4NG477EM.jpg?auth=95471c1420cb4a398c80de7d7f142b6cc684beda75185135e0aa6adc34201420&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/5FKZJO65PNM7DKHKSM4NG477EM.jpg?auth=95471c1420cb4a398c80de7d7f142b6cc684beda75185135e0aa6adc34201420&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/hi-fi/tutorials",
+     "/hi-fi"
+    ],
+    "title": "Connection between an iOS or Android smartphone/tablet and a DAC, let’s focus on the connectivity."
+   },
+   {
+    "authors": [
+     {
+      "id": "philippe-daussin",
+      "name": "Philippe Daussin",
+      "slug": "philippe-daussin"
+     }
+    ],
+    "description_short": "Streaming Qobuz in Hi-Res or playing Hi-Res files on an iPhone prompts some enthusiasts to ask themselves, or us, some questions, like this reader and subscriber from whom we’re using the mail to make it the subject of this article—a reader whom we already answered in a previous mail about a related problem.\r\n",
+    "display_date": 1519143996,
+    "id": "VHEXNNP2MFIF3MNQ2ADUFMYQKU",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/5QKEFFBWXZLOBG73RDNCJBBM5Q.jpg?auth=be812c8be3f5fd0cccd1638edefdc741a3be71d68a1d55eff95d76539d5af1f3&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/5QKEFFBWXZLOBG73RDNCJBBM5Q.jpg?auth=be812c8be3f5fd0cccd1638edefdc741a3be71d68a1d55eff95d76539d5af1f3&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/hi-fi/tutorials",
+     "/hi-fi"
+    ],
+    "title": "Qobuz application, Korg iAudiogate and Hi-Res on iOS."
+   }
+  ]
+ },
+ "most_popular": {
+  "offset": 0,
+  "limit": 4,
+  "total": 4,
+  "items": [
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 865,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 9747,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "hgv8ooxd42bu7",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_50.jpg"
+     },
+     "label": {
+      "albums_count": 161,
+      "id": 295857,
+      "name": "Real World",
+      "slug": "real-world-1",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1796511600,
+     "qobuz_id": 456161404,
+     "release_date_download": "2026-11-27",
+     "release_date_original": "2026-11-27",
+     "release_date_stream": "2026-11-27",
+     "released_at": 1795734000,
+     "sampleable": true,
+     "slug": "oi-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1796511600,
+     "title": "o\\i",
+     "tracks_count": 26,
+     "type": "albums",
+     "upc": "0884108020739",
+     "url": "https://www.qobuz.com/fr-fr/album/oi-peter-gabriel/hgv8ooxd42bu7",
+     "version": null
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 865,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 8238,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "qh4nk4ui13hab",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg"
+     },
+     "label": {
+      "albums_count": 161,
+      "id": 295857,
+      "name": "Real World",
+      "slug": "real-world-1",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1796511600,
+     "qobuz_id": 230026863,
+     "release_date_download": "2023-12-01",
+     "release_date_original": "2023-12-01",
+     "release_date_stream": "2023-12-01",
+     "released_at": 1701385200,
+     "sampleable": true,
+     "slug": "i-o-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1796511600,
+     "title": "i/o",
+     "tracks_count": 24,
+     "type": "albums",
+     "upc": "0884108013854",
+     "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/qh4nk4ui13hab",
+     "version": null
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 166,
+      "id": 45994,
+      "image": null,
+      "name": "Sinéad O'Connor",
+      "picture": null,
+      "slug": "sinead-o-connor"
+     },
+     "artists": [
+      {
+       "id": 45994,
+       "name": "Sinéad O'Connor",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 6045,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "lzlj4m11j8vea",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg"
+     },
+     "label": {
+      "albums_count": 1094,
+      "id": 3734978,
+      "name": "Chrysalis Records",
+      "slug": "chrysalis-records-5",
+      "supplier_id": 147
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1777845600,
+     "qobuz_id": 169131767,
+     "release_date_download": "1990-03-20",
+     "release_date_original": "1990-03-20",
+     "release_date_stream": "1990-03-20",
+     "released_at": 637887600,
+     "sampleable": true,
+     "slug": "i-do-not-want-what-i-havent-got-sinead-oconnor",
+     "streamable": true,
+     "streamable_at": 1777845600,
+     "title": "I Do Not Want What I Haven't Got",
+     "tracks_count": 21,
+     "type": "albums",
+     "upc": "0810098500968",
+     "url": "https://www.qobuz.com/fr-fr/album/i-do-not-want-what-i-havent-got-sinead-oconnor/lzlj4m11j8vea",
+     "version": "Deluxe Version"
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 178,
+      "id": 95782,
+      "image": null,
+      "name": "Damien Rice",
+      "picture": null,
+      "slug": "damien-rice"
+     },
+     "artists": [
+      {
+       "id": 95782,
+       "name": "Damien Rice",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 3033,
+     "genre": {
+      "color": "#0070ef",
+      "id": 117,
+      "name": "Pop",
+      "path": [
+       112,
+       117
+      ],
+      "slug": "pop"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "0643443219266",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/66/92/0643443219266_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/66/92/0643443219266_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/66/92/0643443219266_50.jpg"
+     },
+     "label": {
+      "albums_count": 190,
+      "id": 7532,
+      "name": "14th Floor Records",
+      "slug": "14th-floor-records",
+      "supplier_id": 5
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "media_count": 1,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1792360800,
+     "qobuz_id": 2586929,
+     "release_date_download": "2002-02-01",
+     "release_date_original": "2002-02-01",
+     "release_date_stream": "2002-02-01",
+     "released_at": 1012518000,
+     "sampleable": true,
+     "slug": "o-damien-rice",
+     "streamable": true,
+     "streamable_at": 1792360800,
+     "title": "O",
+     "tracks_count": 10,
+     "type": "albums",
+     "upc": "0643443219266",
+     "url": "https://www.qobuz.com/fr-fr/album/o-damien-rice/0643443219266",
+     "version": null
+    },
+    "type": "albums"
+   }
+  ]
+ }
+}

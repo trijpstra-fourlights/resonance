@@ -2978,17 +2978,27 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "resonance"
-version = "1.29.0"
+version = "1.30.0"
 dependencies = [
  "eframe",
  "egui",
  "image",
  "libc",
+ "resonance-search",
  "resonance-taste",
  "rodio",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "resonance-search"
+version = "1.30.0"
+dependencies = [
+ "resonance-taste",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3003,6 +3013,7 @@ dependencies = [
 name = "resonance_taste_ffi"
 version = "1.29.0"
 dependencies = [
+ "resonance-search",
  "resonance-taste",
  "uniffi",
 ]

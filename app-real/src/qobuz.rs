@@ -294,11 +294,17 @@ mod api_settings {
 
     #[test]
     fn the_four_settings_are_the_originals_own_string_resources() {
-        use super::{API_ROOT, API_VERSION, ARC_URL, ARC_RESIZER_URL};
+        use super::{API_ROOT, API_VERSION, ARC_RESIZER_URL, ARC_URL};
         assert_eq!(API_ROOT, "https://www.qobuz.com/api.json/");
         assert_eq!(API_VERSION, "0.2");
-        assert_eq!(ARC_URL, "https://qobuz-qobuz-prod.web.arc-cdn.net/arc/outboundfeeds/");
-        assert_eq!(ARC_RESIZER_URL, "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/");
+        assert_eq!(
+            ARC_URL,
+            "https://qobuz-qobuz-prod.web.arc-cdn.net/arc/outboundfeeds/"
+        );
+        assert_eq!(
+            ARC_RESIZER_URL,
+            "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/"
+        );
         // `apiBaseUrl` and `apiVersion` are separate settings and are joined.
         // The endpoint a request is built on must be that join, so a version
         // change cannot leave a stale `/0.2` behind in a literal.
@@ -332,7 +338,11 @@ mod api_settings {
     /// The same endpoint a signed request is actually built with.
     #[test]
     fn a_request_url_is_the_two_settings_then_the_path() {
-        let url = format!("{}/catalog/search?app_id={}", super::api_base(), "312369995");
+        let url = format!(
+            "{}/catalog/search?app_id={}",
+            super::api_base(),
+            "312369995"
+        );
         assert_eq!(
             url,
             "https://www.qobuz.com/api.json/0.2/catalog/search?app_id=312369995"
@@ -528,7 +538,12 @@ fn md5(input: &[u8]) -> [u8; 16] {
     for chunk in msg.chunks(64) {
         let mut m = [0u32; 16];
         for (i, slot) in m.iter_mut().enumerate() {
-            *slot = u32::from_le_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+            *slot = u32::from_le_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
         }
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
         for i in 0..64 {
@@ -541,10 +556,7 @@ fn md5(input: &[u8]) -> [u8; 16] {
             let tmp = d;
             d = c;
             c = b;
-            let sum = a
-                .wrapping_add(f)
-                .wrapping_add(k[i])
-                .wrapping_add(m[g]);
+            let sum = a.wrapping_add(f).wrapping_add(k[i]).wrapping_add(m[g]);
             b = b.wrapping_add(sum.rotate_left(MD5_S[i]));
             a = tmp;
         }
@@ -677,7 +689,9 @@ fn field_after(haystack: &str, marker: &str) -> Option<String> {
         let end = rest.find(['"', '}', '\\', ',', ' ']).unwrap_or(rest.len());
         let value = rest[..end].trim();
         if value.len() >= 4
-            && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         {
             return Some(value.to_string());
         }
@@ -704,7 +718,9 @@ fn find_bundle_paths(html: &str) -> Vec<String> {
         let head = &html[..end];
         if let Some(q) = head.rfind(['"', '\'']) {
             let value = &head[q + 1..];
-            if value.starts_with('/') || value.starts_with("http://") || value.starts_with("https://")
+            if value.starts_with('/')
+                || value.starts_with("http://")
+                || value.starts_with("https://")
             {
                 if !out.iter().any(|v| v == value) {
                     out.push(value.to_string());
@@ -731,7 +747,9 @@ fn find_bundle_paths(html: &str) -> Vec<String> {
 /// unknown path? The shell is a few KB of markup; the script is megabytes and
 /// carries the player's own markers.
 fn looks_like_player_script(body: &str) -> bool {
-    body.contains("appSecret:\"") || body.contains("privateKey:\"") || body.contains("initialSeed(\"")
+    body.contains("appSecret:\"")
+        || body.contains("privateKey:\"")
+        || body.contains("initialSeed(\"")
 }
 
 // ---------------------------------------------------------------------------
@@ -816,7 +834,10 @@ fn timezone_secrets(bundle: &str) -> Vec<(String, String)> {
         // name; entries without them are plain offset names, not regions.
         let close = rest[end..].find('}').map(|i| end + i).unwrap_or(rest.len());
         let tail = &rest[end..close];
-        let (info, extras) = match (quoted_after(tail, "info:\""), quoted_after(tail, "extras:\"")) {
+        let (info, extras) = match (
+            quoted_after(tail, "info:\""),
+            quoted_after(tail, "extras:\""),
+        ) {
             (Some(i), Some(x)) => (i, x),
             _ => continue,
         };
@@ -886,7 +907,9 @@ fn base64_decode(s: &str) -> Option<String> {
 /// `appSecret` beside `appId` is answered `400 Invalid Request Signature`.
 #[cfg(test)]
 fn stream_signing_secret(bundle: &str) -> Option<String> {
-    ordered_signing_secrets(timezone_secrets(bundle)).into_iter().next()
+    ordered_signing_secrets(timezone_secrets(bundle))
+        .into_iter()
+        .next()
 }
 
 /// Every per-timezone signing secret, fetched from the player bundle once per
@@ -1083,7 +1106,9 @@ pub fn parse_callback(input: &str) -> Result<Callback, String> {
         .trim_matches(|c: char| c == '<' || c == '>' || c == '"' || c == '\'')
         .trim();
     if trimmed.is_empty() {
-        return Err("paste the address Qobuz sent you back to, or just the code from it".to_string());
+        return Err(
+            "paste the address Qobuz sent you back to, or just the code from it".to_string(),
+        );
     }
     // A paste broken across lines (a chat client or a mail client wrapping it)
     // is joined back together; a code never contains whitespace.
@@ -1219,8 +1244,11 @@ impl Session {
             "display_name": self.display_name,
             "plan": self.plan,
         });
-        std::fs::write(&path, serde_json::to_string_pretty(&doc).unwrap_or_default())
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&doc).unwrap_or_default(),
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(path)
     }
 
@@ -1507,7 +1535,10 @@ impl Api {
     /// under `albums` (an `items` page), but a bare array is accepted too.
     pub fn album_suggest(&self, album_id: &str, limit: usize) -> Result<Vec<RemoteAlbum>, String> {
         let limit_s = limit.to_string();
-        let v = self.get("album/suggest", &[("album_id", album_id), ("limit", &limit_s)])?;
+        let v = self.get(
+            "album/suggest",
+            &[("album_id", album_id), ("limit", &limit_s)],
+        )?;
         Ok(albums_from(&v))
     }
 
@@ -1550,7 +1581,10 @@ impl Api {
     /// The reply is read tolerantly by `radio_tracks_from`.
     pub fn radio_artist(&self, artist_id: &str, limit: usize) -> Result<Vec<RemoteTrack>, String> {
         let limit_s = limit.to_string();
-        let v = self.get("radio/artist", &[("artist_id", artist_id), ("limit", &limit_s)])?;
+        let v = self.get(
+            "radio/artist",
+            &[("artist_id", artist_id), ("limit", &limit_s)],
+        )?;
         Ok(radio_tracks_from(&v))
     }
 
@@ -1561,14 +1595,22 @@ impl Api {
         self.get("track/get", &[("track_id", track_id)])
     }
 
-    #[allow(dead_code)]
+    /// `/artist/get`, with the artist's releases included: the one call the
+    /// artist page makes for an artist the catalogue does not hold. The
+    /// `extra=albums` parameter is Qobuz's own name for that inclusion.
     pub fn artist_get(&self, artist_id: &str) -> Result<serde_json::Value, String> {
-        self.get("artist/get", &[("artist_id", artist_id)])
+        self.get(
+            "artist/get",
+            &[("artist_id", artist_id), ("extra", "albums")],
+        )
     }
 
     #[allow(dead_code)]
     pub fn playlist_get(&self, playlist_id: &str) -> Result<serde_json::Value, String> {
-        self.get("playlist/get", &[("playlist_id", playlist_id), ("extra", "tracks")])
+        self.get(
+            "playlist/get",
+            &[("playlist_id", playlist_id), ("extra", "tracks")],
+        )
     }
 
     #[allow(dead_code)]
@@ -1657,9 +1699,8 @@ impl Api {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let to_sign = format!(
-            "trackgetFileUrlformat_id{format_id}intent{intent}track_id{track_id}{ts}{key}"
-        );
+        let to_sign =
+            format!("trackgetFileUrlformat_id{format_id}intent{intent}track_id{track_id}{ts}{key}");
         let sig = md5_hex(&to_sign);
         let ts_s = ts.to_string();
         let fmt_s = format_id.to_string();
@@ -1734,19 +1775,30 @@ impl Api {
     }
 
     /// The artists the account follows.
-    pub fn favorite_artists(&self, limit: usize, offset: usize) -> Result<Vec<RemoteArtist>, String> {
+    pub fn favorite_artists(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<RemoteArtist>, String> {
         let v = self.favorites_raw("artists", limit, offset)?;
         Ok(artists_in(&v, "artists"))
     }
 
     /// `playlist/getUserPlaylists` — the playlists the account owns or follows.
-    pub fn user_playlists(&self, limit: usize, offset: usize) -> Result<Vec<RemotePlaylist>, String> {
+    pub fn user_playlists(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<RemotePlaylist>, String> {
         if !self.is_authenticated() {
             return Err("the library needs a signed-in Qobuz account".to_string());
         }
         let l = limit.to_string();
         let o = offset.to_string();
-        let v = self.get("playlist/getUserPlaylists", &[("limit", &l), ("offset", &o)])?;
+        let v = self.get(
+            "playlist/getUserPlaylists",
+            &[("limit", &l), ("offset", &o)],
+        )?;
         let lists = playlists_in(&v, "playlists");
         if !lists.is_empty() {
             return Ok(lists);
@@ -1876,7 +1928,10 @@ impl FileUrl {
         match (&self.mime_type, &self.bit_depth, &self.sampling_rate) {
             (Some(m), Some(b), Some(r)) => format!("{m} · {b}-bit/{r} kHz"),
             (Some(m), _, _) => m.clone(),
-            _ => format!("format {}", self.format_id.clone().unwrap_or_else(|| "?".into())),
+            _ => format!(
+                "format {}",
+                self.format_id.clone().unwrap_or_else(|| "?".into())
+            ),
         }
     }
 
@@ -1942,19 +1997,43 @@ impl SearchResults {
     /// `playlists`, `stories`, `most_popular` (7 groups, `Lcom/qobuz/android/
     /// data/remote/search/dto/SearchCatalogDto;` fields `a`–`g`).
     pub fn from_json(query: &str, v: &serde_json::Value) -> SearchResults {
-        let tracks = list_items(v, "tracks").iter().map(|t| remote_track(t)).collect();
-        let albums = list_items(v, "albums").iter().map(|a| remote_album(a)).collect();
-        let artists = list_items(v, "artists").iter().map(|a| remote_artist(a)).collect();
-        let playlists = list_items(v, "playlists").iter().map(|p| remote_playlist(p)).collect();
-        let stories = list_items(v, "stories").iter().map(|s| remote_story(s)).collect();
+        let tracks = list_items(v, "tracks")
+            .iter()
+            .map(|t| remote_track(t))
+            .collect();
+        let albums = list_items(v, "albums")
+            .iter()
+            .map(|a| remote_album(a))
+            .collect();
+        let artists = list_items(v, "artists")
+            .iter()
+            .map(|a| remote_artist(a))
+            .collect();
+        let playlists = list_items(v, "playlists")
+            .iter()
+            .map(|p| remote_playlist(p))
+            .collect();
+        let stories = list_items(v, "stories")
+            .iter()
+            .map(|s| remote_story(s))
+            .collect();
         let most_popular = list_items(v, "most_popular")
             .iter()
             .map(|m| remote_most_popular(m))
             .collect();
         let group = v.get("tracks");
-        let total = group.and_then(|t| t.get("total")).and_then(|t| t.as_i64()).unwrap_or(0);
-        let offset = group.and_then(|t| t.get("offset")).and_then(|t| t.as_i64()).unwrap_or(0);
-        let limit = group.and_then(|t| t.get("limit")).and_then(|t| t.as_i64()).unwrap_or(0);
+        let total = group
+            .and_then(|t| t.get("total"))
+            .and_then(|t| t.as_i64())
+            .unwrap_or(0);
+        let offset = group
+            .and_then(|t| t.get("offset"))
+            .and_then(|t| t.as_i64())
+            .unwrap_or(0);
+        let limit = group
+            .and_then(|t| t.get("limit"))
+            .and_then(|t| t.as_i64())
+            .unwrap_or(0);
         SearchResults {
             query: query.to_string(),
             total,
@@ -2006,10 +2085,16 @@ pub fn albums_in(v: &serde_json::Value, key: &str) -> Vec<RemoteAlbum> {
     list_items(v, key).iter().map(|a| remote_album(a)).collect()
 }
 pub fn artists_in(v: &serde_json::Value, key: &str) -> Vec<RemoteArtist> {
-    list_items(v, key).iter().map(|a| remote_artist(a)).collect()
+    list_items(v, key)
+        .iter()
+        .map(|a| remote_artist(a))
+        .collect()
 }
 pub fn playlists_in(v: &serde_json::Value, key: &str) -> Vec<RemotePlaylist> {
-    list_items(v, key).iter().map(|p| remote_playlist(p)).collect()
+    list_items(v, key)
+        .iter()
+        .map(|p| remote_playlist(p))
+        .collect()
 }
 
 fn list_items<'a>(v: &'a serde_json::Value, key: &str) -> Vec<&'a serde_json::Value> {
@@ -2156,9 +2241,15 @@ fn remote_track(t: &serde_json::Value) -> RemoteTrack {
     RemoteTrack {
         id: as_string(t, "id").unwrap_or_default(),
         title: as_string(t, "title").unwrap_or_default(),
-        artist: performer.and_then(|p| as_string(p, "name")).unwrap_or_default(),
-        artist_id: performer.and_then(|p| as_string(p, "id")).unwrap_or_default(),
-        album: album.and_then(|a| as_string(a, "title")).unwrap_or_default(),
+        artist: performer
+            .and_then(|p| as_string(p, "name"))
+            .unwrap_or_default(),
+        artist_id: performer
+            .and_then(|p| as_string(p, "id"))
+            .unwrap_or_default(),
+        album: album
+            .and_then(|a| as_string(a, "title"))
+            .unwrap_or_default(),
         album_id: album.and_then(|a| as_string(a, "id")).unwrap_or_default(),
         genre: album
             .and_then(|a| a.get("genre"))
@@ -2180,7 +2271,10 @@ fn remote_track(t: &serde_json::Value) -> RemoteTrack {
             .unwrap_or(0),
         duration_s: t.get("duration").and_then(|d| d.as_u64()).unwrap_or(0) as u32,
         hires: t.get("hires").and_then(|h| h.as_bool()).unwrap_or(false),
-        streamable: t.get("streamable").and_then(|s| s.as_bool()).unwrap_or(false),
+        streamable: t
+            .get("streamable")
+            .and_then(|s| s.as_bool())
+            .unwrap_or(false),
         cover: cover_url(t).or_else(|| album.and_then(cover_url)),
         // The release's own size and kind live on the nested album object.
         // `album/get` track objects carry no album at all, so those are filled
@@ -2208,11 +2302,22 @@ fn remote_album(a: &serde_json::Value) -> RemoteAlbum {
     RemoteAlbum {
         id: as_string(a, "id").unwrap_or_default(),
         title: as_string(a, "title").unwrap_or_default(),
-        artist: artist.and_then(|x| as_string(x, "name")).unwrap_or_default(),
+        artist: artist
+            .and_then(|x| as_string(x, "name"))
+            .unwrap_or_default(),
         artist_id: artist.and_then(|x| as_string(x, "id")).unwrap_or_default(),
-        genre: a.get("genre").and_then(|g| as_string(g, "name")).unwrap_or_default(),
-        label: a.get("label").and_then(|l| as_string(l, "name")).unwrap_or_default(),
-        year: as_string(a, "release_date_original").as_deref().and_then(year_of).unwrap_or(0),
+        genre: a
+            .get("genre")
+            .and_then(|g| as_string(g, "name"))
+            .unwrap_or_default(),
+        label: a
+            .get("label")
+            .and_then(|l| as_string(l, "name"))
+            .unwrap_or_default(),
+        year: as_string(a, "release_date_original")
+            .as_deref()
+            .and_then(year_of)
+            .unwrap_or(0),
         // `album/suggest` names it `track_count`, the album endpoints
         // `tracks_count`; both are the release's own size and both are read.
         tracks_count: a
@@ -2249,7 +2354,10 @@ fn remote_playlist(p: &serde_json::Value) -> RemotePlaylist {
             .or_else(|| as_string(p, "title"))
             .unwrap_or_default(),
         tracks_count: p.get("tracks_count").and_then(|c| c.as_u64()).unwrap_or(0) as u32,
-        owner: p.get("owner").and_then(|o| as_string(o, "name")).unwrap_or_default(),
+        owner: p
+            .get("owner")
+            .and_then(|o| as_string(o, "name"))
+            .unwrap_or_default(),
         cover: cover_url(p),
     }
 }
@@ -2406,7 +2514,9 @@ pub fn albums_from(v: &serde_json::Value) -> Vec<RemoteAlbum> {
             return arr.iter().map(remote_album).collect();
         }
     }
-    v.as_array().map(|arr| arr.iter().map(remote_album).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|arr| arr.iter().map(remote_album).collect())
+        .unwrap_or_default()
 }
 
 /// The tracks inside a `radio/artist` reply.
@@ -2617,7 +2727,10 @@ pub fn upstream_tracks(
             }
             match api.radio_artist(artist_id, UPSTREAM_RADIO_LIMIT) {
                 Ok(tracks) => {
-                    for t in tracks.into_iter().filter(|t| t.streamable && !t.id.is_empty()) {
+                    for t in tracks
+                        .into_iter()
+                        .filter(|t| t.streamable && !t.id.is_empty())
+                    {
                         if out.iter().any(|o| o.id == t.id) {
                             continue; // already offered by the album half
                         }
@@ -2657,7 +2770,10 @@ pub fn upstream_tracks(
                 }
                 match api.album_tracks(&album_id) {
                     Ok(tracks) => {
-                        for t in tracks.into_iter().filter(|t| t.streamable && !t.id.is_empty()) {
+                        for t in tracks
+                            .into_iter()
+                            .filter(|t| t.streamable && !t.id.is_empty())
+                        {
                             if out.iter().any(|o| o.id == t.id) {
                                 continue; // already offered by an earlier source
                             }
@@ -2726,7 +2842,10 @@ pub fn upstream_tracks(
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| (String::new(), Err("worker stopped".to_string()))))
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| (String::new(), Err("worker stopped".to_string())))
+                })
                 .collect()
         });
         described.extend(answers);
@@ -2825,27 +2944,42 @@ impl QobuzLibrary {
             let ar = s.spawn(|| api.favorite_artists(FAVORITE_PAGE, 0));
             let p = s.spawn(|| api.user_playlists(50, 0));
             (
-                t.join().unwrap_or_else(|_| Err("worker stopped".to_string())),
-                a.join().unwrap_or_else(|_| Err("worker stopped".to_string())),
-                ar.join().unwrap_or_else(|_| Err("worker stopped".to_string())),
-                p.join().unwrap_or_else(|_| Err("worker stopped".to_string())),
+                t.join()
+                    .unwrap_or_else(|_| Err("worker stopped".to_string())),
+                a.join()
+                    .unwrap_or_else(|_| Err("worker stopped".to_string())),
+                ar.join()
+                    .unwrap_or_else(|_| Err("worker stopped".to_string())),
+                p.join()
+                    .unwrap_or_else(|_| Err("worker stopped".to_string())),
             )
         });
         match tracks {
             Ok(t) => lib.tracks = t,
-            Err(e) => lib.notes.push(format!("favorite/getUserFavorites?type=tracks — {}", brief(&e))),
+            Err(e) => lib.notes.push(format!(
+                "favorite/getUserFavorites?type=tracks — {}",
+                brief(&e)
+            )),
         }
         match albums {
             Ok(a) => lib.albums = a,
-            Err(e) => lib.notes.push(format!("favorite/getUserFavorites?type=albums — {}", brief(&e))),
+            Err(e) => lib.notes.push(format!(
+                "favorite/getUserFavorites?type=albums — {}",
+                brief(&e)
+            )),
         }
         match artists {
             Ok(a) => lib.artists = a,
-            Err(e) => lib.notes.push(format!("favorite/getUserFavorites?type=artists — {}", brief(&e))),
+            Err(e) => lib.notes.push(format!(
+                "favorite/getUserFavorites?type=artists — {}",
+                brief(&e)
+            )),
         }
         match playlists {
             Ok(p) => lib.playlists = p,
-            Err(e) => lib.notes.push(format!("playlist/getUserPlaylists — {}", brief(&e))),
+            Err(e) => lib
+                .notes
+                .push(format!("playlist/getUserPlaylists — {}", brief(&e))),
         }
         // A saved sign-in Qobuz no longer accepts answers every section with a
         // 401. Three lines of Qobuz's own words saying so are not a thing to
@@ -2873,14 +3007,19 @@ impl QobuzLibrary {
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| (String::new(), Err("worker stopped".to_string()))))
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| (String::new(), Err("worker stopped".to_string())))
+                })
                 .collect()
         });
         for (id, result) in expanded {
             match result {
                 Ok(t) if !t.is_empty() => lib.playlist_tracks.push((id, t)),
                 Ok(_) => {}
-                Err(e) => lib.notes.push(format!("playlist/get {} — {}", id, brief(&e))),
+                Err(e) => lib
+                    .notes
+                    .push(format!("playlist/get {} — {}", id, brief(&e))),
             }
         }
         lib
@@ -2934,7 +3073,13 @@ struct LibraryCacheFile {
 pub fn library_cache_path(user_id: &str) -> std::path::PathBuf {
     let safe: String = user_id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     crate::paths::cache_dir().join(format!("library-{safe}.json"))
 }
@@ -2958,12 +3103,18 @@ pub fn newest_library_cache() -> Option<(QobuzLibrary, String, u64)> {
     let mut best: Option<(std::path::PathBuf, std::time::SystemTime)> = None;
     for entry in std::fs::read_dir(&dir).ok()?.flatten() {
         let path = entry.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
         if !name.starts_with("library-") || !name.ends_with(".json") {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
-        let Ok(modified) = meta.modified() else { continue };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
         if best.as_ref().map(|(_, t)| modified > *t).unwrap_or(true) {
             best = Some((path, modified));
         }
@@ -3015,11 +3166,19 @@ pub fn human_age(saved_at: u64) -> String {
         60..=3599 => format!("{} minutes ago", s / 60),
         3600..=86399 => {
             let h = s / 3600;
-            if h == 1 { "an hour ago".to_string() } else { format!("{h} hours ago") }
+            if h == 1 {
+                "an hour ago".to_string()
+            } else {
+                format!("{h} hours ago")
+            }
         }
         _ => {
             let d = s / 86400;
-            if d == 1 { "yesterday".to_string() } else { format!("{d} days ago") }
+            if d == 1 {
+                "yesterday".to_string()
+            } else {
+                format!("{d} days ago")
+            }
         }
     }
 }
@@ -3079,7 +3238,11 @@ fn request(
     if let Some(reply) = stub::take(url) {
         return reply;
     }
-    let req = if method == "POST" { agent.post(url) } else { agent.get(url) };
+    let req = if method == "POST" {
+        agent.post(url)
+    } else {
+        agent.get(url)
+    };
     let mut req = req;
     for (k, v) in headers {
         req = req.set(k, v);
@@ -3162,7 +3325,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-fn as_string(v: &serde_json::Value, key: &str) -> Option<String> {
+pub fn as_string(v: &serde_json::Value, key: &str) -> Option<String> {
     match v.get(key)? {
         serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),
         serde_json::Value::Number(n) => Some(n.to_string()),
@@ -3230,7 +3393,9 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("could not open a browser ({program}: {e}); open this URL yourself: {url}"))
+        .map_err(|e| {
+            format!("could not open a browser ({program}: {e}); open this URL yourself: {url}")
+        })
 }
 
 /// Format seconds as `m:ss`, the way the player bar shows it.
@@ -3289,7 +3454,10 @@ mod tests {
         )
         .expect("the reply parses");
         let codes = restriction_codes(&reply);
-        assert_eq!(codes, vec!["FormatRestrictedByFormatAvailability".to_string()]);
+        assert_eq!(
+            codes,
+            vec!["FormatRestrictedByFormatAvailability".to_string()]
+        );
         let file = FileUrl {
             track_id: "5007691".into(),
             url: "https://streaming-qobuz-std.akamaized.net/file?x=1".into(),
@@ -3305,7 +3473,10 @@ mod tests {
         let note = file.restriction_note(7).expect("a note for the downgrade");
         assert!(note.contains("format 6"), "{note}");
         assert!(note.contains("instead of 7"), "{note}");
-        assert!(note.contains("FormatRestrictedByFormatAvailability"), "{note}");
+        assert!(
+            note.contains("FormatRestrictedByFormatAvailability"),
+            "{note}"
+        );
         // A reply with no restrictions at all stays quiet.
         let clean = FileUrl {
             restrictions: Vec::new(),
@@ -3313,7 +3484,10 @@ mod tests {
             ..file.clone()
         };
         assert_eq!(clean.restriction_note(6), None);
-        assert_eq!(clean.restriction_note(7), Some("Qobuz served format 6 instead of 7 (no code given)".into()));
+        assert_eq!(
+            clean.restriction_note(7),
+            Some("Qobuz served format 6 instead of 7 (no code given)".into())
+        );
     }
 
     #[test]
@@ -3357,7 +3531,11 @@ mod tests {
         assert_eq!(file.quality_label(), "16 Bit / 44.1 kHz");
 
         // A quality outside the original's set is described, not invented.
-        let odd = FileUrl { format_id: Some("33".into()), mime_type: None, ..file.clone() };
+        let odd = FileUrl {
+            format_id: Some("33".into()),
+            mime_type: None,
+            ..file.clone()
+        };
         assert_eq!(odd.quality_label(), "format 33");
     }
 
@@ -3379,10 +3557,7 @@ mod tests {
         // they are the Android client's, not the web player's
         assert_ne!(NATIVE_APP_ID, WEB_APP_ID);
         // and the stream signer falls back to them in this order
-        assert_eq!(
-            native_secrets(),
-            [NATIVE_APP_SECRET, NATIVE_OAUTH_SECRET]
-        );
+        assert_eq!(native_secrets(), [NATIVE_APP_SECRET, NATIVE_OAUTH_SECRET]);
     }
 
     /// The original app signs in with its own pair and never reads the web
@@ -3467,7 +3642,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
                       {offset:\"GMT+00:00\",name:\"Africa/Abidjan\",info:\"RlNDZjNTkyNTAzYjdkZGMwOGI5MGQ=\",extras:\"RlNDZjNTkyNTAzYjdkZGMwOGI5MGQ=\"},\
                       {offset:\"GMT+02:00\",name:\"Europe/Berlin\",info:\"QxM2NhM2Q5M2E=ZWI4MDU5YWEyNT\",extras:\"RlNDZjNTkyNTAzYjdkZGMwOGI5MGQ=\"}]};";
         let secrets = ordered_signing_secrets(timezone_secrets(bundle));
-        assert_eq!(secrets.first().map(String::as_str), Some("abb21364945c0583309667d13ca3d93a"));
+        assert_eq!(
+            secrets.first().map(String::as_str),
+            Some("abb21364945c0583309667d13ca3d93a")
+        );
         assert_eq!(secrets.len(), 2);
         // Deduplicated across the table's decoy entries and stable in order.
         assert_eq!(secrets[1], "806331c3b0b641da923b894e46c592503b");
@@ -3481,7 +3659,9 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         assert!(!signature_refused(
             "HTTP 401: {\"status\":\"error\",\"message\":\"User authentication is required.\",\"code\":401}"
         ));
-        assert!(!signature_refused("HTTP 404: {\"status\":\"error\",\"code\":404}"));
+        assert!(!signature_refused(
+            "HTTP 404: {\"status\":\"error\",\"code\":404}"
+        ));
     }
 
     #[test]
@@ -3546,7 +3726,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
             url_encode("THE-CODE"),
             url_encode("THE-KEY")
         );
-        stub::install(&url, Ok(r#"{"token":"9f8c-token","userId":"4242"}"#.to_string()));
+        stub::install(
+            &url,
+            Ok(r#"{"token":"9f8c-token","userId":"4242"}"#.to_string()),
+        );
 
         let session =
             exchange_code("798273057", "THE-KEY", "THE-CODE").expect("a stubbed reply signs in");
@@ -3615,7 +3798,8 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
 
     #[test]
     fn a_refused_sign_in_and_a_code_less_address_are_told_apart() {
-        let cb = parse_callback("resonance://oauth?error=access_denied&error_description=no").unwrap();
+        let cb =
+            parse_callback("resonance://oauth?error=access_denied&error_description=no").unwrap();
         assert!(cb.code.is_none());
         assert_eq!(cb.error.as_deref(), Some("access_denied"));
         assert_eq!(cb.error_description.as_deref(), Some("no"));
@@ -3631,7 +3815,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
     #[test]
     fn the_callback_query_is_decoded() {
         let q = parse_query("code_autorisation=AB%2F12&state=x+y");
-        assert_eq!(q.get("code_autorisation").map(String::as_str), Some("AB/12"));
+        assert_eq!(
+            q.get("code_autorisation").map(String::as_str),
+            Some("AB/12")
+        );
         assert_eq!(q.get("state").map(String::as_str), Some("x y"));
     }
 
@@ -3776,7 +3963,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         let albums = albums_from(&wrapped);
         assert_eq!(albums.len(), 1);
         assert_eq!(albums[0].id, "alb999");
-        assert_eq!(albums[0].artist, "Ivo Renn", "read out of the `artists` list");
+        assert_eq!(
+            albums[0].artist, "Ivo Renn",
+            "read out of the `artists` list"
+        );
         assert_eq!(albums[0].artist_id, "77000");
         assert_eq!(albums[0].genre, "Neo-Soul");
         assert_eq!(albums[0].label, "Northline");
@@ -3822,7 +4012,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         // The release's own metadata, filled in from the album object: the
         // size it really has, and Qobuz's word for what kind of release it is.
         assert_eq!(t.album_tracks_count, albums[0].tracks_count);
-        assert_eq!(albums[0].tracks_count, 9, "`track_count` is the release's size");
+        assert_eq!(
+            albums[0].tracks_count, 9,
+            "`track_count` is the release's size"
+        );
     }
 
     /// Qobuz calls a single a "release" too, so the release's kind and size are
@@ -3883,7 +4076,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         let all = albums_from(&many);
         assert_eq!(all.len(), 14, "the reply carries fourteen albums");
         let kept = all.into_iter().take(SIMILAR_ALBUMS_PER_REPLY).count();
-        assert_eq!(kept, 12, "the rebuild keeps the original's twelve, not fourteen");
+        assert_eq!(
+            kept, 12,
+            "the rebuild keeps the original's twelve, not fourteen"
+        );
     }
 
     /// The `radio/artist` reply — the *second* upstream source. The wire names
@@ -3970,7 +4166,11 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         let asked = stub.last();
         assert!(asked.url.starts_with(&api_base()), "{}", asked.url);
         assert!(asked.url.contains("/user/get?"), "{}", asked.url);
-        assert!(asked.url.contains(&format!("app_id={WEB_APP_ID}")), "{}", asked.url);
+        assert!(
+            asked.url.contains(&format!("app_id={WEB_APP_ID}")),
+            "{}",
+            asked.url
+        );
         assert_eq!(asked.header("X-App-Id"), Some(WEB_APP_ID));
         assert_eq!(asked.header("X-User-Auth-Token"), Some("A-TOKEN"));
         assert_eq!(stub.asked().len(), 1, "one call, one reply");
@@ -3981,18 +4181,23 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         let stub = crate::stub::StubUpstream::new().reply(r#"{"tracks":{"total":0,"items":[]}}"#);
         let api = crate::stub::api(WEB_APP_ID, None, &stub);
 
-        api.get("catalog/search", &[("query", "ada larkin")]).unwrap();
+        api.get("catalog/search", &[("query", "ada larkin")])
+            .unwrap();
 
         let asked = stub.last();
         assert_eq!(asked.header("X-App-Id"), Some(WEB_APP_ID));
-        assert_eq!(asked.header("X-User-Auth-Token"), None, "no token, no header");
+        assert_eq!(
+            asked.header("X-User-Auth-Token"),
+            None,
+            "no token, no header"
+        );
         assert!(asked.url.contains("query=ada%20larkin"), "{}", asked.url);
     }
 
     #[test]
     fn an_upstream_failure_comes_back_in_qobuzs_own_words() {
-        let stub = crate::stub::StubUpstream::new()
-            .fail("HTTP 404: {\"status\":\"error\",\"code\":404}");
+        let stub =
+            crate::stub::StubUpstream::new().fail("HTTP 404: {\"status\":\"error\",\"code\":404}");
         let api = crate::stub::api(WEB_APP_ID, None, &stub);
 
         let err = api.get("album/get", &[("album_id", "1")]).unwrap_err();
@@ -4030,7 +4235,10 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         // and the one thing the person can act on is said, once, in words —
         // three raw 401 lines are not a thing to read
         assert_eq!(
-            lib.notes.iter().filter(|n| n.contains("sign in again")).count(),
+            lib.notes
+                .iter()
+                .filter(|n| n.contains("sign in again"))
+                .count(),
             1,
             "a refused sign-in must be said once, in words: {:?}",
             lib.notes
@@ -4096,5 +4304,85 @@ t.default={{abidjan:34,dublin:35,london:37,algier:39,paris:44,berlin:1,argentina
         assert_eq!(DISCOVER_CONTAINERS, 9);
         assert_eq!(DISCOVER_CONTAINER_KEYS.len(), DISCOVER_CONTAINERS);
         assert_eq!(UPSTREAM_DISCOVER_ALBUMS, 24);
+    }
+
+    /// The four captured replies are trimmed to the groups the shared ranker
+    /// reads. Every group must survive the parser: tracks, albums, artists,
+    /// playlists, stories and `most_popular` — the six the person found missing.
+    #[test]
+    fn every_search_group_is_parsed_from_the_captured_replies() {
+        for raw in [
+            include_str!("../tests/fixtures/search_o_slash_i.json"),
+            include_str!("../tests/fixtures/search_o_backslash_i.json"),
+            include_str!("../tests/fixtures/search_i_o.json"),
+            include_str!("../tests/fixtures/search_peter_gabriel.json"),
+        ] {
+            let v: serde_json::Value = serde_json::from_str(raw).expect("a captured reply");
+            let query = v.get("query").and_then(|q| q.as_str()).unwrap_or("");
+            let r = SearchResults::from_json(query, &v);
+            assert_eq!(r.tracks.len(), 2, "tracks for {query}");
+            assert_eq!(r.albums.len(), 3, "albums for {query}");
+            assert_eq!(r.artists.len(), 2, "artists for {query}");
+            assert_eq!(r.playlists.len(), 2, "playlists for {query}");
+            assert_eq!(r.stories.len(), 2, "stories for {query}");
+            assert_eq!(r.most_popular.len(), 4, "most_popular for {query}");
+        }
+    }
+
+    /// Both spellings of Peter Gabriel's 2026 album reach the same answer: the
+    /// reply carries `o\i` (backslash) and `i/o` (the 2023 album) side by side,
+    /// and the query's own punctuation is preserved on the wire.
+    #[test]
+    fn both_spellings_of_the_new_album_are_in_the_reply() {
+        let a: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/search_o_slash_i.json")).unwrap();
+        let b: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/search_o_backslash_i.json"))
+                .unwrap();
+        let ra = SearchResults::from_json("o/i", &a);
+        let rb = SearchResults::from_json("o\\i", &b);
+        // Both spellings live in `most_popular`, not the albums group: Qobuz
+        // ranks the exact album there. That is where the page takes it from.
+        for r in [&ra, &rb] {
+            assert!(r.most_popular.iter().any(|m| m.title == "o\\i"));
+            assert!(r.most_popular.iter().any(|m| m.title == "i/o"));
+        }
+    }
+
+    /// `artist/get` is asked with `extra=albums` — the one call a remote artist
+    /// page makes, and the parameter the original app's own DTO reads.
+    #[test]
+    fn artist_get_asks_for_the_releases_too() {
+        let stub = crate::stub::StubUpstream::new().route(
+            "artist/get",
+            r#"{"name":"Peter Gabriel","albums":{"items":[{"id":"o\\i","title":"o\\i"}]}}"#,
+        );
+        let api = crate::stub::api(WEB_APP_ID, Some("A-TOKEN"), &stub);
+        let v = api.artist_get("pg").expect("the artist reply");
+        assert_eq!(v["name"], "Peter Gabriel");
+        let asked = stub.last();
+        assert!(asked.url.contains("artist_id=pg"));
+        assert!(asked.url.contains("extra=albums"));
+    }
+
+    /// `album/get` carries the release's own track list; one call per opened
+    /// remote album, parsed with the album's genre/label/year filled in.
+    #[test]
+    fn album_get_returns_the_release_tracks_in_release_order() {
+        let stub = crate::stub::StubUpstream::new().route(
+            "album/get",
+            r#"{"id":"o\\i","title":"o\\i","genre":{"name":"Art Rock"},"label":{"name":"Real World"},"release_date_original":"2026-11-27","tracks":{"items":[
+                {"id":"t1","title":"First","track_number":1,"performer":{"id":"pg","name":"Peter Gabriel"}},
+                {"id":"t2","title":"Second","track_number":2,"performer":{"id":"pg","name":"Peter Gabriel"}}
+            ]}}"#,
+        );
+        let api = crate::stub::api(WEB_APP_ID, Some("A-TOKEN"), &stub);
+        let v = api.album_get("o\\i").expect("the album reply");
+        let tracks = album_tracks_from_reply(&v);
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].title, "First");
+        assert_eq!(tracks[0].genre, "Art Rock");
+        assert_eq!(tracks[0].label, "Real World");
+        assert_eq!(tracks[0].year, 2026);
     }
 }

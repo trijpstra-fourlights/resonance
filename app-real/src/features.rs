@@ -64,7 +64,7 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// copy on purpose.
 /// 35 → 36 on 2026-12-10: the shared taste engine, so the two copies can no
 /// longer drift apart in how they score suggestions.
-pub const REQUIRED_FEATURES: usize = 36;
+pub const REQUIRED_FEATURES: usize = 39;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

@@ -14,8 +14,8 @@
 //! without opening a window, so it can be checked from a shell.
 
 mod app;
-mod audio;
 mod artwork;
+mod audio;
 mod cache;
 mod catalog;
 mod dial;
@@ -26,6 +26,7 @@ mod plays;
 mod qobuz;
 mod rating_prefs;
 mod search;
+mod search_cache;
 mod settings;
 mod stream;
 mod taste_text;
@@ -51,16 +52,28 @@ fn usage() {
     println!();
     println!("usage: resonance [options]");
     println!();
-    println!("  --screenshot <file.png>  draw about 120 frames, save the window as a PNG, then exit");
-    println!("  --view <name>            which screen to open: discover (default), search, for-you,");
+    println!(
+        "  --screenshot <file.png>  draw about 120 frames, save the window as a PNG, then exit"
+    );
+    println!(
+        "  --view <name>            which screen to open: discover (default), search, for-you,"
+    );
     println!("                           quick-pick, queue, library, playlists, account, settings, about");
     println!("  --query <text>           start with this in the search box");
-    println!("  --open <address>         finish the sign-in from the address a browser ended on: a");
+    println!(
+        "  --open <address>         finish the sign-in from the address a browser ended on: a"
+    );
     println!("                           window that is already open takes it and completes the sign-in,");
-    println!("                           and one that is not opens signed in. `resonance 'resonance://");
+    println!(
+        "                           and one that is not opens signed in. `resonance 'resonance://"
+    );
     println!("                           oauth?code=…'` (a bare address) does the same, which is how the");
-    println!("                           system hands a link back to the program that registered it");
-    println!("  --cpu-info               which system and CPU instructions this copy was built for");
+    println!(
+        "                           system hands a link back to the program that registered it"
+    );
+    println!(
+        "  --cpu-info               which system and CPU instructions this copy was built for"
+    );
     println!("  --version                which version this copy is, and what changed in it");
     println!("  --version-history        every release, newest first");
     println!("  --settings               the suggestion settings and the templates kept here");
@@ -68,19 +81,35 @@ fn usage() {
     println!("                           ITEM_RATING_SETTINGS_PREFS as the phone app reads them");
     println!("  --export-settings <file> [name]  write the settings in use to a shareable file");
     println!("  --import-settings <file> keep a shared settings file as a template and use it");
-    println!("  --install-handler        make this program the thing a `resonance://` link opens, so a");
+    println!(
+        "  --install-handler        make this program the thing a `resonance://` link opens, so a"
+    );
     println!("                           browser can hand a finished sign-in back to it");
     println!("  --help                   this text");
     println!();
     println!("Qobuz (no window opened):");
     println!("  --login [seconds]        sign in through the Qobuz OAuth2/OIDC browser flow (default 300s)");
-    println!("  --token <user_auth_token>  use a token copied from a signed-in play.qobuz.com session");
+    println!(
+        "  --token <user_auth_token>  use a token copied from a signed-in play.qobuz.com session"
+    );
     println!("  --callback <address>     finish a sign-in from the address the browser ended on");
     println!("  --whoami                 show the signed-in Qobuz account");
     println!("  --qobuz-search <query>   run the live catalog/search call");
-    println!("  --stream <track_id> [format]  resolve a signed stream URL (5=MP3, 6=CD, 7=96k, 27=192k)");
-    println!("  --media-check <track_id> ask Qobuz for every quality and print what came back (format,");
-    println!("                           bit depth, CDN host, and any restriction code in the reply)");
+    println!(
+        "  --qobuz-search-raw <query>  print that call's whole reply, as JSON (for a fixture)"
+    );
+    println!("  --qobuz-album <id>       print one album/get reply as JSON");
+    println!("  --qobuz-artist <id>      print one artist/get?extra=albums reply as JSON");
+    println!("  --qobuz-track <id>       print one track/get reply as JSON");
+    println!(
+        "  --stream <track_id> [format]  resolve a signed stream URL (5=MP3, 6=CD, 7=96k, 27=192k)"
+    );
+    println!(
+        "  --media-check <track_id> ask Qobuz for every quality and print what came back (format,"
+    );
+    println!(
+        "                           bit depth, CDN host, and any restriction code in the reply)"
+    );
     println!("  --logout                 forget the stored Qobuz session");
     println!("  --audio-check            list the audio outputs this computer offers and whether one opens");
     println!("  --search-check [query]   search the saved library without opening a window, and count how many");
@@ -90,7 +119,9 @@ fn usage() {
     println!("  --feature-check          the features every copy of this app must keep, and whether this");
     println!("                           build and the phone copy still carry each one (app/FEATURES.md)");
     println!("  --version-check          which version each copy states — this program, the phone and the");
-    println!("                           phone's whole store number — and whether they are all the same");
+    println!(
+        "                           phone's whole store number — and whether they are all the same"
+    );
     println!("  --must-keep              the same list to read: every feature, and which copies carry it");
     println!();
     println!("With no options it opens normally.");
@@ -124,7 +155,16 @@ enum Action {
     Whoami,
     Logout,
     QobuzSearch(String),
-    Stream { track_id: String, format: u32 },
+    /// The same call, printed whole: how a reply becomes a test fixture without
+    /// a test ever touching the live service.
+    QobuzSearchRaw(String),
+    QobuzAlbum(String),
+    QobuzArtist(String),
+    QobuzTrack(String),
+    Stream {
+        track_id: String,
+        format: u32,
+    },
     /// Every quality the app would ask Qobuz for one track, printed — what came
     /// back at each step, which format was served, the CDN host, and the reply's
     /// own `restrictions` codes. The answer to "why is this not playing, and why
@@ -166,9 +206,14 @@ enum Action {
     /// `ITEM_RATING_SETTINGS_PREFS` as `Lsu0;->U` reads them on the phone.
     RatingSettings,
     /// Write the settings in use right now to a shareable file.
-    ExportSettings { path: String, name: String },
+    ExportSettings {
+        path: String,
+        name: String,
+    },
     /// Read a shared settings file and keep it as a template.
-    ImportSettings { path: String },
+    ImportSettings {
+        path: String,
+    },
     /// Make this program the thing a `resonance://` link opens: the desktop
     /// entry a browser needs in order to hand a sign-in address back
     /// (`handoff.rs`). The person asks for it; nothing is written otherwise.
@@ -209,7 +254,8 @@ fn main() -> eframe::Result<()> {
             },
             "--query" => start_query = Some(take(&mut i, "--query")),
             "--login" => {
-                let secs = if i + 1 < args.len() && args[i + 1].chars().all(|c| c.is_ascii_digit()) {
+                let secs = if i + 1 < args.len() && args[i + 1].chars().all(|c| c.is_ascii_digit())
+                {
                     take(&mut i, "--login").parse().unwrap_or(300)
                 } else {
                     300
@@ -256,19 +302,28 @@ fn main() -> eframe::Result<()> {
                 action = Some(Action::ExportSettings { path, name });
             }
             "--import-settings" => {
-                action = Some(Action::ImportSettings { path: take(&mut i, "--import-settings") })
+                action = Some(Action::ImportSettings {
+                    path: take(&mut i, "--import-settings"),
+                })
             }
             "--cpu-info" => action = Some(Action::CpuInfo),
             "--version" | "-V" => action = Some(Action::Version),
             "--version-history" | "--versions" => action = Some(Action::VersionHistory),
             "--qobuz-search" => action = Some(Action::QobuzSearch(take(&mut i, "--qobuz-search"))),
+            "--qobuz-search-raw" => {
+                action = Some(Action::QobuzSearchRaw(take(&mut i, "--qobuz-search-raw")))
+            }
+            "--qobuz-album" => action = Some(Action::QobuzAlbum(take(&mut i, "--qobuz-album"))),
+            "--qobuz-artist" => action = Some(Action::QobuzArtist(take(&mut i, "--qobuz-artist"))),
+            "--qobuz-track" => action = Some(Action::QobuzTrack(take(&mut i, "--qobuz-track"))),
             "--stream" => {
                 let track_id = take(&mut i, "--stream");
-                let format = if i + 1 < args.len() && args[i + 1].chars().all(|c| c.is_ascii_digit()) {
-                    take(&mut i, "--stream").parse().unwrap_or(7)
-                } else {
-                    7
-                };
+                let format =
+                    if i + 1 < args.len() && args[i + 1].chars().all(|c| c.is_ascii_digit()) {
+                        take(&mut i, "--stream").parse().unwrap_or(7)
+                    } else {
+                        7
+                    };
                 action = Some(Action::Stream { track_id, format });
             }
             "--media-check" => action = Some(Action::MediaCheck(take(&mut i, "--media-check"))),
@@ -378,6 +433,16 @@ fn run_action(action: Action) {
         Action::Whoami => cmd_whoami(),
         Action::Logout => cmd_logout(),
         Action::QobuzSearch(q) => cmd_search(q),
+        Action::QobuzSearchRaw(q) => cmd_raw(
+            "catalog/search",
+            &[("query", q.as_str()), ("limit", "20"), ("offset", "0")],
+        ),
+        Action::QobuzAlbum(id) => cmd_raw("album/get", &[("album_id", id.as_str())]),
+        Action::QobuzArtist(id) => cmd_raw(
+            "artist/get",
+            &[("artist_id", id.as_str()), ("extra", "albums")],
+        ),
+        Action::QobuzTrack(id) => cmd_raw("track/get", &[("track_id", id.as_str())]),
         Action::Stream { track_id, format } => cmd_stream(track_id, format),
         Action::AudioCheck => {
             print!("{}", audio::check_outputs());
@@ -504,7 +569,7 @@ fn cmd_search_check(query: String) {
         }
     };
     let cat = catalog::Catalog::from_qobuz(&lib);
-    let index = search::SearchIndex::build(&cat);
+    let index = search::build_index(&cat);
 
     // The same count the screenshot run draws before it takes its picture
     // (`screenshot_frame` in app.rs), so the two numbers mean the same thing.
@@ -544,8 +609,11 @@ fn cmd_search_check(query: String) {
     }
     let without_cache = started.elapsed();
 
-    let mut kinds: Vec<String> =
-        cache.by_kind.iter().map(|(k, n)| format!("{n} {k}")).collect();
+    let mut kinds: Vec<String> = cache
+        .by_kind
+        .iter()
+        .map(|(k, n)| format!("{n} {k}"))
+        .collect();
     kinds.sort();
 
     println!("the search screen's own engine, over the library this computer saved");
@@ -572,8 +640,12 @@ fn cmd_search_check(query: String) {
         ms(without_cache)
     );
     println!();
-    println!("  The window draws at the display's own rate — two hundred frames a second on a fast");
-    println!("  monitor — so \"once per 120 frames\" against \"120 times per 120 frames\" is the same");
+    println!(
+        "  The window draws at the display's own rate — two hundred frames a second on a fast"
+    );
+    println!(
+        "  monitor — so \"once per 120 frames\" against \"120 times per 120 frames\" is the same"
+    );
     println!("  difference, at that rate, as once a second against two hundred.");
     println!();
     println!(
@@ -582,7 +654,9 @@ fn cmd_search_check(query: String) {
         cat.released_albums(),
         cat.undescribed_releases()
     );
-    println!("  Qobuz has not described at all — those are held back rather than offered as albums.");
+    println!(
+        "  Qobuz has not described at all — those are held back rather than offered as albums."
+    );
 }
 
 /// `--upstream-check`: the suggestion engine's two upstream sources, run without
@@ -644,11 +718,8 @@ fn cmd_suggest_check(n: usize) {
     let tuning = settings.tuning.clone();
     let profile = taste::TasteProfile::build(&cat, &history);
     let seen = taste::launch_and_play_counts(&history);
-    let rec = taste::Recommender::with_settings(
-        &cat,
-        tuning.clone(),
-        rating_prefs::rating_settings(),
-    );
+    let rec =
+        taste::Recommender::with_settings(&cat, tuning.clone(), rating_prefs::rating_settings());
 
     println!(
         "suggestion check · account {user} · {} recordings in the catalogue ({} held, {} pulled from Qobuz)",
@@ -659,7 +730,11 @@ fn cmd_suggest_check(n: usize) {
     println!(
         "  the saved library is {} s old · {played_here} real plays on this computer{}",
         now.saturating_sub(saved_at),
-        if played_here == 0 { " (none yet: the account's own library seeds the profile)" } else { "" }
+        if played_here == 0 {
+            " (none yet: the account's own library seeds the profile)"
+        } else {
+            ""
+        }
     );
     println!(
         "  stretch share in force: {:.0}% of each batch, and a stretch is only ever a record this history has never touched",
@@ -693,7 +768,10 @@ fn cmd_suggest_check(n: usize) {
     );
 
     let shelf = rec.suggest_albums(&cat, &profile, &history, n.min(40), &no_dismissed);
-    println!("\n── the releases it would put on the shelf ({}) ──", shelf.len());
+    println!(
+        "\n── the releases it would put on the shelf ({}) ──",
+        shelf.len()
+    );
     let mut stretch_albums = 0usize;
     for (i, s) in shelf.iter().enumerate() {
         if s.exploratory {
@@ -757,7 +835,11 @@ fn cmd_upstream_check() {
         .map(|a| a.id.clone())
         .collect();
     let (seeds, artists) = taste::radio_seed_plan(&album_seeds, &artist_seeds);
-    println!("upstream check · account {user} · {} album seeds, {} artist seeds", seeds.len(), artists.len());
+    println!(
+        "upstream check · account {user} · {} album seeds, {} artist seeds",
+        seeds.len(),
+        artists.len()
+    );
 
     let api = session.api();
     let started = std::time::Instant::now();
@@ -809,7 +891,10 @@ fn cmd_upstream_check() {
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.3.cmp(&b.3)));
     println!();
-    println!("  {} releases came from the two upstream sources", rows.len());
+    println!(
+        "  {} releases came from the two upstream sources",
+        rows.len()
+    );
     println!(
         "    offered on the album shelf        {offered}\n    singles and EPs, left out          {left_out}\n    Qobuz has not described them       {undescribed}"
     );
@@ -833,7 +918,11 @@ fn cmd_upstream_check() {
 fn cmd_export_settings(path: String, name: String) {
     let settings = settings::Settings::load();
     let path = std::path::PathBuf::from(path.trim());
-    let name = if name.trim().is_empty() { settings.active.clone() } else { name };
+    let name = if name.trim().is_empty() {
+        settings.active.clone()
+    } else {
+        name
+    };
     match settings.export_current(&name, "", &path) {
         Ok(p) => {
             println!(
@@ -841,11 +930,18 @@ fn cmd_export_settings(path: String, name: String) {
                 p.display(),
                 p.display()
             );
-            println!("it carries: {}", settings::summarize(&settings::Template {
-                name: if name.trim().is_empty() { "shared settings".to_string() } else { name.trim().to_string() },
-                note: String::new(),
-                tuning: settings.tuning,
-            }));
+            println!(
+                "it carries: {}",
+                settings::summarize(&settings::Template {
+                    name: if name.trim().is_empty() {
+                        "shared settings".to_string()
+                    } else {
+                        name.trim().to_string()
+                    },
+                    note: String::new(),
+                    tuning: settings.tuning,
+                })
+            );
         }
         Err(e) => {
             eprintln!("could not write: {e}");
@@ -1020,23 +1116,43 @@ fn cmd_login(timeout_s: u64) {
     println!("app_id      {}", creds.app_id);
     println!(
         "app_secret  {}",
-        if creds.app_secret.is_empty() { "(not in the bundle — stream URLs will need it)" } else { "found" }
+        if creds.app_secret.is_empty() {
+            "(not in the bundle — stream URLs will need it)"
+        } else {
+            "found"
+        }
     );
     println!(
         "signing key {}",
-        if creds.signing_secret.is_empty() { "(not in the bundle — track/getFileUrl will be refused)" } else { "found" }
+        if creds.signing_secret.is_empty() {
+            "(not in the bundle — track/getFileUrl will be refused)"
+        } else {
+            "found"
+        }
     );
     println!(
         "private_key {}",
-        if creds.private_key.is_empty() { "(not in the bundle — the code exchange needs it)" } else { "found" }
+        if creds.private_key.is_empty() {
+            "(not in the bundle — the code exchange needs it)"
+        } else {
+            "found"
+        }
     );
     // The original Android app's own values, decoded out of its native library.
     let native = qobuz::native_credentials();
     println!(
         "the original app's own  app_id {} · app_secret {} · oAuth secret {} (libqobuzsecrets.so)",
         native.app_id,
-        if native.app_secret.is_empty() { "missing" } else { "found" },
-        if native.signing_secret.is_empty() { "missing" } else { "found" }
+        if native.app_secret.is_empty() {
+            "missing"
+        } else {
+            "found"
+        },
+        if native.signing_secret.is_empty() {
+            "missing"
+        } else {
+            "found"
+        }
     );
 
     let pending = match qobuz::PendingLogin::start(&creds) {
@@ -1051,7 +1167,10 @@ fn cmd_login(timeout_s: u64) {
     println!("Open this URL in your browser and sign in to Qobuz:");
     println!("  {}", pending.authorize_url);
     println!();
-    println!("Qobuz redirects back to {} — the code is caught there.", pending.redirect_uri);
+    println!(
+        "Qobuz redirects back to {} — the code is caught there.",
+        pending.redirect_uri
+    );
     if let Err(e) = qobuz::open_in_browser(&pending.authorize_url) {
         eprintln!("({e})");
     }
@@ -1064,8 +1183,12 @@ fn cmd_login(timeout_s: u64) {
                 Ok((name, id, plan)) => {
                     println!(
                         "signed in as {name}{}{}",
-                        id.as_ref().map(|i| format!(" (user {i})")).unwrap_or_default(),
-                        plan.as_ref().map(|p| format!(" on {p}")).unwrap_or_default()
+                        id.as_ref()
+                            .map(|i| format!(" (user {i})"))
+                            .unwrap_or_default(),
+                        plan.as_ref()
+                            .map(|p| format!(" on {p}"))
+                            .unwrap_or_default()
                     );
                     session.display_name = Some(name);
                     session.user_id = id;
@@ -1100,8 +1223,12 @@ fn cmd_token(token: String) {
         Ok((name, id, plan)) => {
             println!(
                 "token is valid: {name}{}{}",
-                id.as_ref().map(|i| format!(" (user {i})")).unwrap_or_default(),
-                plan.as_ref().map(|p| format!(" on {p}")).unwrap_or_default()
+                id.as_ref()
+                    .map(|i| format!(" (user {i})"))
+                    .unwrap_or_default(),
+                plan.as_ref()
+                    .map(|p| format!(" on {p}"))
+                    .unwrap_or_default()
             );
             session.display_name = Some(name);
             session.user_id = id;
@@ -1168,8 +1295,12 @@ fn cmd_callback(raw: String) {
         Ok((name, id, plan)) => {
             println!(
                 "signed in as {name}{}{}",
-                id.as_ref().map(|i| format!(" (user {i})")).unwrap_or_default(),
-                plan.as_ref().map(|p| format!(" on {p}")).unwrap_or_default()
+                id.as_ref()
+                    .map(|i| format!(" (user {i})"))
+                    .unwrap_or_default(),
+                plan.as_ref()
+                    .map(|p| format!(" on {p}"))
+                    .unwrap_or_default()
             );
             session.display_name = Some(name);
             session.user_id = id;
@@ -1187,7 +1318,10 @@ fn cmd_whoami() {
     let session = match qobuz::Session::load() {
         Some(s) => s,
         None => {
-            println!("not signed in (no session at {})", qobuz::Session::config_path().display());
+            println!(
+                "not signed in (no session at {})",
+                qobuz::Session::config_path().display()
+            );
             return;
         }
     };
@@ -1256,11 +1390,40 @@ fn cmd_search(query: String) {
                 println!("  artist [{}] {} ({} albums)", a.id, a.name, a.albums_count);
             }
             for p in r.playlists.iter().take(10) {
-                println!("  playlist [{}] {} — {} ({} tracks)", p.id, p.title, p.owner, p.tracks_count);
+                println!(
+                    "  playlist [{}] {} — {} ({} tracks)",
+                    p.id, p.title, p.owner, p.tracks_count
+                );
             }
         }
         Err(e) => {
             eprintln!("catalog/search failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// One Qobuz reply, printed as it arrived — how a live answer becomes a test
+/// fixture. It prints the body only: the session token is in a header the
+/// server already answered, and is never included here.
+fn cmd_raw(endpoint: &str, params: &[(&str, &str)]) {
+    let Some(session) = qobuz::Session::load() else {
+        eprintln!(
+            "not signed in — run `resonance --login` first (the app has no catalogue of its own)"
+        );
+        std::process::exit(1);
+    };
+    let api = session.api();
+    match api.get(endpoint, params) {
+        Ok(v) => match serde_json::to_string_pretty(&v) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("the reply could not be printed as JSON: {e}");
+                std::process::exit(1);
+            }
+        },
+        Err(e) => {
+            eprintln!("{endpoint} failed: {e}");
             std::process::exit(1);
         }
     }
@@ -1323,7 +1486,10 @@ fn cmd_media_check(track_id: String) {
         std::process::exit(1);
     }
     let api = session.api();
-    println!("media check · track {track_id} · account {:?}", session.plan);
+    println!(
+        "media check · track {track_id} · account {:?}",
+        session.plan
+    );
     let ladder = qobuz::stream_format_ladder(7);
     println!(
         "the walk: {}",
@@ -1342,7 +1508,11 @@ fn cmd_media_check(track_id: String) {
                     fmt,
                     f.format_id.clone().unwrap_or_else(|| "?".into()),
                     f.quality_label(),
-                    if host.is_empty() { "—".to_string() } else { host }
+                    if host.is_empty() {
+                        "—".to_string()
+                    } else {
+                        host
+                    }
                 );
                 match f.restriction_note(fmt) {
                     Some(note) => println!("      restriction: {note}"),

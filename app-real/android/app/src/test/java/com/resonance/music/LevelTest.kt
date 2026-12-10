@@ -167,8 +167,8 @@ class LevelTest {
     fun the_api_brakes_are_the_numbers_the_desktop_copy_states() {
         // the desktop's SEARCH_DEBOUNCE_S, MIN_REMOTE_QUERY, REMOTE_CACHE_QUERIES
         // and UPSTREAM_MIN_GAP_S
-        assertEquals(0.4, Brakes.SEARCH_DEBOUNCE_S, 1e-9)
-        assertEquals(400L, Brakes.SEARCH_DEBOUNCE_MS)
+        assertEquals(0.3, Brakes.SEARCH_DEBOUNCE_S, 1e-9)
+        assertEquals(300L, Brakes.SEARCH_DEBOUNCE_MS)
         assertEquals(2, Brakes.MIN_REMOTE_QUERY)
         assertEquals(32, Brakes.REMOTE_CACHE_QUERIES)
         assertEquals(30L, Brakes.UPSTREAM_MIN_GAP_S)

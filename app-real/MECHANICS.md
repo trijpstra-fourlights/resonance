@@ -82,6 +82,45 @@ punctuation folding), prefix matching, typo tolerance by edit distance, per-fiel
 phrase bonus and a popularity tie-break, with facets and a genre filter. The *serch history cap of
 150*, the *facets* and the *sort options* above are kept.
 
+**1.30.0 — the engine is one crate and the page is one page.** `SearchIndex`, the normaliser, `Sort`,
+`Kind` and `Hit` moved out of `src/search.rs` into `app/search` (`resonance-search`), which depends
+only on `serde` and `resonance-taste`. The same crate now also holds:
+
+* the **merge/ranker** (`search/src/rank.rs`): library hits and every group of a live reply become one
+  `Page`. Quality is measured on the primary name (exact 1.0, exact after a trailing parenthetical
+  0.95, starts-with 0.8, contains 0.65, every token 0.5, secondary field 0.3 × field weight). The
+  score adds a kind prior (artist 4, album 3, track 2, playlist 1), Qobuz's own order from
+  `most_popular` and each group, and a library prior (+2, plus up to +1 by plays). Every number is
+  this rebuild's own and is marked `estimated` in `mechanics.json`; the original's ranking is
+  server-side and cannot be read out of the APK.
+* the **query throttle** (`search/src/throttle.rs`): 300 ms after the last edit, at least two
+  characters, one request in flight, only the latest settled query afterwards, Enter/IME Search
+  immediate, and a cache hit sends nothing.
+* the **cache policy** (`search/src/cache.rs`): 24 hours, 500 search replies, 1000 `album/get` and
+  1000 `artist/get` replies, least recently used first out, key = query trimmed, lower-cased and
+  whitespace-collapsed with punctuation kept.
+
+**The query form is the typed one.** Captured live on 2026-12-10 with
+`resonance --qobuz-search-raw`: both `o/i` and `o\i` return the same
+`most_popular` group, with the album `o\i` (id `hgv8ooxd42bu7`) first, and
+`i/o` returns the same group with `o\i` first and `i/o` second. There is no
+need to rewrite `/` to `\` or back: the service already folds the punctuation,
+and the shared ranker decides between the two albums by the query's own spelling.
+The four replies are trimmed into `app/tests/fixtures/` and replayed by the tests.
+
+**Required outcomes, pinned by tests.** `search/src/rank.rs` and `app/src/app.rs` replay captured
+Qobuz-shaped replies from `tests/fixtures/`:
+
+* `o/i`, `o\i` and `o i` all normalise to `o i`; the 2026 album `o\i` is the top result for all
+  three, and the 2023 album `i/o` still wins for `i/o`.
+* a one-letter token is not prefix-expanded when it is not the whole query, so "Into Orbit Over Ohio"
+  does not outrank `o\i`.
+* "peter gabriel" gives the artist as the top result; the artist prior is what decides it.
+* a library copy wins over the same Qobuz record and is badged "in library".
+* a track row opens its release with that track highlighted; an album/artist the catalogue does not
+  hold is fetched once (`album/get`, `artist/get?extra=albums`), merged only on open, and Back returns
+  to the same query and page stack.
+
 ## 3. Suggestions in the original
 
 * `com.qobuz.android.data.remote.request.DynamicSuggestionsRequest` (`classes3.dex`) has exactly three
@@ -5865,7 +5904,8 @@ person reads in the rebuild is the phrasing the original uses.
 | the row menus | `ui/Screens.kt` `RowMenuSheet`, `ui/AppModel.kt` `openMenu`/`menuPlay`/… | `src/app.rs` `row_gesture`/`row_menu` |
 | a fetched track shows a turning arc | `ui/Screens.kt` `BufferingArc`, `ui/Playback.kt` `buffering` (`Player.STATE_BUFFERING`) | `src/app.rs` `Mark::Buffering` |
 | songs kept on the disk | `play/SongCache.kt` (`CACHE_BYTES` = 5,000,000,000, LRU eviction), `play/PlaybackService.kt` (`CacheDataSource`, keyed by track) | `src/cache.rs` |
-| the API brakes | `android/…/data/Brakes.kt` (0.4 s, 2 chars, 32 replies, 30 s) | `src/app.rs` `SEARCH_DEBOUNCE_S` etc. |
+| the API brakes | `android/…/data/Brakes.kt` (0.3 s, 2 chars, 32 replies, 30 s) over the shared `SearchThrottle` | `resonance-search` `Throttle`, `DEFAULT_DEBOUNCE_MS` = 300 ms |
+| one search page, both copies | `search/Page.kt` `rankQuery`, `ui/Screens.kt` `SearchScreen`, `data/SearchCache.kt` | `resonance-search::rank`, `src/app.rs` `search_screen`, `src/search_cache.rs` |
 | the wheel picked with a thumb held down | `ui/Dial.kt` `DIAL_SCRUB_MIN` = 0.30 | `src/dial.rs` `DIAL_SCRUB_MIN` |
 
 ### 60.5 The version machinery, which is the other half of the ask

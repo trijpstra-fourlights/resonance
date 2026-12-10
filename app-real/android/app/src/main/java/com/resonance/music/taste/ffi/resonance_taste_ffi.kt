@@ -750,6 +750,44 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -772,6 +810,14 @@ fun uniffi_resonance_taste_ffi_checksum_func_item_rating(
 fun uniffi_resonance_taste_ffi_checksum_func_item_rating_breakdown(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_radio_seed_plan(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_rank_search(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_search_cache_key(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_search_constants(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_search_quality(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_seed_track_ids(
 ): Short
@@ -799,7 +845,33 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_top_rated(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_update_catalog(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchengine_search(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchengine_update_catalog(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_edited(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_finished(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_forget(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_has_pending(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_in_flight(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_poll(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_submit(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_wait_ms(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_searchthrottle_waiting(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_constructor_engine_new(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_constructor_searchengine_new(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_constructor_searchthrottle_new(
 ): Short
 fun ffi_resonance_taste_ffi_uniffi_contract_version(
 ): Int
@@ -878,6 +950,40 @@ fun uniffi_resonance_taste_ffi_fn_method_engine_top_rated(`ptr`: Pointer,`histor
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_update_catalog(`ptr`: Pointer,`catalog`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_resonance_taste_ffi_fn_clone_searchengine(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Pointer
+fun uniffi_resonance_taste_ffi_fn_free_searchengine(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_constructor_searchengine_new(`catalog`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Pointer
+fun uniffi_resonance_taste_ffi_fn_method_searchengine_search(`ptr`: Pointer,`catalog`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`genre`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_searchengine_update_catalog(`ptr`: Pointer,`catalog`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_clone_searchthrottle(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Pointer
+fun uniffi_resonance_taste_ffi_fn_free_searchthrottle(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_constructor_searchthrottle_new(`debounceMs`: Long,`minQuery`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Pointer
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_edited(`ptr`: Pointer,`nowMs`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_finished(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_forget(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_has_pending(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_in_flight(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_poll(`ptr`: Pointer,`nowMs`: Long,`cached`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_submit(`ptr`: Pointer,`nowMs`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_wait_ms(`ptr`: Pointer,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_waiting(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_constants(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_item_rating(`rating`: RustBuffer.ByValue,`ageS`: Long,`launches`: Int,`plays`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -886,6 +992,14 @@ fun uniffi_resonance_taste_ffi_fn_func_item_rating_breakdown(`rating`: RustBuffe
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_radio_seed_plan(`albumIds`: RustBuffer.ByValue,`artistIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_rank_search(`query`: RustBuffer.ByValue,`library`: RustBuffer.ByValue,`remote`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_search_cache_key(`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_search_constants(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_search_quality(`query`: RustBuffer.ByValue,`candidate`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Float
 fun uniffi_resonance_taste_ffi_fn_func_seed_track_ids(`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_suggestion_window(`queueLen`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1028,6 +1142,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_func_radio_seed_plan() != 40271.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_rank_search() != 7997.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_search_cache_key() != 54216.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_search_constants() != 10735.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_search_quality() != 14337.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_func_seed_track_ids() != 24906.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1067,7 +1193,46 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_update_catalog() != 28778.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchengine_search() != 44630.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchengine_update_catalog() != 4737.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_edited() != 47036.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_finished() != 4731.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_forget() != 45240.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_has_pending() != 30505.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_in_flight() != 32044.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_poll() != 57259.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_submit() != 57470.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_wait_ms() != 27155.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_searchthrottle_waiting() != 24586.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_constructor_engine_new() != 19698.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_constructor_searchengine_new() != 2332.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_constructor_searchthrottle_new() != 50286.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1233,6 +1398,29 @@ public object FfiConverterInt: FfiConverter<Int, Int> {
 
     override fun write(value: Int, buf: ByteBuffer) {
         buf.putInt(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterULong: FfiConverter<ULong, Long> {
+    override fun lift(value: Long): ULong {
+        return value.toULong()
+    }
+
+    override fun read(buf: ByteBuffer): ULong {
+        return lift(buf.getLong())
+    }
+
+    override fun lower(value: ULong): Long {
+        return value.toLong()
+    }
+
+    override fun allocationSize(value: ULong) = 8UL
+
+    override fun write(value: ULong, buf: ByteBuffer) {
+        buf.putLong(value.toLong())
     }
 }
 
@@ -1769,6 +1957,637 @@ public object FfiConverterTypeEngine: FfiConverter<Engine, Pointer> {
     override fun allocationSize(value: Engine) = 8UL
 
     override fun write(value: Engine, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * The phone's local index. Built once per catalogue change, exactly like the
+ * desktop's `SearchIndex`, so the two copies match the same query the same way.
+ */
+public interface SearchEngineInterface {
+    
+    fun `search`(`catalog`: CatalogData, `query`: kotlin.String, `kind`: SearchKind?, `genre`: kotlin.String?): SearchResults
+    
+    fun `updateCatalog`(`catalog`: CatalogData)
+    
+    companion object
+}
+
+/**
+ * The phone's local index. Built once per catalogue change, exactly like the
+ * desktop's `SearchIndex`, so the two copies match the same query the same way.
+ */
+open class SearchEngine: Disposable, AutoCloseable, SearchEngineInterface
+{
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+    constructor(`catalog`: CatalogData) :
+        this(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_constructor_searchengine_new(
+        FfiConverterTypeCatalogData.lower(`catalog`),_status)
+}
+    )
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_free_searchengine(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_clone_searchengine(pointer!!, status)
+        }
+    }
+
+    override fun `search`(`catalog`: CatalogData, `query`: kotlin.String, `kind`: SearchKind?, `genre`: kotlin.String?): SearchResults {
+            return FfiConverterTypeSearchResults.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchengine_search(
+        it, FfiConverterTypeCatalogData.lower(`catalog`),FfiConverterString.lower(`query`),FfiConverterOptionalTypeSearchKind.lower(`kind`),FfiConverterOptionalString.lower(`genre`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `updateCatalog`(`catalog`: CatalogData)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchengine_update_catalog(
+        it, FfiConverterTypeCatalogData.lower(`catalog`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+    
+    companion object
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchEngine: FfiConverter<SearchEngine, Pointer> {
+
+    override fun lower(value: SearchEngine): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): SearchEngine {
+        return SearchEngine(value)
+    }
+
+    override fun read(buf: ByteBuffer): SearchEngine {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: SearchEngine) = 8UL
+
+    override fun write(value: SearchEngine, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * The phone's copy of the shared throttle. The timer job is the app's; the rule
+ * is here, so "one request in flight" and "only the latest settled query" mean
+ * the same thing on both copies.
+ */
+public interface SearchThrottleInterface {
+    
+    fun `edited`(`nowMs`: kotlin.ULong, `query`: kotlin.String)
+    
+    fun `finished`()
+    
+    fun `forget`()
+    
+    fun `hasPending`(): kotlin.Boolean
+    
+    fun `inFlight`(): kotlin.String?
+    
+    /**
+     * The next query to send, or `None`. `cached` is the caller's cache check.
+     */
+    fun `poll`(`nowMs`: kotlin.ULong, `cached`: kotlin.Boolean): kotlin.String?
+    
+    fun `submit`(`nowMs`: kotlin.ULong, `query`: kotlin.String)
+    
+    fun `waitMs`(`nowMs`: kotlin.ULong): kotlin.ULong?
+    
+    fun `waiting`(): kotlin.String?
+    
+    companion object
+}
+
+/**
+ * The phone's copy of the shared throttle. The timer job is the app's; the rule
+ * is here, so "one request in flight" and "only the latest settled query" mean
+ * the same thing on both copies.
+ */
+open class SearchThrottle: Disposable, AutoCloseable, SearchThrottleInterface
+{
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+    constructor(`debounceMs`: kotlin.ULong, `minQuery`: kotlin.Int) :
+        this(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_constructor_searchthrottle_new(
+        FfiConverterULong.lower(`debounceMs`),FfiConverterInt.lower(`minQuery`),_status)
+}
+    )
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_free_searchthrottle(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_clone_searchthrottle(pointer!!, status)
+        }
+    }
+
+    override fun `edited`(`nowMs`: kotlin.ULong, `query`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_edited(
+        it, FfiConverterULong.lower(`nowMs`),FfiConverterString.lower(`query`),_status)
+}
+    }
+    
+    
+
+    override fun `finished`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_finished(
+        it, _status)
+}
+    }
+    
+    
+
+    override fun `forget`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_forget(
+        it, _status)
+}
+    }
+    
+    
+
+    override fun `hasPending`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_has_pending(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `inFlight`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_in_flight(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The next query to send, or `None`. `cached` is the caller's cache check.
+     */override fun `poll`(`nowMs`: kotlin.ULong, `cached`: kotlin.Boolean): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_poll(
+        it, FfiConverterULong.lower(`nowMs`),FfiConverterBoolean.lower(`cached`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `submit`(`nowMs`: kotlin.ULong, `query`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_submit(
+        it, FfiConverterULong.lower(`nowMs`),FfiConverterString.lower(`query`),_status)
+}
+    }
+    
+    
+
+    override fun `waitMs`(`nowMs`: kotlin.ULong): kotlin.ULong? {
+            return FfiConverterOptionalULong.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_wait_ms(
+        it, FfiConverterULong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `waiting`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_searchthrottle_waiting(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+    
+    companion object
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchThrottle: FfiConverter<SearchThrottle, Pointer> {
+
+    override fun lower(value: SearchThrottle): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): SearchThrottle {
+        return SearchThrottle(value)
+    }
+
+    override fun read(buf: ByteBuffer): SearchThrottle {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: SearchThrottle) = 8UL
+
+    override fun write(value: SearchThrottle, buf: ByteBuffer) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
@@ -2408,6 +3227,450 @@ public object FfiConverterTypeRatingSettings: FfiConverterRustBuffer<RatingSetti
             FfiConverterInt.write(value.`lastLaunchWeight`, buf)
             FfiConverterInt.write(value.`launchCountWeight`, buf)
             FfiConverterInt.write(value.`playCountWeight`, buf)
+    }
+}
+
+
+
+data class SearchCandidate (
+    var `kind`: SearchKind, 
+    var `id`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `artist`: kotlin.String, 
+    var `album`: kotlin.String, 
+    var `albumId`: kotlin.String, 
+    var `artistId`: kotlin.String, 
+    var `label`: kotlin.String, 
+    var `genre`: kotlin.String, 
+    var `year`: kotlin.Int, 
+    var `durationS`: kotlin.Int, 
+    var `hires`: kotlin.Boolean, 
+    var `cover`: kotlin.String?, 
+    var `inLibrary`: kotlin.Boolean, 
+    var `libraryId`: kotlin.Int?, 
+    var `plays`: kotlin.Int, 
+    var `groupPos`: kotlin.Int?, 
+    var `topPos`: kotlin.Int?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchCandidate: FfiConverterRustBuffer<SearchCandidate> {
+    override fun read(buf: ByteBuffer): SearchCandidate {
+        return SearchCandidate(
+            FfiConverterTypeSearchKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterOptionalInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchCandidate) = (
+            FfiConverterTypeSearchKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`artist`) +
+            FfiConverterString.allocationSize(value.`album`) +
+            FfiConverterString.allocationSize(value.`albumId`) +
+            FfiConverterString.allocationSize(value.`artistId`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`genre`) +
+            FfiConverterInt.allocationSize(value.`year`) +
+            FfiConverterInt.allocationSize(value.`durationS`) +
+            FfiConverterBoolean.allocationSize(value.`hires`) +
+            FfiConverterOptionalString.allocationSize(value.`cover`) +
+            FfiConverterBoolean.allocationSize(value.`inLibrary`) +
+            FfiConverterOptionalInt.allocationSize(value.`libraryId`) +
+            FfiConverterInt.allocationSize(value.`plays`) +
+            FfiConverterOptionalInt.allocationSize(value.`groupPos`) +
+            FfiConverterOptionalInt.allocationSize(value.`topPos`)
+    )
+
+    override fun write(value: SearchCandidate, buf: ByteBuffer) {
+            FfiConverterTypeSearchKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`artist`, buf)
+            FfiConverterString.write(value.`album`, buf)
+            FfiConverterString.write(value.`albumId`, buf)
+            FfiConverterString.write(value.`artistId`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`genre`, buf)
+            FfiConverterInt.write(value.`year`, buf)
+            FfiConverterInt.write(value.`durationS`, buf)
+            FfiConverterBoolean.write(value.`hires`, buf)
+            FfiConverterOptionalString.write(value.`cover`, buf)
+            FfiConverterBoolean.write(value.`inLibrary`, buf)
+            FfiConverterOptionalInt.write(value.`libraryId`, buf)
+            FfiConverterInt.write(value.`plays`, buf)
+            FfiConverterOptionalInt.write(value.`groupPos`, buf)
+            FfiConverterOptionalInt.write(value.`topPos`, buf)
+    }
+}
+
+
+
+data class SearchConstants (
+    var `debounceMs`: kotlin.ULong, 
+    var `minQuery`: kotlin.Int, 
+    var `ttlS`: kotlin.ULong, 
+    var `searchCacheEntries`: kotlin.Int, 
+    var `entityCacheEntries`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchConstants: FfiConverterRustBuffer<SearchConstants> {
+    override fun read(buf: ByteBuffer): SearchConstants {
+        return SearchConstants(
+            FfiConverterULong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchConstants) = (
+            FfiConverterULong.allocationSize(value.`debounceMs`) +
+            FfiConverterInt.allocationSize(value.`minQuery`) +
+            FfiConverterULong.allocationSize(value.`ttlS`) +
+            FfiConverterInt.allocationSize(value.`searchCacheEntries`) +
+            FfiConverterInt.allocationSize(value.`entityCacheEntries`)
+    )
+
+    override fun write(value: SearchConstants, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`debounceMs`, buf)
+            FfiConverterInt.write(value.`minQuery`, buf)
+            FfiConverterULong.write(value.`ttlS`, buf)
+            FfiConverterInt.write(value.`searchCacheEntries`, buf)
+            FfiConverterInt.write(value.`entityCacheEntries`, buf)
+    }
+}
+
+
+
+data class SearchFacet (
+    var `value`: kotlin.String, 
+    var `count`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchFacet: FfiConverterRustBuffer<SearchFacet> {
+    override fun read(buf: ByteBuffer): SearchFacet {
+        return SearchFacet(
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchFacet) = (
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: SearchFacet, buf: ByteBuffer) {
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterInt.write(value.`count`, buf)
+    }
+}
+
+
+
+data class SearchHit (
+    var `kind`: SearchKind, 
+    var `id`: kotlin.Int, 
+    var `score`: kotlin.Float, 
+    var `matchedFields`: List<kotlin.String>, 
+    var `exactPhrase`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
+    override fun read(buf: ByteBuffer): SearchHit {
+        return SearchHit(
+            FfiConverterTypeSearchKind.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchHit) = (
+            FfiConverterTypeSearchKind.allocationSize(value.`kind`) +
+            FfiConverterInt.allocationSize(value.`id`) +
+            FfiConverterFloat.allocationSize(value.`score`) +
+            FfiConverterSequenceString.allocationSize(value.`matchedFields`) +
+            FfiConverterBoolean.allocationSize(value.`exactPhrase`)
+    )
+
+    override fun write(value: SearchHit, buf: ByteBuffer) {
+            FfiConverterTypeSearchKind.write(value.`kind`, buf)
+            FfiConverterInt.write(value.`id`, buf)
+            FfiConverterFloat.write(value.`score`, buf)
+            FfiConverterSequenceString.write(value.`matchedFields`, buf)
+            FfiConverterBoolean.write(value.`exactPhrase`, buf)
+    }
+}
+
+
+
+data class SearchPage (
+    var `top`: SearchRanked?, 
+    var `tracks`: List<SearchRanked>, 
+    var `albums`: List<SearchRanked>, 
+    var `artists`: List<SearchRanked>, 
+    var `playlists`: List<SearchRanked>, 
+    var `stories`: List<SearchStory>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchPage: FfiConverterRustBuffer<SearchPage> {
+    override fun read(buf: ByteBuffer): SearchPage {
+        return SearchPage(
+            FfiConverterOptionalTypeSearchRanked.read(buf),
+            FfiConverterSequenceTypeSearchRanked.read(buf),
+            FfiConverterSequenceTypeSearchRanked.read(buf),
+            FfiConverterSequenceTypeSearchRanked.read(buf),
+            FfiConverterSequenceTypeSearchRanked.read(buf),
+            FfiConverterSequenceTypeSearchStory.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchPage) = (
+            FfiConverterOptionalTypeSearchRanked.allocationSize(value.`top`) +
+            FfiConverterSequenceTypeSearchRanked.allocationSize(value.`tracks`) +
+            FfiConverterSequenceTypeSearchRanked.allocationSize(value.`albums`) +
+            FfiConverterSequenceTypeSearchRanked.allocationSize(value.`artists`) +
+            FfiConverterSequenceTypeSearchRanked.allocationSize(value.`playlists`) +
+            FfiConverterSequenceTypeSearchStory.allocationSize(value.`stories`)
+    )
+
+    override fun write(value: SearchPage, buf: ByteBuffer) {
+            FfiConverterOptionalTypeSearchRanked.write(value.`top`, buf)
+            FfiConverterSequenceTypeSearchRanked.write(value.`tracks`, buf)
+            FfiConverterSequenceTypeSearchRanked.write(value.`albums`, buf)
+            FfiConverterSequenceTypeSearchRanked.write(value.`artists`, buf)
+            FfiConverterSequenceTypeSearchRanked.write(value.`playlists`, buf)
+            FfiConverterSequenceTypeSearchStory.write(value.`stories`, buf)
+    }
+}
+
+
+
+data class SearchRanked (
+    var `candidate`: SearchCandidate, 
+    var `quality`: kotlin.Float, 
+    var `score`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchRanked: FfiConverterRustBuffer<SearchRanked> {
+    override fun read(buf: ByteBuffer): SearchRanked {
+        return SearchRanked(
+            FfiConverterTypeSearchCandidate.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchRanked) = (
+            FfiConverterTypeSearchCandidate.allocationSize(value.`candidate`) +
+            FfiConverterFloat.allocationSize(value.`quality`) +
+            FfiConverterFloat.allocationSize(value.`score`)
+    )
+
+    override fun write(value: SearchRanked, buf: ByteBuffer) {
+            FfiConverterTypeSearchCandidate.write(value.`candidate`, buf)
+            FfiConverterFloat.write(value.`quality`, buf)
+            FfiConverterFloat.write(value.`score`, buf)
+    }
+}
+
+
+
+data class SearchRemoteGroups (
+    var `tracks`: List<SearchCandidate>, 
+    var `albums`: List<SearchCandidate>, 
+    var `artists`: List<SearchCandidate>, 
+    var `playlists`: List<SearchCandidate>, 
+    var `stories`: List<SearchStory>, 
+    var `top`: List<SearchCandidate>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchRemoteGroups: FfiConverterRustBuffer<SearchRemoteGroups> {
+    override fun read(buf: ByteBuffer): SearchRemoteGroups {
+        return SearchRemoteGroups(
+            FfiConverterSequenceTypeSearchCandidate.read(buf),
+            FfiConverterSequenceTypeSearchCandidate.read(buf),
+            FfiConverterSequenceTypeSearchCandidate.read(buf),
+            FfiConverterSequenceTypeSearchCandidate.read(buf),
+            FfiConverterSequenceTypeSearchStory.read(buf),
+            FfiConverterSequenceTypeSearchCandidate.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchRemoteGroups) = (
+            FfiConverterSequenceTypeSearchCandidate.allocationSize(value.`tracks`) +
+            FfiConverterSequenceTypeSearchCandidate.allocationSize(value.`albums`) +
+            FfiConverterSequenceTypeSearchCandidate.allocationSize(value.`artists`) +
+            FfiConverterSequenceTypeSearchCandidate.allocationSize(value.`playlists`) +
+            FfiConverterSequenceTypeSearchStory.allocationSize(value.`stories`) +
+            FfiConverterSequenceTypeSearchCandidate.allocationSize(value.`top`)
+    )
+
+    override fun write(value: SearchRemoteGroups, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSearchCandidate.write(value.`tracks`, buf)
+            FfiConverterSequenceTypeSearchCandidate.write(value.`albums`, buf)
+            FfiConverterSequenceTypeSearchCandidate.write(value.`artists`, buf)
+            FfiConverterSequenceTypeSearchCandidate.write(value.`playlists`, buf)
+            FfiConverterSequenceTypeSearchStory.write(value.`stories`, buf)
+            FfiConverterSequenceTypeSearchCandidate.write(value.`top`, buf)
+    }
+}
+
+
+
+data class SearchResults (
+    var `hits`: List<SearchHit>, 
+    var `byKind`: List<SearchFacet>, 
+    var `byGenre`: List<SearchFacet>, 
+    var `byAuthor`: List<SearchFacet>, 
+    var `tookQuery`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchResults: FfiConverterRustBuffer<SearchResults> {
+    override fun read(buf: ByteBuffer): SearchResults {
+        return SearchResults(
+            FfiConverterSequenceTypeSearchHit.read(buf),
+            FfiConverterSequenceTypeSearchFacet.read(buf),
+            FfiConverterSequenceTypeSearchFacet.read(buf),
+            FfiConverterSequenceTypeSearchFacet.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchResults) = (
+            FfiConverterSequenceTypeSearchHit.allocationSize(value.`hits`) +
+            FfiConverterSequenceTypeSearchFacet.allocationSize(value.`byKind`) +
+            FfiConverterSequenceTypeSearchFacet.allocationSize(value.`byGenre`) +
+            FfiConverterSequenceTypeSearchFacet.allocationSize(value.`byAuthor`) +
+            FfiConverterString.allocationSize(value.`tookQuery`)
+    )
+
+    override fun write(value: SearchResults, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSearchHit.write(value.`hits`, buf)
+            FfiConverterSequenceTypeSearchFacet.write(value.`byKind`, buf)
+            FfiConverterSequenceTypeSearchFacet.write(value.`byGenre`, buf)
+            FfiConverterSequenceTypeSearchFacet.write(value.`byAuthor`, buf)
+            FfiConverterString.write(value.`tookQuery`, buf)
+    }
+}
+
+
+
+data class SearchStory (
+    var `id`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `description`: kotlin.String, 
+    var `authors`: kotlin.String, 
+    var `rubrics`: kotlin.String, 
+    var `image`: kotlin.String?, 
+    var `displayDate`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchStory: FfiConverterRustBuffer<SearchStory> {
+    override fun read(buf: ByteBuffer): SearchStory {
+        return SearchStory(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchStory) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterString.allocationSize(value.`authors`) +
+            FfiConverterString.allocationSize(value.`rubrics`) +
+            FfiConverterOptionalString.allocationSize(value.`image`) +
+            FfiConverterString.allocationSize(value.`displayDate`)
+    )
+
+    override fun write(value: SearchStory, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterString.write(value.`authors`, buf)
+            FfiConverterString.write(value.`rubrics`, buf)
+            FfiConverterOptionalString.write(value.`image`, buf)
+            FfiConverterString.write(value.`displayDate`, buf)
     }
 }
 
@@ -3087,6 +4350,38 @@ public object FfiConverterTypeReason : FfiConverterRustBuffer<Reason>{
 
 
 
+
+enum class SearchKind {
+    
+    TRACK,
+    ALBUM,
+    ARTIST,
+    PLAYLIST;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchKind: FfiConverterRustBuffer<SearchKind> {
+    override fun read(buf: ByteBuffer) = try {
+        SearchKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SearchKind) = 4UL
+
+    override fun write(value: SearchKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 sealed class ShelfEntry {
     
     data class Track(
@@ -3181,6 +4476,70 @@ public object FfiConverterTypeShelfEntry : FfiConverterRustBuffer<ShelfEntry>{
 /**
  * @suppress
  */
+public object FfiConverterOptionalInt: FfiConverterRustBuffer<kotlin.Int?> {
+    override fun read(buf: ByteBuffer): kotlin.Int? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Int?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Int?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+    override fun read(buf: ByteBuffer): kotlin.ULong? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterULong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ULong?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterULong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterULong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -3203,6 +4562,70 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSearchRanked: FfiConverterRustBuffer<SearchRanked?> {
+    override fun read(buf: ByteBuffer): SearchRanked? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSearchRanked.read(buf)
+    }
+
+    override fun allocationSize(value: SearchRanked?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSearchRanked.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SearchRanked?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSearchRanked.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSearchKind: FfiConverterRustBuffer<SearchKind?> {
+    override fun read(buf: ByteBuffer): SearchKind? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSearchKind.read(buf)
+    }
+
+    override fun allocationSize(value: SearchKind?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSearchKind.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SearchKind?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSearchKind.write(value, buf)
         }
     }
 }
@@ -3465,6 +4888,146 @@ public object FfiConverterSequenceTypeRatedItem: FfiConverterRustBuffer<List<Rat
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeSearchCandidate: FfiConverterRustBuffer<List<SearchCandidate>> {
+    override fun read(buf: ByteBuffer): List<SearchCandidate> {
+        val len = buf.getInt()
+        return List<SearchCandidate>(len) {
+            FfiConverterTypeSearchCandidate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchCandidate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchCandidate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchCandidate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchCandidate.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchFacet: FfiConverterRustBuffer<List<SearchFacet>> {
+    override fun read(buf: ByteBuffer): List<SearchFacet> {
+        val len = buf.getInt()
+        return List<SearchFacet>(len) {
+            FfiConverterTypeSearchFacet.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchFacet>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchFacet.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchFacet>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchFacet.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchHit: FfiConverterRustBuffer<List<SearchHit>> {
+    override fun read(buf: ByteBuffer): List<SearchHit> {
+        val len = buf.getInt()
+        return List<SearchHit>(len) {
+            FfiConverterTypeSearchHit.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchHit>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchHit.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchHit>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchHit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchRanked: FfiConverterRustBuffer<List<SearchRanked>> {
+    override fun read(buf: ByteBuffer): List<SearchRanked> {
+        val len = buf.getInt()
+        return List<SearchRanked>(len) {
+            FfiConverterTypeSearchRanked.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchRanked>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchRanked.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchRanked>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchRanked.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchStory: FfiConverterRustBuffer<List<SearchStory>> {
+    override fun read(buf: ByteBuffer): List<SearchStory> {
+        val len = buf.getInt()
+        return List<SearchStory>(len) {
+            FfiConverterTypeSearchStory.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchStory>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchStory.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchStory>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchStory.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSuggestion: FfiConverterRustBuffer<List<Suggestion>> {
     override fun read(buf: ByteBuffer): List<Suggestion> {
         val len = buf.getInt()
@@ -3629,6 +5192,42 @@ public object FfiConverterSequenceTypeShelfEntry: FfiConverterRustBuffer<List<Sh
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_radio_seed_plan(
         FfiConverterSequenceString.lower(`albumIds`),FfiConverterSequenceString.lower(`artistIds`),_status)
+}
+    )
+    }
+    
+ fun `rankSearch`(`query`: kotlin.String, `library`: List<SearchCandidate>, `remote`: SearchRemoteGroups): SearchPage {
+            return FfiConverterTypeSearchPage.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_rank_search(
+        FfiConverterString.lower(`query`),FfiConverterSequenceTypeSearchCandidate.lower(`library`),FfiConverterTypeSearchRemoteGroups.lower(`remote`),_status)
+}
+    )
+    }
+    
+ fun `searchCacheKey`(`query`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_search_cache_key(
+        FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+ fun `searchConstants`(): SearchConstants {
+            return FfiConverterTypeSearchConstants.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_search_constants(
+        _status)
+}
+    )
+    }
+    
+ fun `searchQuality`(`query`: kotlin.String, `candidate`: SearchCandidate): kotlin.Float {
+            return FfiConverterFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_search_quality(
+        FfiConverterString.lower(`query`),FfiConverterTypeSearchCandidate.lower(`candidate`),_status)
 }
     )
     }

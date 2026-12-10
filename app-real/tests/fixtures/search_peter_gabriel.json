@@ -1,0 +1,1038 @@
+{
+ "query": "peter gabriel",
+ "tracks": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "album": {
+     "artist": {
+      "albums_count": 840,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 2782,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "kjsz9jmqpb19b",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_50.jpg"
+     },
+     "label": {
+      "albums_count": 83,
+      "id": 227053,
+      "name": "Real World Productions Ltd.",
+      "slug": "realworldproductionsltd",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 1,
+     "parental_warning": false,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 79758099,
+     "release_date_download": "1986-05-01",
+     "release_date_original": "1986-05-01",
+     "release_date_purchase": "1986-05-01",
+     "release_date_stream": "1986-05-01",
+     "released_at": 515282400,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1790546400,
+     "title": "So",
+     "tracks_count": 9,
+     "upc": "0884108006078",
+     "version": "Remastered"
+    },
+    "audio_info": {
+     "replaygain_track_gain": -6.75,
+     "replaygain_track_peak": 0.96994
+    },
+    "composer": {
+     "id": 40340,
+     "name": "Peter Gabriel"
+    },
+    "copyright": "℗ 2012 Peter Gabriel Ltd",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 311,
+    "hires": true,
+    "hires_streamable": true,
+    "id": 79758101,
+    "isrc": "GBCPB1200864",
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_number": 1,
+    "parental_warning": false,
+    "performer": {
+     "id": 40340,
+     "name": "Peter Gabriel"
+    },
+    "performers": "Peter Gabriel, MainArtist, Producer, Participant, Vocalist, ComposerLyricist - Daniel Lanois, Producer, Engineer - Tony Levin, BassVocalist - P.P. Arnold, BackgroundVocalist - Coral Gordon, BackgroundVocalist - Dee Lewis, BackgroundVocalist - David Bottrill, Engineer - KEVIN KILLEN, Engineer - David Stallbaumer, Engineer",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1790632800,
+    "release_date_download": "1986-05-01",
+    "release_date_original": "1986-05-01",
+    "release_date_purchase": "1986-05-01",
+    "release_date_stream": "1986-05-01",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1790546400,
+    "title": "Sledgehammer",
+    "track_number": 2,
+    "version": "Remaster 2012",
+    "work": null
+   },
+   {
+    "album": {
+     "artist": {
+      "albums_count": 840,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 2782,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "kjsz9jmqpb19b",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_50.jpg"
+     },
+     "label": {
+      "albums_count": 83,
+      "id": 227053,
+      "name": "Real World Productions Ltd.",
+      "slug": "realworldproductionsltd",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 1,
+     "parental_warning": false,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 79758099,
+     "release_date_download": "1986-05-01",
+     "release_date_original": "1986-05-01",
+     "release_date_purchase": "1986-05-01",
+     "release_date_stream": "1986-05-01",
+     "released_at": 515282400,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1790546400,
+     "title": "So",
+     "tracks_count": 9,
+     "upc": "0884108006078",
+     "version": "Remastered"
+    },
+    "audio_info": {
+     "replaygain_track_gain": -3.61,
+     "replaygain_track_peak": 0.97525
+    },
+    "composer": {
+     "id": 40340,
+     "name": "Peter Gabriel"
+    },
+    "copyright": "℗ 2012 Peter Gabriel Ltd",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 393,
+    "hires": true,
+    "hires_streamable": true,
+    "id": 79758102,
+    "isrc": "GBCPB1200865",
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_number": 1,
+    "parental_warning": false,
+    "performer": {
+     "id": 40340,
+     "name": "Peter Gabriel"
+    },
+    "performers": "Peter Gabriel, MainArtist, Producer, Participant, ProgrammingEngineer, Vocalist, ComposerLyricist - Daniel Lanois, Producer, Engineer - Tony Levin, BassVocalist - Kate Bush, Vocalist - David Bottrill, Engineer - KEVIN KILLEN, Engineer - David Stallbaumer, Engineer - Simon Clarke, Chorus",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1790632800,
+    "release_date_download": "1986-05-01",
+    "release_date_original": "1986-05-01",
+    "release_date_purchase": "1986-05-01",
+    "release_date_stream": "1986-05-01",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1790546400,
+    "title": "Don't Give Up",
+    "track_number": 3,
+    "version": "Remaster 2012",
+    "work": null
+   }
+  ]
+ },
+ "albums": {
+  "offset": 0,
+  "limit": 3,
+  "total": 3,
+  "items": [
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 865,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 8238,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "qh4nk4ui13hab",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg"
+    },
+    "label": {
+     "albums_count": 161,
+     "id": 295857,
+     "name": "Real World",
+     "slug": "real-world-1",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 2,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1796511600,
+    "qobuz_id": 230026863,
+    "release_date_download": "2023-12-01",
+    "release_date_original": "2023-12-01",
+    "release_date_stream": "2023-12-01",
+    "released_at": 1701385200,
+    "sampleable": true,
+    "slug": "i-o-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1796511600,
+    "title": "i/o",
+    "tracks_count": 24,
+    "upc": "0884108013854",
+    "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/qh4nk4ui13hab",
+    "version": null
+   },
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 865,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 9747,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "hgv8ooxd42bu7",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_50.jpg"
+    },
+    "label": {
+     "albums_count": 161,
+     "id": 295857,
+     "name": "Real World",
+     "slug": "real-world-1",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 2,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1796511600,
+    "qobuz_id": 456161404,
+    "release_date_download": "2026-11-27",
+    "release_date_original": "2026-11-27",
+    "release_date_stream": "2026-11-27",
+    "released_at": 1795734000,
+    "sampleable": true,
+    "slug": "oi-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1796511600,
+    "title": "o\\i",
+    "tracks_count": 26,
+    "upc": "0884108020739",
+    "url": "https://www.qobuz.com/fr-fr/album/oi-peter-gabriel/hgv8ooxd42bu7",
+    "version": null
+   },
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 860,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 2782,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "kjsz9jmqpb19b",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_50.jpg"
+    },
+    "label": {
+     "albums_count": 83,
+     "id": 227053,
+     "name": "Real World Productions Ltd.",
+     "slug": "realworldproductionsltd",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 1,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1790632800,
+    "qobuz_id": 79758099,
+    "release_date_download": "1986-05-01",
+    "release_date_original": "1986-05-01",
+    "release_date_stream": "1986-05-01",
+    "released_at": 515282400,
+    "sampleable": true,
+    "slug": "so-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1790546400,
+    "title": "So",
+    "tracks_count": 9,
+    "upc": "0884108006078",
+    "url": "https://www.qobuz.com/fr-fr/album/so-peter-gabriel/kjsz9jmqpb19b",
+    "version": "Remastered"
+   }
+  ]
+ },
+ "artists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "albums_count": 866,
+    "id": 40340,
+    "image": {
+     "extralarge": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+     "large": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+     "medium": "https://static.qobuz.com/images/artists/covers/medium/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+     "mega": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+     "small": "https://static.qobuz.com/images/artists/covers/small/2c32adb906da9209d4fdf2fde911b5fb.jpg"
+    },
+    "name": "Peter Gabriel",
+    "picture": "https://static.qobuz.com/images/artists/covers/small/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+    "slug": "peter-gabriel"
+   },
+   {
+    "albums_count": 15,
+    "id": 6045673,
+    "image": null,
+    "name": "Peter Gabriel Byrne",
+    "picture": null,
+    "slug": "peter-gabriel-byrne"
+   }
+  ]
+ },
+ "playlists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "created_at": 1555589954,
+    "description": "Lyrical songs, innovative sounds and a deep connection to African culture characterize the diverse discography of the former Genesis singer and flutist. Rediscover Peter Gabriel's greatest hits such as \"Solsbury Hill\" and \"Sledgehammer\", his collaborations with Neneh Cherry, Youssou N'Dour and Alison Goldfrapp...\r\n\r\nPhoto © Michele Turriani",
+    "duration": 15876,
+    "featured_artists": [
+     {
+      "albums_count": 424,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     }
+    ],
+    "genres": [
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 2228817,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_300.jpg",
+      "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_300.jpg",
+      "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_300.jpg",
+      "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/2228817_0c14452ea63b8f7883148fa13d1bfda2_rectangle.jpg",
+     "square": {
+      "full": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/large/658ecee36900d1ef39d4ace657fb64ab.jpg",
+      "medium": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/medium/658ecee36900d1ef39d4ace657fb64ab.jpg",
+      "thumbnail": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/thumbnail/658ecee36900d1ef39d4ace657fb64ab.jpg"
+     }
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/2228817_0c14452ea63b8f7883148fa13d1bfda2_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/2228817_0c14452ea63b8f7883148fa13d1bfda2_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_50.jpg",
+     "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_50.jpg",
+     "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg",
+     "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_150.jpg",
+     "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_150.jpg",
+     "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_150.jpg",
+     "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_300.jpg",
+     "https://static.qobuz.com/images/covers/9b/b1/kjsz9jmqpb19b_300.jpg",
+     "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_300.jpg",
+     "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_300.jpg"
+    ],
+    "indexed_at": 1796903579,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "Peter Gabriel",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1555538400,
+    "published_from": 1796166000,
+    "published_to": 2145913200,
+    "slug": "peter-gabriel",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "51",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Hi-Res\",\"en\":\"Hi-Res\",\"de\":\"Hi-Res\",\"it\":\"Hi-Res\",\"nl\":\"Hi-Res\",\"es\":\"Hi-Res\",\"pt\":\"Hi-Res\",\"pl\":\"Hi-Res\",\"ja\":\"\\u30cf\\u30a4\\u30ec\\u30be\"}",
+      "slug": "hi-res"
+     },
+     {
+      "featured_tag_id": "41",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Top playlists\",\"en\":\"Top playlists\",\"de\":\"Top Playlists\",\"it\":\"Top playlists\",\"nl\":\"Top playlists\",\"es\":\"Top playlists\",\"pt\":\"Top playlists\",\"pl\":\"Najpopularniejsze\",\"ja\":\"\\u30c8\\u30c3\\u30d7\\u30fb\\u30d7\\u30ec\\u30a4\\u30ea\\u30b9\\u30c8\"}",
+      "slug": "popular"
+     },
+     {
+      "featured_tag_id": "39",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Artistes\",\"en\":\"Artists\",\"de\":\"K\\u00fcnstlerinnen & K\\u00fcnstler\",\"it\":\"Artisti\",\"nl\":\"Artists\",\"es\":\"Artistas\",\"pt\":\"Artistas\",\"pl\":\"Arty\\u015bci\",\"ja\":\"\\u30a2\\u30fc\\u30c6\\u30a3\\u30b9\\u30c8\"}",
+      "slug": "artist"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1796166000,
+    "tracks_count": 50,
+    "updated_at": 1796903579,
+    "users_count": 910
+   },
+   {
+    "created_at": 1622099542,
+    "description": "By popular demand, after the success of \"Hi-Res Masters: Greatest Hits Ever\", here is the second volume of the greatest hits of all time in the best possible audio quality. 100 legendary tracks in Hi-Res, featuring The Clash, The Rolling Stones, Van Morrison, The Who, Nancy Sinatra, Elvis Presley, The Beatles, Iggy Pop, Joe Cocker, David Bowie, Lou Reed, ZZ Top, The Doobie Brothers, Aretha Franklin, Stevie Wonder, The Supremes, Sister Sledge, Lionel Richie, Supertramp, The Pretenders, Toto, Van Halen, Van Halen, Rod Stewart, Kiss, Billy Joel, Tears For Fears, Yes, Peter Gabriel, Kate Bush, Crowded House, The B-52's, Green Day...\r\n<br><br>\r\nPhoto: George Michael - \"Listen Without Prejudice / MTV Unplugged\"",
+    "duration": 25155,
+    "featured_artists": [],
+    "genres": [
+     {
+      "id": 127,
+      "name": "Soul/Funk/R&B",
+      "path": [
+       127
+      ],
+      "slug": "soul-funk-rap"
+     },
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 6338283,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/85/43/0886446734385_300.jpg",
+      "https://static.qobuz.com/images/covers/gc/99/hvq5r1nf399gc_300.jpg",
+      "https://static.qobuz.com/images/covers/80/98/0886445009880_300.jpg",
+      "https://static.qobuz.com/images/covers/03/34/0603497923403_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/6338283_7518117af9eff51b9f13dcb7e6157054_rectangle.jpg",
+     "square": {
+      "full": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/large/fdda6915098ca24b005c7adee7ddc124.jpg",
+      "medium": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/medium/fdda6915098ca24b005c7adee7ddc124.jpg",
+      "thumbnail": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/thumbnail/fdda6915098ca24b005c7adee7ddc124.jpg"
+     }
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/6338283_7518117af9eff51b9f13dcb7e6157054_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/6338283_7518117af9eff51b9f13dcb7e6157054_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/85/43/0886446734385_50.jpg",
+     "https://static.qobuz.com/images/covers/gc/99/hvq5r1nf399gc_50.jpg",
+     "https://static.qobuz.com/images/covers/80/98/0886445009880_50.jpg",
+     "https://static.qobuz.com/images/covers/03/34/0603497923403_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/85/43/0886446734385_150.jpg",
+     "https://static.qobuz.com/images/covers/gc/99/hvq5r1nf399gc_150.jpg",
+     "https://static.qobuz.com/images/covers/80/98/0886445009880_150.jpg",
+     "https://static.qobuz.com/images/covers/03/34/0603497923403_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/85/43/0886446734385_300.jpg",
+     "https://static.qobuz.com/images/covers/gc/99/hvq5r1nf399gc_300.jpg",
+     "https://static.qobuz.com/images/covers/80/98/0886445009880_300.jpg",
+     "https://static.qobuz.com/images/covers/03/34/0603497923403_300.jpg"
+    ],
+    "indexed_at": 1796887836,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "Hi-Res Masters: Greatest Hits Ever Vol. II",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1622066400,
+    "published_from": 1757800800,
+    "published_to": 1893517680,
+    "slug": "greatest-hits-ever-vol-ii-hi-res",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "20",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Th\\u00e9matiques\",\"en\":\"Focus\",\"de\":\"Fokus\",\"it\":\"Focus\",\"nl\":\"Focus\",\"es\":\"Foco\",\"pt\":\"Em Foco\",\"pl\":\"Tematyczne\",\"ja\":\"\\u30d5\\u30a9\\u30fc\\u30ab\\u30b9\"}",
+      "slug": "focus"
+     },
+     {
+      "featured_tag_id": "51",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Hi-Res\",\"en\":\"Hi-Res\",\"de\":\"Hi-Res\",\"it\":\"Hi-Res\",\"nl\":\"Hi-Res\",\"es\":\"Hi-Res\",\"pt\":\"Hi-Res\",\"pl\":\"Hi-Res\",\"ja\":\"\\u30cf\\u30a4\\u30ec\\u30be\"}",
+      "slug": "hi-res"
+     },
+     {
+      "featured_tag_id": "41",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Top playlists\",\"en\":\"Top playlists\",\"de\":\"Top Playlists\",\"it\":\"Top playlists\",\"nl\":\"Top playlists\",\"es\":\"Top playlists\",\"pt\":\"Top playlists\",\"pl\":\"Najpopularniejsze\",\"ja\":\"\\u30c8\\u30c3\\u30d7\\u30fb\\u30d7\\u30ec\\u30a4\\u30ea\\u30b9\\u30c8\"}",
+      "slug": "popular"
+     },
+     {
+      "featured_tag_id": "9",
+      "genre_tag": {
+       "genre_id": "127",
+       "name": "Soul/Funk/R&B"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Soul-funk-R&B\",\"en\":\"Soul-funk-R&B\",\"de\":\"Soul-funk-R&B\",\"it\":\"Soul-funk-R&B\",\"nl\":\"Soul-funk-R&B\",\"es\":\"Soul-funk-R&B\",\"pt\":\"Soul-funk-R&B\",\"pl\":\"Soul\",\"ja\":\"Soul-funk-R&B\"}",
+      "slug": "soul"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1757800800,
+    "tracks_count": 100,
+    "updated_at": 1796887836,
+    "users_count": 2024
+   }
+  ]
+ },
+ "stories": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "authors": [
+     {
+      "id": "smael-bouaici",
+      "name": "Smaël Bouaici",
+      "slug": "smael-bouaici"
+     },
+     {
+      "id": "christopher-steele",
+      "name": "Christopher Steele",
+      "slug": "christopher-steele"
+     }
+    ],
+    "description_short": "A figurehead of the British prog rock scene with Genesis, Peter Gabriel later became a champion of world music and an example of the politically engaged artist, through his label Real World, his Womad festivals and of course the protest song “Biko”, etched into the history books and made famous by the Amnesty International tour. Following the release of his new album, “i/o”, we take a look back at the career of a pop star unlike any other.",
+    "display_date": 1703145600,
+    "id": "Q6PRGVHNFZKZPASGEZSWFNXEFQ",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/WJDATSZL3JFOVDPVRO7IN5CI6I.jpg?auth=ab099d354264f57730c0358ec74938c26c5e5732b94931ec1778372f323272a9&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/WJDATSZL3JFOVDPVRO7IN5CI6I.jpg?auth=ab099d354264f57730c0358ec74938c26c5e5732b94931ec1778372f323272a9&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/panoramas"
+    ],
+    "title": "The World According to Peter Gabriel"
+   },
+   {
+    "authors": [
+     {
+      "id": "smael-bouaici",
+      "name": "Smaël Bouaici",
+      "slug": "smael-bouaici"
+     }
+    ],
+    "description_short": "The singer has finally completed his new album, “i/o”, the conception of which began in... 1995. An album on which the former Genesis star remains true to himself. ",
+    "display_date": 1701862500,
+    "id": "Y7UKWAX7DJAIBPSNDYQERKOFE4",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/UN364G4ALRDNVMVDTC3YLWAFQU.png?auth=cebad782db06b43e125b69ae54b37a5be0be7620f5b6192bd04e1077c4401187&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/UN364G4ALRDNVMVDTC3YLWAFQU.png?auth=cebad782db06b43e125b69ae54b37a5be0be7620f5b6192bd04e1077c4401187&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/news/editor-picks",
+     "/news"
+    ],
+    "title": "Album of the Week: Peter Gabriel"
+   }
+  ]
+ },
+ "most_popular": {
+  "offset": 0,
+  "limit": 4,
+  "total": 4,
+  "items": [
+   {
+    "content": {
+     "albums_count": 866,
+     "id": 40340,
+     "image": {
+      "extralarge": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+      "large": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+      "medium": "https://static.qobuz.com/images/artists/covers/medium/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+      "mega": "https://static.qobuz.com/images/artists/covers/large/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+      "small": "https://static.qobuz.com/images/artists/covers/small/2c32adb906da9209d4fdf2fde911b5fb.jpg"
+     },
+     "name": "Peter Gabriel",
+     "picture": "https://static.qobuz.com/images/artists/covers/small/2c32adb906da9209d4fdf2fde911b5fb.jpg",
+     "slug": "peter-gabriel",
+     "type": "artists"
+    },
+    "type": "artists"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 833,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 2497,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "tqqg6c3dn22tc",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/tc/22/tqqg6c3dn22tc_50.jpg"
+     },
+     "label": {
+      "albums_count": 83,
+      "id": 227053,
+      "name": "Real World Productions Ltd.",
+      "slug": "realworldproductionsltd",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 1,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1782770400,
+     "qobuz_id": 79748989,
+     "release_date_download": "1977-01-01",
+     "release_date_original": "1977-01-01",
+     "release_date_stream": "1977-01-01",
+     "released_at": 220921200,
+     "sampleable": true,
+     "slug": "peter-gabriel-1-car-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1782770400,
+     "title": "Peter Gabriel 1: Car",
+     "tracks_count": 9,
+     "type": "albums",
+     "upc": "0884108005996",
+     "url": "https://www.qobuz.com/fr-fr/album/peter-gabriel-1-car-peter-gabriel/tqqg6c3dn22tc",
+     "version": "Remastered"
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 833,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 2737,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "uh28en7k1wu0b",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/0b/wu/uh28en7k1wu0b_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/0b/wu/uh28en7k1wu0b_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/0b/wu/uh28en7k1wu0b_50.jpg"
+     },
+     "label": {
+      "albums_count": 83,
+      "id": 227053,
+      "name": "Real World Productions Ltd.",
+      "slug": "realworldproductionsltd",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 1,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1782770400,
+     "qobuz_id": 79758113,
+     "release_date_download": "1980-05-01",
+     "release_date_original": "1980-05-01",
+     "release_date_stream": "1980-05-01",
+     "released_at": 325980000,
+     "sampleable": true,
+     "slug": "peter-gabriel-3-melt-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1782770400,
+     "title": "Peter Gabriel 3: Melt",
+     "tracks_count": 10,
+     "type": "albums",
+     "upc": "0884108006016",
+     "url": "https://www.qobuz.com/fr-fr/album/peter-gabriel-3-melt-peter-gabriel/uh28en7k1wu0b",
+     "version": "Remastered"
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 833,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 2767,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "wzf4vaflzuwlc",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/lc/uw/wzf4vaflzuwlc_50.jpg"
+     },
+     "label": {
+      "albums_count": 83,
+      "id": 227053,
+      "name": "Real World Productions Ltd.",
+      "slug": "realworldproductionsltd",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 1,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1782770400,
+     "qobuz_id": 79758090,
+     "release_date_download": "1982-09-01",
+     "release_date_original": "1982-09-01",
+     "release_date_stream": "1982-09-01",
+     "released_at": 399679200,
+     "sampleable": true,
+     "slug": "peter-gabriel-4-security-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1782770400,
+     "title": "Peter Gabriel 4: Security",
+     "tracks_count": 8,
+     "type": "albums",
+     "upc": "0884108006030",
+     "url": "https://www.qobuz.com/fr-fr/album/peter-gabriel-4-security-peter-gabriel/wzf4vaflzuwlc",
+     "version": "Remastered"
+    },
+    "type": "albums"
+   }
+  ]
+ }
+}

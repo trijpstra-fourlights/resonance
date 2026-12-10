@@ -5,13 +5,14 @@ use crate::catalog::Catalog;
 use crate::handoff;
 use crate::qobuz;
 use crate::search::{Hit, Kind, SearchIndex, Sort, FACET_DIMENSIONS};
+use crate::settings::Settings;
+use crate::theme;
+use crate::version::{self, ChangeKind, Tracker};
+use resonance_search::{Candidate, Page as RankPage, Ranked, RemoteGroups};
 use resonance_taste::{
     seed_track_ids, AlbumSuggestion, PlayEvent, PlaySource, Recommender, Suggestion, TasteProfile,
     ALBUM_SUGGESTION_BATCH, AUTOPLAY_LIMIT, EXCLUDE_SEED_TRACKS, SUGGESTION_BATCH,
 };
-use crate::settings::Settings;
-use crate::theme;
-use crate::version::{self, ChangeKind, Tracker};
 
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0x70, 0xEF);
 pub const ACCENT_DIM: egui::Color32 = egui::Color32::from_rgb(0x00, 0x73, 0xD5);
@@ -33,7 +34,7 @@ pub const RECENT_SEARCH_CAP: usize = 150;
 /// third-party crash reporter's (`Lai/luciq/library/util/TaskDebouncer;`, found
 /// in classes3.dex) — so the window is a choice, not a value read out of the
 /// original. 400 ms is roughly the pause between two words.
-pub const SEARCH_DEBOUNCE_S: f64 = 0.4;
+pub const SEARCH_DEBOUNCE_S: f64 = 0.3;
 
 /// The shortest query the live Qobuz search is asked about. One letter matches
 /// almost the whole catalogue and is not worth a call.
@@ -97,7 +98,7 @@ fn dial_look() -> crate::dial::Look {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Discover,
     Search,
@@ -189,6 +190,7 @@ pub struct SearchCache {
     /// (`search::FACET_DIMENSIONS`): a value with its count.
     pub by_author: Vec<(String, usize)>,
     /// The query exactly as it was typed when the list was built.
+    #[allow(dead_code)]
     pub took_query: String,
     /// How many times this screen's list has been rebuilt since the app started.
     /// Shown on the search screen, so "the list is rebuilt N times a second"
@@ -269,7 +271,9 @@ impl SearchCache {
                 return current;
             }
         }
-        Some(SearchCache::build(index, cat, query, sort, kind, genre, index_gen, previous))
+        Some(SearchCache::build(
+            index, cat, query, sort, kind, genre, index_gen, previous,
+        ))
     }
 }
 
@@ -303,6 +307,18 @@ pub enum MenuTarget {
     Album { id: usize },
     Artist { id: usize },
     Playlist { id: usize },
+    /// A row that came from Qobuz and is not in the catalogue yet. The menu is
+    /// the same gesture on every row; the only entry is the one this record can
+    /// honour without being filed first.
+    Remote {
+        kind: Kind,
+        id: String,
+        album_id: String,
+        title: String,
+        artist: String,
+        genre: String,
+        cover: Option<String>,
+    },
 }
 
 /// A row's menu, open: what it is about, what it is called, and where on the
@@ -318,6 +334,97 @@ pub struct RowMenu {
     pub target: MenuTarget,
     pub title: String,
     pub at: egui::Pos2,
+}
+
+/// One entry of the navigation back stack. Opening an album or an artist saves
+/// where the person was — the screen, and which album/artist page was open — so
+/// Back returns there with the query and its results intact.
+#[derive(Clone, Debug)]
+pub struct NavEntry {
+    pub view: View,
+    pub album: Option<usize>,
+    pub artist: Option<usize>,
+    /// A remote artist page that was open, so Back from one of its releases
+    /// returns to it rather than all the way to Search.
+    pub remote_album: Option<RemoteAlbumPage>,
+    pub remote_artist: Option<RemoteArtistPage>,
+}
+
+/// An album a search result offered that the catalogue does not hold yet. The
+/// page shows the candidate straight away (title, artist, cover) and swaps in the
+/// real tracks when `album/get` answers; it is merged only because it was opened.
+#[derive(Clone, Debug, Default)]
+pub struct RemoteAlbumPage {
+    pub qobuz_id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<String>,
+    pub loading: bool,
+    pub error: String,
+}
+
+/// The same for an artist: `artist/get?extra=albums`, one call, with the
+/// release list it answered.
+#[derive(Clone, Debug, Default)]
+pub struct RemoteArtistPage {
+    pub qobuz_id: String,
+    pub name: String,
+    pub genre: String,
+    pub cover: Option<String>,
+    pub albums: Vec<qobuz::RemoteAlbum>,
+    pub loading: bool,
+    pub error: String,
+}
+
+/// What a click on one result row asked the app to do. The UI collects it while
+/// drawing (so no catalogue borrow is held across a mutation) and the screen
+/// performs it once, after the scroll area closes.
+#[derive(Default)]
+struct SearchActions {
+    play: Option<usize>,
+    playlist: Option<usize>,
+    album: Option<(String, Option<Candidate>)>,
+    artist: Option<(String, Option<Candidate>)>,
+    highlight: Option<String>,
+    play_after: Option<String>,
+}
+
+fn open_candidate_action(c: &Candidate, a: &mut SearchActions) {
+    match c.kind {
+        Kind::Track => {
+            if !c.album_id.is_empty() {
+                a.album = Some((c.album_id.clone(), None));
+                a.highlight = Some(c.id.clone());
+            } else if let Some(id) = c.library_id {
+                a.play = Some(id);
+            }
+        }
+        Kind::Album => {
+            if !c.id.is_empty() {
+                a.album = Some((c.id.clone(), Some(c.clone())));
+            }
+        }
+        Kind::Artist => {
+            if !c.id.is_empty() {
+                a.artist = Some((c.id.clone(), Some(c.clone())));
+            }
+        }
+        Kind::Playlist => {
+            if let Some(id) = c.library_id {
+                a.playlist = Some(id);
+            }
+        }
+    }
+}
+
+fn play_candidate_action(c: &Candidate, a: &mut SearchActions) {
+    if let Some(id) = c.library_id {
+        a.play = Some(id);
+    } else if !c.album_id.is_empty() {
+        a.album = Some((c.album_id.clone(), None));
+        a.highlight = Some(c.id.clone());
+        a.play_after = Some(c.id.clone());
+    }
 }
 
 pub struct ResonanceApp {
@@ -384,18 +491,35 @@ pub struct ResonanceApp {
     pub open_artist: Option<usize>,
     /// The row menu that is open — opened by a long press or a right-click.
     pub menu: Option<RowMenu>,
-    /// When the search box last changed. The live Qobuz search waits
-    /// `SEARCH_DEBOUNCE_S` after this before it asks, so typing a word is one
-    /// call and not one per letter.
-    pub query_changed_at: f64,
     /// The live `catalog/search` replies already fetched, by query, and the
     /// queries already asked (so a failure is not retried every frame).
     pub remote_cache: Vec<(String, qobuz::SearchResults)>,
     pub remote_asked: Vec<String>,
-    /// Whether the live Qobuz search follows the box after the debounce, or only
-    /// the button asks. On by default: that is the "no hammering, but results
-    /// appear" arrangement.
-    pub remote_follows: bool,
+    /// The shared throttle: one settled query in flight, Enter sends at once, a
+    /// cache hit sends nothing (see `resonance_search::Throttle`).
+    pub search_throttle: resonance_search::Throttle,
+    /// The live search on a worker thread, tagged with its query.
+    remote_rx:
+        Option<std::sync::mpsc::Receiver<(String, Result<(qobuz::SearchResults, String), String>)>>,
+    /// Replies kept across runs: search, `album/get`, `artist/get`.
+    pub search_disk: crate::search_cache::DiskCache,
+    pub album_disk: crate::search_cache::DiskCache,
+    pub artist_disk: crate::search_cache::DiskCache,
+    /// The back stack: Search → Album → Artist → Back → Album → Back → Search.
+    pub nav: Vec<NavEntry>,
+    /// An album or artist the catalogue does not hold, opened from a result.
+    pub remote_album_page: Option<RemoteAlbumPage>,
+    pub remote_artist_page: Option<RemoteArtistPage>,
+    album_rx: Option<std::sync::mpsc::Receiver<(String, Result<serde_json::Value, String>)>>,
+    artist_rx: Option<std::sync::mpsc::Receiver<(String, Result<serde_json::Value, String>)>>,
+    /// A track to bring into view on the album page, by Qobuz id.
+    pub highlight_track: Option<String>,
+    /// A track to start once the release it belongs to has been fetched.
+    pub play_after_merge: Option<String>,
+    /// Bumped whenever the live reply or the index changes, so the one results
+    /// page is re-ranked only when its inputs changed.
+    pub page_gen: u64,
+    page_cache: Option<(String, u64, u64, u64, RankPage)>,
     /// The suggestion batches kept, and which one is being shown. This is what
     /// "go back and forth" reads.
     pub pages: Vec<SuggestionPage>,
@@ -439,8 +563,6 @@ pub struct ResonanceApp {
     pub paste_url: String,
     pub remote: Option<qobuz::SearchResults>,
     pub remote_status: String,
-    pub remote_album_title: String,
-    pub remote_album_tracks: Vec<qobuz::RemoteTrack>,
     pub stream: Option<qobuz::FileUrl>,
     pub remote_favs: std::collections::HashSet<String>,
     pub pw_user: String,
@@ -600,10 +722,25 @@ impl ResonanceApp {
             open_album: None,
             open_artist: None,
             menu: None,
-            query_changed_at: 0.0,
             remote_cache: Vec::new(),
             remote_asked: Vec::new(),
-            remote_follows: true,
+            search_throttle: resonance_search::Throttle::new(
+                (SEARCH_DEBOUNCE_S * 1000.0) as u64,
+                MIN_REMOTE_QUERY,
+            ),
+            remote_rx: None,
+            search_disk: crate::search_cache::DiskCache::search(),
+            album_disk: crate::search_cache::DiskCache::entity("album"),
+            artist_disk: crate::search_cache::DiskCache::entity("artist"),
+            nav: Vec::new(),
+            remote_album_page: None,
+            remote_artist_page: None,
+            album_rx: None,
+            artist_rx: None,
+            highlight_track: None,
+            play_after_merge: None,
+            page_gen: 0,
+            page_cache: None,
             pages: Vec::new(),
             page: 0,
             queue_played: Vec::new(),
@@ -625,8 +762,6 @@ impl ResonanceApp {
             paste_url: String::new(),
             remote: None,
             remote_status: String::new(),
-            remote_album_title: String::new(),
-            remote_album_tracks: Vec::new(),
             stream: None,
             remote_favs: std::collections::HashSet::new(),
             pw_user: String::new(),
@@ -927,7 +1062,14 @@ impl ResonanceApp {
         self.refresh_suggestions();
     }
 
-    pub fn remember_search(&mut self, query: &str, kind: &str, super_title: &str, title: &str, _age: u64) {
+    pub fn remember_search(
+        &mut self,
+        query: &str,
+        kind: &str,
+        super_title: &str,
+        title: &str,
+        _age: u64,
+    ) {
         let q = query.trim().to_string();
         if q.is_empty() {
             return;
@@ -941,7 +1083,10 @@ impl ResonanceApp {
         self.search_history.insert(
             0,
             SearchEntry {
-                id: format!("q{}", hash_u64(now ^ self.search_history.len() as u64) % 100000),
+                id: format!(
+                    "q{}",
+                    hash_u64(now ^ self.search_history.len() as u64) % 100000
+                ),
                 kind: kind.to_string(),
                 super_title: super_title.to_string(),
                 title: q,
@@ -965,7 +1110,12 @@ impl ResonanceApp {
             PlaySource::Search => "search",
             PlaySource::LibrarySeed => "your Qobuz library",
         };
-        self.history.push(PlayEvent { track_id: id, age_s: 0, completed: false, source });
+        self.history.push(PlayEvent {
+            track_id: id,
+            age_s: 0,
+            completed: false,
+            source,
+        });
         // Keep the play for the next start: the taste profile is built from
         // what is actually played, so losing it at exit would reset taste.
         if let (Some(uid), Some(track)) = (
@@ -1039,7 +1189,11 @@ impl ResonanceApp {
         self.play_track(
             id,
             suggested,
-            if suggested { PlaySource::Suggestion } else { PlaySource::Library },
+            if suggested {
+                PlaySource::Suggestion
+            } else {
+                PlaySource::Library
+            },
         );
     }
 
@@ -1166,7 +1320,15 @@ impl ResonanceApp {
         }
         let id = self.queue[idx];
         let suggested = self.queue_suggested.get(idx).copied().unwrap_or(false);
-        self.play_track(id, suggested, if suggested { PlaySource::Suggestion } else { PlaySource::Library });
+        self.play_track(
+            id,
+            suggested,
+            if suggested {
+                PlaySource::Suggestion
+            } else {
+                PlaySource::Library
+            },
+        );
     }
 
     pub fn prev_track(&mut self) {
@@ -1181,7 +1343,15 @@ impl ResonanceApp {
         };
         let id = self.queue[idx];
         let suggested = self.queue_suggested.get(idx).copied().unwrap_or(false);
-        self.play_track(id, suggested, if suggested { PlaySource::Suggestion } else { PlaySource::Library });
+        self.play_track(
+            id,
+            suggested,
+            if suggested {
+                PlaySource::Suggestion
+            } else {
+                PlaySource::Library
+            },
+        );
     }
 
     /// Save or unsave a track. What the screens list is Qobuz's own library, so
@@ -1250,6 +1420,8 @@ enum MenuAction {
     PlayPlaylist,
     QueuePlaylist,
     GoArtistFromAlbum,
+    RemoteOpen,
+    RemoteExplain,
 }
 
 impl ResonanceApp {
@@ -1260,7 +1432,13 @@ impl ResonanceApp {
     /// `IonTopTrackLongClick` in the DEX, beside `LONG_PRESS` and
     /// `getLongPressTimeout`), and its menus carry "See Release" and "Go to artist
     /// page", which is what the person asked to be able to reach from a result.
-    fn row_gesture(&mut self, ui: &egui::Ui, resp: &egui::Response, target: MenuTarget, title: &str) {
+    fn row_gesture(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        target: MenuTarget,
+        title: &str,
+    ) {
         let held = ui.input(|i| {
             long_press_fires(
                 i.pointer.press_start_time(),
@@ -1402,6 +1580,36 @@ impl ResonanceApp {
                                 &mut asked,
                             );
                         }
+                        MenuTarget::Remote { kind, .. } => match kind {
+                            Kind::Track => entry(
+                                ui,
+                                "Open the release",
+                                "The release this track came from; it is fetched once and the track is brought into view.",
+                                MenuAction::RemoteOpen,
+                                &mut asked,
+                            ),
+                            Kind::Album => entry(
+                                ui,
+                                "Open the release",
+                                "Fetched once with album/get; it joins the catalogue only because it was opened.",
+                                MenuAction::RemoteOpen,
+                                &mut asked,
+                            ),
+                            Kind::Artist => entry(
+                                ui,
+                                "Open the artist page",
+                                "Fetched once with artist/get?extra=albums.",
+                                MenuAction::RemoteOpen,
+                                &mut asked,
+                            ),
+                            Kind::Playlist => entry(
+                                ui,
+                                "Playlists live in the Playlists tab",
+                                "This build plays the account's own lists; a Qobuz playlist result is not filed.",
+                                MenuAction::RemoteExplain,
+                                &mut asked,
+                            ),
+                        },
                     }
                     ui.separator();
                     if ui
@@ -1449,24 +1657,21 @@ impl ResonanceApp {
                 self.status = "Added to queue.".to_string();
             }
             (MenuAction::SeeRelease, MenuTarget::Track { id }) => {
-                if let Some(t) = self.cat.tracks.get(id) {
-                    let album = t.album_id;
-                    self.open_album = Some(album);
-                    self.open_artist = None;
-                    self.view = View::Discover;
-                    self.status = format!(
-                        "see release — {} ({})",
-                        self.cat.album_title(album),
-                        t.title
-                    );
+                let found = self
+                    .cat
+                    .tracks
+                    .get(id)
+                    .map(|t| (t.album_id, t.title.clone()));
+                if let Some((album, title)) = found {
+                    self.open_album_page(album);
+                    self.status =
+                        format!("see release — {} ({})", self.cat.album_title(album), title);
                 }
             }
             (MenuAction::GoArtist, MenuTarget::Track { id }) => {
                 if let Some(t) = self.cat.tracks.get(id) {
                     let artist = t.artist_id;
-                    self.open_artist = Some(artist);
-                    self.open_album = None;
-                    self.view = View::Discover;
+                    self.open_artist_page(artist);
                     self.status = format!("go to artist page — {}", self.cat.artist_name(artist));
                 }
             }
@@ -1482,17 +1687,75 @@ impl ResonanceApp {
                 self.queue_status = format!("Added to queue. ({added} tracks of the release)");
             }
             (MenuAction::OpenAlbum, MenuTarget::Album { id }) => {
-                self.open_album = Some(id);
-                self.open_artist = None;
-                self.view = View::Discover;
+                self.open_album_page(id);
             }
             (MenuAction::GoArtistFromAlbum, MenuTarget::Album { id }) => {
                 if let Some(a) = self.cat.albums.get(id) {
                     let artist = a.artist_id;
-                    self.open_artist = Some(artist);
-                    self.open_album = None;
-                    self.view = View::Discover;
+                    self.open_artist_page(artist);
                 }
+            }
+            (MenuAction::RemoteOpen, MenuTarget::Remote { kind, id, album_id, title, artist, genre, cover, .. }) => {
+                match kind {
+                    Kind::Track => {
+                        if !album_id.is_empty() {
+                            self.highlight_track = Some(id);
+                            self.open_album_qid(&album_id, None);
+                        }
+                    }
+                    Kind::Album => self.open_album_qid(
+                        &id,
+                        Some(Candidate {
+                            kind: Kind::Album,
+                            id: id.clone(),
+                            title: title.clone(),
+                            artist: artist.clone(),
+                            album: title,
+                            album_id: id.clone(),
+                            artist_id: String::new(),
+                            label: String::new(),
+                            genre,
+                            year: 0,
+                            duration_s: 0,
+                            hires: false,
+                            cover,
+                            in_library: false,
+                            library_id: None,
+                            plays: 0,
+                            group_pos: None,
+                            top_pos: None,
+                        }),
+                    ),
+                    Kind::Artist => {
+                        let candidate = Candidate {
+                            kind: Kind::Artist,
+                            id: id.clone(),
+                            title: title.clone(),
+                            artist: title,
+                            album: String::new(),
+                            album_id: String::new(),
+                            artist_id: id.clone(),
+                            label: String::new(),
+                            genre,
+                            year: 0,
+                            duration_s: 0,
+                            hires: false,
+                            cover,
+                            in_library: false,
+                            library_id: None,
+                            plays: 0,
+                            group_pos: None,
+                            top_pos: None,
+                        };
+                        self.open_artist_qid(&id, Some(candidate));
+                    }
+                    Kind::Playlist => {}
+                }
+            }
+            (MenuAction::RemoteExplain, _) => {
+                self.status =
+                    "A Qobuz playlist result is not filed; the account's own playlists are under Playlists."
+                        .to_string();
             }
             (MenuAction::PlayArtist, MenuTarget::Artist { id }) => {
                 let ids: Vec<usize> = self
@@ -1520,7 +1783,8 @@ impl ResonanceApp {
                 for t in &ids {
                     self.enqueue(*t, false);
                 }
-                self.queue_status = format!("Added to queue. ({} tracks by this artist)", ids.len());
+                self.queue_status =
+                    format!("Added to queue. ({} tracks by this artist)", ids.len());
             }
             (MenuAction::PlayPlaylist, MenuTarget::Playlist { id }) => {
                 if let Some(p) = self.cat.playlists.get(id).cloned() {
@@ -1536,8 +1800,7 @@ impl ResonanceApp {
                     for t in &p.track_ids {
                         self.enqueue(*t, false);
                     }
-                    self.queue_status =
-                        format!("Added to queue. ({})", p.title);
+                    self.queue_status = format!("Added to queue. ({})", p.title);
                 }
             }
             // An action asked of a target it does not belong to: nothing to do,
@@ -1548,68 +1811,141 @@ impl ResonanceApp {
 
     /// The live Qobuz search, on a leash.
     ///
-    /// It is asked only when the box has been still for `SEARCH_DEBOUNCE_S`, only
-    /// for a query of `MIN_REMOTE_QUERY` characters or more, only once per query
-    /// (a query already fetched is answered from `remote_cache`, and one that
-    /// failed is not asked again while the box sits still) and never while the
-    /// live search follows nothing. `force` is the button: the person asked on
-    /// purpose, so the wait does not apply — the cache still does.
-    fn poll_remote_search(&mut self, now: f64, force: bool) {
+    /// It is asked only when the box has been still for the throttle's debounce,
+    /// only for a query of its minimum length, only once per query (a cached
+    /// reply is answered from memory or disk and sends nothing) and never while
+    /// another request is in flight. `force` is Enter or the button: the person
+    /// asked on purpose, so the wait does not apply — the cache still does.
+    fn poll_remote_search(&mut self, ctx: &egui::Context, now_ms: u64, force: bool) {
+        self.poll_remote_worker(ctx);
         let q = self.query.trim().to_string();
-        if q.chars().count() < MIN_REMOTE_QUERY {
+        if q.is_empty() {
             return;
         }
-        if !force {
-            if !self.remote_follows {
-                return;
-            }
-            if now - self.query_changed_at < SEARCH_DEBOUNCE_S {
-                return;
-            }
+        if force {
+            self.search_throttle.submit(now_ms, &q);
         }
-        if let Some((_, r)) = self.remote_cache.iter().find(|(k, _)| k == &q) {
-            let r = r.clone();
-            if self.remote.as_ref().map(|c| c.query != q).unwrap_or(true) {
-                self.remote_status = format!(
-                    "\"{q}\" — the same reply as before, kept here: Qobuz was not asked again"
-                );
-                self.remote = Some(r);
-            }
+        let now_s = crate::plays::now_unix();
+        let cached = self.lookup_cached_remote(&q, now_s);
+        let cached_now = cached.is_some();
+        if let Some(r) = cached {
+            self.show_cached_remote(&q, r);
+        }
+        if self.search_throttle.is_in_flight() {
             return;
         }
-        if self.remote_asked.iter().any(|k| k == &q) {
-            return;
+        if let Some(q) = self
+            .search_throttle
+            .poll(now_ms, |qq| cached_now && qq == q)
+        {
+            self.start_remote_worker(ctx, &q);
         }
-        self.remote_asked.push(q.clone());
-        if self.remote_asked.len() > REMOTE_CACHE_QUERIES {
-            self.remote_asked.remove(0);
-        }
-        self.remote_search_call(&q);
     }
 
-    /// One live `catalog/search` call, its reply kept by query.
-    fn remote_search_call(&mut self, q: &str) {
+    /// The box changed: record the edit for the shared throttle. Both text boxes
+    /// call this, so typing in the top bar is debounced exactly like typing on
+    /// the Search screen (the top bar used to skip the debounce entirely).
+    fn on_query_edited(&mut self, now_ms: u64) {
+        self.search_throttle.edited(now_ms, &self.query);
+    }
+
+    /// A reply from memory or the disk cache, if either holds a fresh one.
+    fn lookup_cached_remote(&mut self, query: &str, now_s: u64) -> Option<qobuz::SearchResults> {
+        if let Some((_, r)) = self.remote_cache.iter().find(|(k, _)| k == query) {
+            return Some(r.clone());
+        }
+        let body = self.search_disk.get(query, now_s)?;
+        let v: serde_json::Value = serde_json::from_str(&body).ok()?;
+        Some(qobuz::SearchResults::from_json(query, &v))
+    }
+
+    fn show_cached_remote(&mut self, query: &str, r: qobuz::SearchResults) {
+        if self
+            .remote
+            .as_ref()
+            .map(|c| c.query != query)
+            .unwrap_or(true)
+        {
+            self.remote_status = format!(
+                "\"{query}\" — the same reply as before, kept here: Qobuz was not asked again"
+            );
+            self.remember_remote(query, r.clone());
+            self.remote = Some(r);
+            self.page_gen = self.page_gen.wrapping_add(1);
+        }
+    }
+
+    /// One live `catalog/search` call on a worker thread. The reply is kept raw,
+    /// so the disk cache hands the same JSON back to the same parser later; the
+    /// worker repaints the window when it is done.
+    fn start_remote_worker(&mut self, ctx: &egui::Context, q: &str) {
         let api = self.api();
-        self.remote_status = match api.catalog_search(q, 20, 0, None) {
-            Ok(r) => {
-                let msg = format!(
-                    "\"{q}\" — {} tracks, {} albums, {} artists, {} playlists, {} articles, {} top results · page {}..{} of {} (the reply's own offset/limit/total)",
-                    r.tracks.len(),
-                    r.albums.len(),
-                    r.artists.len(),
-                    r.playlists.len(),
-                    r.stories.len(),
-                    r.most_popular.len(),
-                    r.offset,
-                    r.offset + r.limit,
-                    r.total
-                );
-                self.remember_remote(q, r.clone());
-                self.remote = Some(r);
-                msg
-            }
-            Err(e) => format!("catalog/search failed: {e}"),
+        let query = q.to_string();
+        let repaint = ctx.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.remote_rx = Some(rx);
+        self.remember_search(q, "query", "", "search", 0);
+        self.remote_status = format!("\"{q}\" — asking Qobuz…");
+        std::thread::spawn(move || {
+            let result = api
+                .get(
+                    "catalog/search",
+                    &[("query", query.as_str()), ("limit", "20"), ("offset", "0")],
+                )
+                .and_then(|v| {
+                    let body = serde_json::to_string(&v)
+                        .map_err(|e| format!("catalog/search reply: {e}"))?;
+                    Ok((qobuz::SearchResults::from_json(&query, &v), body))
+                });
+            let _ = tx.send((query, result));
+            repaint.request_repaint();
+        });
+    }
+
+    fn poll_remote_worker(&mut self, _ctx: &egui::Context) {
+        let arrived = match &self.remote_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(v) => Some(Ok(v)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(())),
+            },
+            None => None,
         };
+        match arrived {
+            Some(Ok((query, Ok((r, raw))))) => {
+                self.remote_rx = None;
+                self.search_disk.put(&query, &raw, crate::plays::now_unix());
+                self.remember_remote(&query, r.clone());
+                if self.query.trim() == query {
+                    self.remote_status = format!(
+                        "\"{query}\" — {} tracks, {} albums, {} artists, {} playlists, {} articles, {} top results · page {}..{} of {}",
+                        r.tracks.len(),
+                        r.albums.len(),
+                        r.artists.len(),
+                        r.playlists.len(),
+                        r.stories.len(),
+                        r.most_popular.len(),
+                        r.offset,
+                        r.offset + r.limit,
+                        r.total
+                    );
+                    self.remote = Some(r);
+                    self.page_gen = self.page_gen.wrapping_add(1);
+                }
+                self.search_throttle.finished();
+            }
+            Some(Ok((query, Err(e)))) => {
+                self.remote_rx = None;
+                self.remote_status = format!("\"{query}\" — catalog/search failed: {e}");
+                self.search_throttle.finished();
+            }
+            Some(Err(())) => {
+                self.remote_rx = None;
+                self.remote_status = "the search worker stopped — type again to retry".to_string();
+                self.search_throttle.finished();
+            }
+            None => {}
+        }
     }
 
     /// Keep a live reply by query, oldest dropped first.
@@ -1618,6 +1954,654 @@ impl ResonanceApp {
         self.remote_cache.push((q.to_string(), r));
         if self.remote_cache.len() > REMOTE_CACHE_QUERIES {
             self.remote_cache.remove(0);
+        }
+    }
+
+    /// The live reply converted into the shared candidate record, with the
+    /// Qobuz group position and `most_popular` position attached.
+    fn remote_groups(&self) -> RemoteGroups {
+        let Some(r) = &self.remote else {
+            return RemoteGroups::default();
+        };
+        let mut top: std::collections::HashMap<(String, String), usize> =
+            std::collections::HashMap::new();
+        for (pos, m) in r.most_popular.iter().enumerate() {
+            // Qobuz spells the group names in the plural here ("albums",
+            // "tracks", "artists"); the singular is this app's own key.
+            let kind = m.kind.to_lowercase();
+            let kind = kind.trim_end_matches('s').to_string();
+            top.insert((kind, m.id.clone()), pos);
+        }
+        let top_of = |kind: &str, id: &str| top.get(&(kind.to_string(), id.to_string())).copied();
+
+        let tracks = r
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let library_id = self.cat.index_of_qobuz_track(&t.id);
+                Candidate {
+                    kind: Kind::Track,
+                    id: t.id.clone(),
+                    title: t.title.clone(),
+                    artist: t.artist.clone(),
+                    album: t.album.clone(),
+                    album_id: t.album_id.clone(),
+                    artist_id: t.artist_id.clone(),
+                    label: t.label.clone(),
+                    genre: t.genre.clone(),
+                    year: t.year,
+                    duration_s: t.duration_s,
+                    hires: t.hires,
+                    cover: t.cover.clone(),
+                    in_library: library_id.is_some(),
+                    library_id,
+                    plays: library_id.map(|id| self.cat.tracks[id].plays).unwrap_or(0),
+                    group_pos: Some(i),
+                    top_pos: top_of("track", &t.id),
+                }
+            })
+            .collect();
+        let albums = r
+            .albums
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let library_id = self.cat.albums.iter().position(|x| x.qobuz_id == a.id);
+                Candidate {
+                    kind: Kind::Album,
+                    id: a.id.clone(),
+                    title: a.title.clone(),
+                    artist: a.artist.clone(),
+                    album: a.title.clone(),
+                    album_id: a.id.clone(),
+                    artist_id: a.artist_id.clone(),
+                    label: a.label.clone(),
+                    genre: a.genre.clone(),
+                    year: a.year,
+                    duration_s: 0,
+                    hires: a.hires,
+                    cover: a.cover.clone(),
+                    in_library: library_id.is_some(),
+                    library_id,
+                    plays: library_id.map(|id| self.cat.albums[id].plays).unwrap_or(0),
+                    group_pos: Some(i),
+                    top_pos: top_of("album", &a.id),
+                }
+            })
+            .collect();
+        let artists = r
+            .artists
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let library_id = self.cat.artists.iter().position(|x| x.qobuz_id == a.id);
+                Candidate {
+                    kind: Kind::Artist,
+                    id: a.id.clone(),
+                    title: a.name.clone(),
+                    artist: a.name.clone(),
+                    album: String::new(),
+                    album_id: String::new(),
+                    artist_id: a.id.clone(),
+                    label: String::new(),
+                    genre: String::new(),
+                    year: 0,
+                    duration_s: 0,
+                    hires: false,
+                    cover: a.cover.clone(),
+                    in_library: library_id.is_some(),
+                    library_id,
+                    plays: library_id.map(|id| self.cat.artists[id].plays).unwrap_or(0),
+                    group_pos: Some(i),
+                    top_pos: top_of("artist", &a.id),
+                }
+            })
+            .collect();
+        let playlists = r
+            .playlists
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Candidate {
+                kind: Kind::Playlist,
+                id: p.id.clone(),
+                title: p.title.clone(),
+                artist: p.owner.clone(),
+                album: String::new(),
+                album_id: String::new(),
+                artist_id: String::new(),
+                label: String::new(),
+                genre: String::new(),
+                year: 0,
+                duration_s: 0,
+                hires: false,
+                cover: p.cover.clone(),
+                in_library: false,
+                library_id: None,
+                plays: 0,
+                group_pos: Some(i),
+                top_pos: top_of("playlist", &p.id),
+            })
+            .collect();
+        // `most_popular` is the only group some results appear in.
+        let top_candidates = r
+            .most_popular
+            .iter()
+            .enumerate()
+            .filter_map(|(pos, m)| {
+                let kind = match m.kind.to_lowercase().trim_end_matches('s') {
+                    "track" => Kind::Track,
+                    "album" => Kind::Album,
+                    "artist" => Kind::Artist,
+                    "playlist" => Kind::Playlist,
+                    _ => return None,
+                };
+                Some(Candidate {
+                    kind,
+                    id: m.id.clone(),
+                    title: m.title.clone(),
+                    artist: m.subtitle.clone(),
+                    album: String::new(),
+                    album_id: String::new(),
+                    artist_id: String::new(),
+                    label: String::new(),
+                    genre: String::new(),
+                    year: 0,
+                    duration_s: 0,
+                    hires: false,
+                    cover: None,
+                    in_library: false,
+                    library_id: None,
+                    plays: 0,
+                    group_pos: None,
+                    top_pos: Some(pos),
+                })
+            })
+            .collect();
+        RemoteGroups {
+            tracks,
+            albums,
+            artists,
+            playlists,
+            stories: r
+                .stories
+                .iter()
+                .map(|s| resonance_search::Story {
+                    id: s.id.clone(),
+                    title: s.title.clone(),
+                    description: s.description.clone(),
+                    authors: s.authors.clone(),
+                    rubrics: s.rubrics.clone(),
+                    image: s.image.clone(),
+                    display_date: s.display_date.clone(),
+                })
+                .collect(),
+            top: top_candidates,
+        }
+    }
+
+    /// The local hits from the index converted into candidates the shared
+    /// ranker can score beside the live reply.
+    fn library_candidates(&self) -> Vec<Candidate> {
+        let Some(cache) = &self.search_cache else {
+            return Vec::new();
+        };
+        cache
+            .hits
+            .iter()
+            .filter_map(|h| match h.kind {
+                Kind::Track => {
+                    let t = self.cat.tracks.get(h.id)?;
+                    Some(Candidate {
+                        kind: Kind::Track,
+                        id: t.qobuz_id.clone(),
+                        title: t.title.clone(),
+                        artist: self.cat.artist_name(t.artist_id).to_string(),
+                        album: self.cat.album_title(t.album_id).to_string(),
+                        album_id: self
+                            .cat
+                            .albums
+                            .get(t.album_id)
+                            .map(|a| a.qobuz_id.clone())
+                            .unwrap_or_default(),
+                        artist_id: self
+                            .cat
+                            .artists
+                            .get(t.artist_id)
+                            .map(|a| a.qobuz_id.clone())
+                            .unwrap_or_default(),
+                        label: t.label.clone(),
+                        genre: t.genre.clone(),
+                        year: t.year,
+                        duration_s: t.duration_s,
+                        hires: t.hires,
+                        cover: t.cover.clone(),
+                        in_library: t.in_library,
+                        library_id: Some(t.id),
+                        plays: t.plays,
+                        group_pos: None,
+                        top_pos: None,
+                    })
+                }
+                Kind::Album => {
+                    let a = self.cat.albums.get(h.id)?;
+                    Some(Candidate {
+                        kind: Kind::Album,
+                        id: a.qobuz_id.clone(),
+                        title: a.title.clone(),
+                        artist: self.cat.artist_name(a.artist_id).to_string(),
+                        album: a.title.clone(),
+                        album_id: a.qobuz_id.clone(),
+                        artist_id: self
+                            .cat
+                            .artists
+                            .get(a.artist_id)
+                            .map(|x| x.qobuz_id.clone())
+                            .unwrap_or_default(),
+                        label: a.label.clone(),
+                        genre: a.genre.clone(),
+                        year: a.year,
+                        duration_s: 0,
+                        hires: a.hires,
+                        cover: a.cover.clone(),
+                        in_library: true,
+                        library_id: Some(a.id),
+                        plays: a.plays,
+                        group_pos: None,
+                        top_pos: None,
+                    })
+                }
+                Kind::Artist => {
+                    let a = self.cat.artists.get(h.id)?;
+                    Some(Candidate {
+                        kind: Kind::Artist,
+                        id: a.qobuz_id.clone(),
+                        title: a.name.clone(),
+                        artist: a.name.clone(),
+                        album: String::new(),
+                        album_id: String::new(),
+                        artist_id: a.qobuz_id.clone(),
+                        label: String::new(),
+                        genre: a.main_genre.clone(),
+                        year: 0,
+                        duration_s: 0,
+                        hires: false,
+                        cover: a.cover.clone(),
+                        in_library: true,
+                        library_id: Some(a.id),
+                        plays: a.plays,
+                        group_pos: None,
+                        top_pos: None,
+                    })
+                }
+                Kind::Playlist => {
+                    let p = self.cat.playlists.get(h.id)?;
+                    Some(Candidate {
+                        kind: Kind::Playlist,
+                        id: p.qobuz_id.clone(),
+                        title: p.title.clone(),
+                        artist: p.description.clone(),
+                        album: String::new(),
+                        album_id: String::new(),
+                        artist_id: String::new(),
+                        label: String::new(),
+                        genre: p.tag.clone(),
+                        year: 0,
+                        duration_s: 0,
+                        hires: false,
+                        cover: p.cover.clone(),
+                        in_library: true,
+                        library_id: Some(p.id),
+                        plays: 0,
+                        group_pos: None,
+                        top_pos: None,
+                    })
+                }
+            })
+            .collect()
+    }
+
+    /// The one results page, re-ranked only when its inputs change.
+    fn refresh_search_page(&mut self) {
+        let q = self.query.trim().to_string();
+        if q.is_empty() {
+            self.page_cache = None;
+            return;
+        }
+        let search_gen = self.search_cache.as_ref().map(|c| c.rebuilds).unwrap_or(0);
+        if let Some((cached_q, gen, index_gen, search_gen_cached, _)) = &self.page_cache {
+            if cached_q == &q
+                && *gen == self.page_gen
+                && *index_gen == self.index_gen
+                && *search_gen_cached == search_gen
+            {
+                return;
+            }
+        }
+        let library = self.library_candidates();
+        let remote = self.remote_groups();
+        let page = resonance_search::rank(&q, &library, &remote);
+        self.page_cache =
+            Some((q, self.page_gen, self.index_gen, search_gen, page));
+    }
+
+    fn page(&self) -> Option<&RankPage> {
+        self.page_cache.as_ref().map(|(_, _, _, _, p)| p)
+    }
+
+    /// Open a catalogue album, saving where the person was.
+    pub fn open_album_page(&mut self, album: usize) {
+        self.push_nav();
+        self.open_album = Some(album);
+        self.open_artist = None;
+        self.remote_album_page = None;
+        self.remote_artist_page = None;
+        self.view = View::Discover;
+    }
+
+    /// Open a catalogue artist, saving where the person was.
+    pub fn open_artist_page(&mut self, artist: usize) {
+        self.push_nav();
+        self.open_album = None;
+        self.open_artist = Some(artist);
+        self.remote_album_page = None;
+        self.remote_artist_page = None;
+        self.view = View::Discover;
+    }
+
+    fn push_nav(&mut self) {
+        self.nav.push(NavEntry {
+            view: self.view,
+            album: self.open_album,
+            artist: self.open_artist,
+            remote_album: self.remote_album_page.clone(),
+            remote_artist: self.remote_artist_page.clone(),
+        });
+        if self.nav.len() > 64 {
+            self.nav.remove(0);
+        }
+    }
+
+    /// One step back: the album, artist or screen that opened this page. The
+    /// search query and its finished results are kept, so Back from an album
+    /// returns to the same page rather than an empty box.
+    pub fn go_back(&mut self) {
+        if let Some(entry) = self.nav.pop() {
+            self.view = entry.view;
+            self.open_album = entry.album;
+            self.open_artist = entry.artist;
+            self.remote_album_page = entry.remote_album;
+            self.remote_artist_page = entry.remote_artist;
+            self.highlight_track = None;
+        }
+    }
+
+    /// Open an album by its Qobuz id: the catalogue row when it is held, and the
+    /// `album/get` worker when it is not.
+    pub fn open_album_qid(&mut self, qid: &str, fallback: Option<Candidate>) {
+        let q = self.query.trim().to_string();
+        if !q.is_empty() {
+            self.remember_search(&q, "query", "", "open", 0);
+        }
+        if let Some(i) = self.cat.albums.iter().position(|a| a.qobuz_id == qid) {
+            self.open_album_page(i);
+            return;
+        }
+        self.push_nav();
+        self.open_album = None;
+        self.open_artist = None;
+        self.remote_album_page = Some(RemoteAlbumPage {
+            qobuz_id: qid.to_string(),
+            title: fallback
+                .as_ref()
+                .map(|c| c.title.clone())
+                .unwrap_or_default(),
+            artist: fallback
+                .as_ref()
+                .map(|c| c.artist.clone())
+                .unwrap_or_default(),
+            cover: fallback.and_then(|c| c.cover.clone()),
+            loading: true,
+            error: String::new(),
+        });
+        self.remote_artist_page = None;
+        self.view = View::Discover;
+        self.start_album_fetch(qid);
+    }
+
+    fn start_album_fetch(&mut self, qid: &str) {
+        if self.album_rx.is_some() || qid.is_empty() {
+            return;
+        }
+        let now_s = crate::plays::now_unix();
+        if let Some(body) = self.album_disk.get(qid, now_s) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+                self.apply_album_fetch(qid.to_string(), Ok(qobuz::album_tracks_from_reply(&v)));
+                return;
+            }
+        }
+        let api = self.api();
+        let id = qid.to_string();
+        let query = id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.album_rx = Some(rx);
+        std::thread::spawn(move || {
+            let res = api.album_get(&id);
+            let _ = tx.send((query, res));
+        });
+    }
+
+    /// Open an artist by Qobuz id: the catalogue row when held, `artist/get`
+    /// with its releases when not.
+    pub fn open_artist_qid(&mut self, qid: &str, fallback: Option<Candidate>) {
+        let q = self.query.trim().to_string();
+        if !q.is_empty() {
+            self.remember_search(&q, "query", "", "open", 0);
+        }
+        if let Some(i) = self.cat.artists.iter().position(|a| a.qobuz_id == qid) {
+            self.open_artist_page(i);
+            return;
+        }
+        self.push_nav();
+        self.open_album = None;
+        self.open_artist = None;
+        self.remote_artist_page = Some(RemoteArtistPage {
+            qobuz_id: qid.to_string(),
+            name: fallback
+                .as_ref()
+                .map(|c| c.title.clone())
+                .unwrap_or_default(),
+            genre: fallback
+                .as_ref()
+                .map(|c| c.genre.clone())
+                .unwrap_or_default(),
+            cover: fallback.and_then(|c| c.cover.clone()),
+            albums: Vec::new(),
+            loading: true,
+            error: String::new(),
+        });
+        self.remote_album_page = None;
+        self.view = View::Discover;
+        self.start_artist_fetch(qid);
+    }
+
+    fn start_artist_fetch(&mut self, qid: &str) {
+        if self.artist_rx.is_some() || qid.is_empty() {
+            return;
+        }
+        let now_s = crate::plays::now_unix();
+        if let Some(body) = self.artist_disk.get(qid, now_s) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
+                self.apply_artist_fetch(qid.to_string(), Ok(v));
+                return;
+            }
+        }
+        let api = self.api();
+        let id = qid.to_string();
+        let query = id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.artist_rx = Some(rx);
+        std::thread::spawn(move || {
+            let res = api.artist_get(&id);
+            let _ = tx.send((query, res));
+        });
+    }
+
+    /// Pick up the two page workers. A fetched album is merged into the
+    /// catalogue as an `in_library = false` row — it was opened, so the person
+    /// showed interest — and the page then opens the catalogue row like any other.
+    fn poll_page_fetches(&mut self) {
+        let album = match &self.album_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(v) => Some(Ok(v)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(())),
+            },
+            None => None,
+        };
+        if let Some(arrived) = album {
+            self.album_rx = None;
+            match arrived {
+                Ok((qid, Ok(v))) => {
+                    let body = serde_json::to_string(&v).unwrap_or_default();
+                    self.album_disk.put(&qid, &body, crate::plays::now_unix());
+                    self.apply_album_fetch(qid, Ok(qobuz::album_tracks_from_reply(&v)));
+                }
+                Ok((qid, Err(e))) => self.fail_album_page(&qid, &e),
+                Err(()) => {
+                    if let Some(p) = &mut self.remote_album_page {
+                        p.loading = false;
+                        p.error = "the album worker stopped".to_string();
+                    }
+                }
+            }
+        }
+
+        let artist = match &self.artist_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(v) => Some(Ok(v)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(())),
+            },
+            None => None,
+        };
+        if let Some(arrived) = artist {
+            self.artist_rx = None;
+            match arrived {
+                Ok((qid, Ok(v))) => {
+                    let body = serde_json::to_string(&v).unwrap_or_default();
+                    self.artist_disk.put(&qid, &body, crate::plays::now_unix());
+                    self.apply_artist_fetch(qid, Ok(v));
+                }
+                Ok((qid, Err(e))) => self.fail_artist_page(&qid, &e),
+                Err(()) => {
+                    if let Some(p) = &mut self.remote_artist_page {
+                        p.loading = false;
+                        p.error = "the artist worker stopped".to_string();
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_album_fetch(&mut self, qid: String, tracks: Result<Vec<qobuz::RemoteTrack>, String>) {
+        match tracks {
+            Ok(mut tracks) => {
+                if tracks.is_empty() {
+                    self.fail_album_page(&qid, "Qobuz returned no tracks for this release");
+                    return;
+                }
+                for t in tracks.iter_mut() {
+                    if t.cover.is_none() {
+                        t.cover = self
+                            .remote_album_page
+                            .as_ref()
+                            .and_then(|p| p.cover.clone());
+                    }
+                }
+                let added = self.cat.add_upstream_tracks(&tracks);
+                if added > 0 {
+                    self.rebuild_index();
+                    self.rec = Recommender::with_settings(
+                        &self.cat,
+                        self.settings.tuning,
+                        crate::rating_prefs::rating_settings(),
+                    );
+                    self.page_gen = self.page_gen.wrapping_add(1);
+                }
+                // If the person pressed Back while the release was loading, the
+                // tracks are still filed but the page they left is not reopened.
+                let still_wanted = self
+                    .remote_album_page
+                    .as_ref()
+                    .map(|p| p.qobuz_id == qid)
+                    .unwrap_or(false);
+                if let Some(i) = self.cat.albums.iter().position(|a| a.qobuz_id == qid) {
+                    if still_wanted {
+                        self.open_album = Some(i);
+                        self.remote_album_page = None;
+                        if let Some(want) = self.play_after_merge.take() {
+                            if let Some(t) = self.cat.tracks.iter().find(|t| t.qobuz_id == want) {
+                                let id = t.id;
+                                self.play_track(id, false, PlaySource::Search);
+                            }
+                        }
+                    }
+                } else if still_wanted {
+                    self.fail_album_page(
+                        &qid,
+                        "the reply did not name a release this app can open",
+                    );
+                }
+            }
+            Err(e) => self.fail_album_page(&qid, &e),
+        }
+    }
+
+    fn fail_album_page(&mut self, _qid: &str, error: &str) {
+        if let Some(p) = &mut self.remote_album_page {
+            p.loading = false;
+            p.error = format!("album/get failed: {error}");
+        } else {
+            self.status = format!("album/get failed: {error}");
+        }
+    }
+
+    fn apply_artist_fetch(&mut self, _qid: String, v: Result<serde_json::Value, String>) {
+        match v {
+            Ok(v) => {
+                let albums = qobuz::albums_in(&v, "albums");
+                let name = qobuz::as_string(&v, "name").unwrap_or_default();
+                if let Some(p) = &mut self.remote_artist_page {
+                    p.loading = false;
+                    p.error.clear();
+                    // If the person left, the fetch still ran; the fields are only
+                    // painted when the page is the one on screen.
+                    if !name.is_empty() {
+                        p.name = name;
+                    }
+                    p.albums = albums;
+                    if p.cover.is_none() {
+                        p.cover = qobuz::cover_url(&v);
+                    }
+                    if p.genre.is_empty() {
+                        p.genre = v
+                            .get("genre")
+                            .and_then(|g| qobuz::as_string(g, "name"))
+                            .unwrap_or_default();
+                    }
+                }
+            }
+            Err(e) => self.fail_artist_page("", &e),
+        }
+    }
+
+    fn fail_artist_page(&mut self, _qid: &str, error: &str) {
+        if let Some(p) = &mut self.remote_artist_page {
+            p.loading = false;
+            p.error = format!("artist/get failed: {error}");
+        } else {
+            self.status = format!("artist/get failed: {error}");
         }
     }
 
@@ -1638,6 +2622,10 @@ impl ResonanceApp {
         let (files, bytes) = crate::cache::clear_all();
         self.remote_cache.clear();
         self.remote_asked.clear();
+        self.search_disk.clear();
+        self.album_disk.clear();
+        self.artist_disk.clear();
+        self.search_throttle.forget();
         self.storage_status = format!(
             "All cached data cleared — {files} file(s) removed, {} freed. The covers, the saved library copy and the played songs are gone; the Qobuz sign-in is kept, and the last library is still in memory until the next Refresh.",
             crate::cache::human_bytes(bytes)
@@ -1695,15 +2683,26 @@ fn art(
         let pts = vec![
             egui::pos2(rect.left() + o, rect.bottom()),
             egui::pos2(rect.left() + o + rect.height() * 0.75, rect.bottom()),
-            egui::pos2(rect.left() + o + rect.height() * 0.75 + rect.width() * 0.35, rect.top()),
+            egui::pos2(
+                rect.left() + o + rect.height() * 0.75 + rect.width() * 0.35,
+                rect.top(),
+            ),
             egui::pos2(rect.left() + o + rect.width() * 0.35, rect.top()),
         ];
-        p.add(egui::Shape::convex_polygon(pts, c2.gamma_multiply(*alpha as f32 / 255.0), egui::Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(
+            pts,
+            c2.gamma_multiply(*alpha as f32 / 255.0),
+            egui::Stroke::NONE,
+        ));
     }
     let h = hash_u64(seed as u64 * 7919);
     let cx = rect.left() + rect.width() * (0.2 + (h % 60) as f32 / 100.0);
     let cy = rect.top() + rect.height() * (0.2 + ((h >> 8) % 60) as f32 / 100.0);
-    p.circle_filled(egui::pos2(cx, cy), rect.width() * 0.11, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26));
+    p.circle_filled(
+        egui::pos2(cx, cy),
+        rect.width() * 0.11,
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26),
+    );
     // A cover that is still downloading sweeps a faint highlight across the
     // placeholder, so a slow network never looks like a missing image.
     if remote.is_some() {
@@ -1715,16 +2714,32 @@ fn art(
             egui::pos2(x, rect.top()),
             egui::pos2(x + band_w * 0.5, rect.bottom()),
         );
-        p.rect_filled(sheen, egui::Rounding::ZERO, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14));
+        p.rect_filled(
+            sheen,
+            egui::Rounding::ZERO,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+        );
         ui.ctx().request_repaint();
     }
-    p.rect_stroke(rect, egui::Rounding::same(6.0), egui::Stroke::new(1.0_f32, LINE));
+    p.rect_stroke(
+        rect,
+        egui::Rounding::same(6.0),
+        egui::Stroke::new(1.0_f32, LINE),
+    );
     if resp.hovered() {
-        p.rect_stroke(rect, egui::Rounding::same(6.0), egui::Stroke::new(2.0_f32, ACCENT));
+        p.rect_stroke(
+            rect,
+            egui::Rounding::same(6.0),
+            egui::Stroke::new(2.0_f32, ACCENT),
+        );
     }
     // A cover that failed keeps the generated art, but says so quietly.
     if errored {
-        p.rect_stroke(rect, egui::Rounding::same(6.0), egui::Stroke::new(1.0_f32, ACCENT_DIM));
+        p.rect_stroke(
+            rect,
+            egui::Rounding::same(6.0),
+            egui::Stroke::new(1.0_f32, ACCENT_DIM),
+        );
     }
     if hires && rect.width() >= 90.0 {
         hires_badge(&p, rect);
@@ -1748,7 +2763,11 @@ fn textured(
     let rect = resp.rect;
     let p = ui.painter_at(rect);
     if resp.hovered() {
-        p.rect_stroke(rect, egui::Rounding::same(6.0), egui::Stroke::new(2.0_f32, ACCENT));
+        p.rect_stroke(
+            rect,
+            egui::Rounding::same(6.0),
+            egui::Stroke::new(2.0_f32, ACCENT),
+        );
     }
     if hires && rect.width() >= 90.0 {
         hires_badge(&p, rect);
@@ -1757,9 +2776,22 @@ fn textured(
 }
 
 fn hires_badge(p: &egui::Painter, rect: egui::Rect) {
-    let badge = egui::Rect::from_min_size(rect.left_top() + egui::vec2(6.0, 6.0), egui::vec2(44.0, 16.0));
-    p.rect_filled(badge, egui::Rounding::same(3.0), egui::Color32::from_rgba_unmultiplied(0, 0, 0, 170));
-    p.text(badge.center(), egui::Align2::CENTER_CENTER, "HI-RES", egui::FontId::proportional(10.0), TEXT);
+    let badge = egui::Rect::from_min_size(
+        rect.left_top() + egui::vec2(6.0, 6.0),
+        egui::vec2(44.0, 16.0),
+    );
+    p.rect_filled(
+        badge,
+        egui::Rounding::same(3.0),
+        egui::Color32::from_rgba_unmultiplied(0, 0, 0, 170),
+    );
+    p.text(
+        badge.center(),
+        egui::Align2::CENTER_CENTER,
+        "HI-RES",
+        egui::FontId::proportional(10.0),
+        TEXT,
+    );
 }
 
 /// The folder holding the three ready-to-copy programs, found by walking up
@@ -1800,13 +2832,19 @@ fn apk_path() -> Option<std::path::PathBuf> {
 /// A screen title, in the Playfair Display face the original uses for its
 /// editorial headings.
 fn heading(text: &str) -> egui::RichText {
-    egui::RichText::new(text).family(theme::display()).size(28.0).color(TEXT)
+    egui::RichText::new(text)
+        .family(theme::display())
+        .size(28.0)
+        .color(TEXT)
 }
 
 /// A section title, in Qobuz Sans Bold — egui has no bold attribute, so the
 /// weight is the named family registered in `theme`.
 fn section(text: &str) -> egui::RichText {
-    egui::RichText::new(text).family(theme::bold()).size(17.0).color(TEXT)
+    egui::RichText::new(text)
+        .family(theme::bold())
+        .size(17.0)
+        .color(TEXT)
 }
 
 /// What a row, or the player bar, is showing about one track. Three states, and
@@ -1843,12 +2881,18 @@ pub fn state_mark(ui: &mut egui::Ui, size: f32, mark: Mark, colour: egui::Color3
         }
         Mark::Pause => {
             p.rect_filled(
-                egui::Rect::from_center_size(c + egui::vec2(-r * 0.5, 0.0), egui::vec2(r * 0.45, r * 2.0)),
+                egui::Rect::from_center_size(
+                    c + egui::vec2(-r * 0.5, 0.0),
+                    egui::vec2(r * 0.45, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 colour,
             );
             p.rect_filled(
-                egui::Rect::from_center_size(c + egui::vec2(r * 0.5, 0.0), egui::vec2(r * 0.45, r * 2.0)),
+                egui::Rect::from_center_size(
+                    c + egui::vec2(r * 0.5, 0.0),
+                    egui::vec2(r * 0.45, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 colour,
             );
@@ -1868,10 +2912,15 @@ pub fn spinner(ui: &egui::Ui, rect: egui::Rect, colour: egui::Color32) {
     let mut points = Vec::with_capacity(33);
     for i in 0..=32 {
         let a = turns + std::f32::consts::TAU * 0.75 * (i as f32 / 32.0);
-        points.push(egui::pos2(centre.x + a.cos() * radius, centre.y + a.sin() * radius));
+        points.push(egui::pos2(
+            centre.x + a.cos() * radius,
+            centre.y + a.sin() * radius,
+        ));
     }
-    ui.painter_at(rect)
-        .add(egui::Shape::line(points, egui::Stroke::new(2.0_f32, colour)));
+    ui.painter_at(rect).add(egui::Shape::line(
+        points,
+        egui::Stroke::new(2.0_f32, colour),
+    ));
 }
 
 /// Move one entry of a queue one place, up (`by = -1`) or down (`by = +1`), with
@@ -1936,11 +2985,19 @@ pub fn long_press_fires(started_at: Option<f64>, now: f64, still_down: bool) -> 
 }
 
 fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Response {
-    let size = if primary { egui::vec2(38.0, 38.0) } else { egui::vec2(30.0, 30.0) };
+    let size = if primary {
+        egui::vec2(38.0, 38.0)
+    } else {
+        egui::vec2(30.0, 30.0)
+    };
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let p = ui.painter_at(rect);
     let bg = if primary {
-        if resp.hovered() { ACCENT.gamma_multiply(1.1) } else { ACCENT }
+        if resp.hovered() {
+            ACCENT.gamma_multiply(1.1)
+        } else {
+            ACCENT
+        }
     } else if resp.hovered() {
         PANEL_HI
     } else {
@@ -1965,12 +3022,18 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
         }
         "pause" => {
             p.rect_filled(
-                egui::Rect::from_center_size(rect.center() + egui::vec2(-r * 0.5, 0.0), egui::vec2(r * 0.45, r * 2.0)),
+                egui::Rect::from_center_size(
+                    rect.center() + egui::vec2(-r * 0.5, 0.0),
+                    egui::vec2(r * 0.45, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 c,
             );
             p.rect_filled(
-                egui::Rect::from_center_size(rect.center() + egui::vec2(r * 0.5, 0.0), egui::vec2(r * 0.45, r * 2.0)),
+                egui::Rect::from_center_size(
+                    rect.center() + egui::vec2(r * 0.5, 0.0),
+                    egui::vec2(r * 0.45, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 c,
             );
@@ -1986,7 +3049,10 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
                 egui::Stroke::NONE,
             ));
             p.rect_filled(
-                egui::Rect::from_center_size(rect.center() + egui::vec2(r * 0.85, 0.0), egui::vec2(r * 0.35, r * 2.0)),
+                egui::Rect::from_center_size(
+                    rect.center() + egui::vec2(r * 0.85, 0.0),
+                    egui::vec2(r * 0.35, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 c,
             );
@@ -2002,7 +3068,10 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
                 egui::Stroke::NONE,
             ));
             p.rect_filled(
-                egui::Rect::from_center_size(rect.center() + egui::vec2(-r * 0.85, 0.0), egui::vec2(r * 0.35, r * 2.0)),
+                egui::Rect::from_center_size(
+                    rect.center() + egui::vec2(-r * 0.85, 0.0),
+                    egui::vec2(r * 0.35, r * 2.0),
+                ),
                 egui::Rounding::ZERO,
                 c,
             );
@@ -2011,14 +3080,20 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
             // The mark the person asked for: an item that is being fetched shows
             // this instead of the play icon. A turning arc, while the transport
             // control draws it.
-            let arc = egui::Rect::from_center_size(rect.center(), egui::vec2(size.x * 0.62, size.x * 0.62));
+            let arc = egui::Rect::from_center_size(
+                rect.center(),
+                egui::vec2(size.x * 0.62, size.x * 0.62),
+            );
             let centre = arc.center();
             let radius = (arc.width() * 0.5 - 1.0).max(3.0);
             let turns = ui.input(|i| i.time) as f32 * 1.6;
             let mut points = Vec::with_capacity(33);
             for i in 0..=32 {
                 let a = turns + std::f32::consts::TAU * 0.75 * (i as f32 / 32.0);
-                points.push(egui::pos2(centre.x + a.cos() * radius, centre.y + a.sin() * radius));
+                points.push(egui::pos2(
+                    centre.x + a.cos() * radius,
+                    centre.y + a.sin() * radius,
+                ));
             }
             p.add(egui::Shape::line(points, egui::Stroke::new(2.5_f32, c)));
         }
@@ -2028,10 +3103,23 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
 }
 
 /// Draw `text`, colouring the part that matches the query.
-fn highlighted(ui: &mut egui::Ui, text: &str, query: &str, size: f32, base: egui::Color32) -> egui::Response {
+fn highlighted(
+    ui: &mut egui::Ui,
+    text: &str,
+    query: &str,
+    size: f32,
+    base: egui::Color32,
+) -> egui::Response {
     let q = query.trim().to_lowercase();
     let lower = text.to_lowercase();
     if q.is_empty() || !lower.contains(&q) {
+        return ui.label(egui::RichText::new(text).size(size).color(base));
+    }
+    // Lower-casing can change a character's byte length (the Turkish dotted I,
+    // for one), which would make an offset in `lower` slice `text` at a
+    // non-boundary — the crash the person hit by typing "I" into the box. When
+    // the two lengths differ, skip the inline highlight rather than guess.
+    if lower.len() != text.len() {
         return ui.label(egui::RichText::new(text).size(size).color(base));
     }
     let mut parts: Vec<(bool, String)> = Vec::new();
@@ -2127,7 +3215,13 @@ fn card_line(ui: &mut egui::Ui, text: &str, size: f32, color: egui::Color32) {
 /// At most two of the library's error notes, length-capped, so a status line
 /// stays readable — Qobuz's error envelopes are long.
 fn notes_brief(lib: &qobuz::QobuzLibrary) -> String {
-    let mut s = lib.notes.iter().take(2).cloned().collect::<Vec<_>>().join("; ");
+    let mut s = lib
+        .notes
+        .iter()
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("; ");
     if lib.notes.len() > 2 {
         s.push_str(&format!("; +{} more", lib.notes.len() - 2));
     }
@@ -2142,7 +3236,11 @@ fn bar(ui: &mut egui::Ui, value: f32, max: f32, color: egui::Color32, x: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 6.0), egui::Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, egui::Rounding::same(3.0), PANEL_HI);
-    let frac = if max <= 0.0 { 0.0 } else { (value / max).clamp(0.0, 1.0) };
+    let frac = if max <= 0.0 {
+        0.0
+    } else {
+        (value / max).clamp(0.0, 1.0)
+    };
     let mut r = rect;
     r.set_width(rect.width() * frac);
     p.rect_filled(r, egui::Rounding::same(3.0), color);
@@ -2218,10 +3316,12 @@ fn loading_skeleton(ui: &mut egui::Ui, rows: usize) {
         });
         ui.add_space(8.0);
         let (r1, _) = ui.allocate_exact_size(egui::vec2(180.0, 10.0), egui::Sense::hover());
-        ui.painter().rect_filled(r1, egui::Rounding::same(4.0), block);
+        ui.painter()
+            .rect_filled(r1, egui::Rounding::same(4.0), block);
         ui.add_space(4.0);
         let (r2, _) = ui.allocate_exact_size(egui::vec2(120.0, 8.0), egui::Sense::hover());
-        ui.painter().rect_filled(r2, egui::Rounding::same(4.0), block);
+        ui.painter()
+            .rect_filled(r2, egui::Rounding::same(4.0), block);
         ui.add_space(18.0);
     }
 }
@@ -2243,6 +3343,11 @@ impl eframe::App for ResonanceApp {
         self.poll_library();
         // Upstream candidates (album/suggest) arrive the same way.
         self.poll_upstream();
+        // The search worker and the album/artist page workers are picked up
+        // here, so no frame ever waits on the network.
+        self.poll_page_fetches();
+        let now_ms = (ctx.input(|i| i.time) * 1000.0) as u64;
+        self.poll_remote_search(ctx, now_ms, false);
         // Whatever the audio side last said — the quality it is playing at, or
         // why there is no sound — takes the status line.
         let audio_msg = self.audio.take_status();
@@ -2273,9 +3378,22 @@ impl eframe::App for ResonanceApp {
             || self.lib_state == LibState::Loading
             || self.upstream_rx.is_some()
             || self.pending.is_some()
+            || self.remote_rx.is_some()
+            || self.album_rx.is_some()
+            || self.artist_rx.is_some()
+            || self.search_throttle.is_in_flight()
+            || self.search_throttle.has_pending()
             || self.covers.pending() > 0;
         if moving {
             ctx.request_repaint();
+        }
+        // A pending debounce is a timed wake, not a full-rate repaint: ask for
+        // exactly the remaining wait, so the query is sent when it settles even
+        // if the person stops moving the mouse.
+        if !self.search_throttle.is_in_flight() {
+            if let Some(wait) = self.search_throttle.wait_ms(now_ms) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(wait));
+            }
         }
         // The hand-off port is only looked at while a frame is drawn, so the
         // window wakes twice a second to catch a sign-in address a browser is
@@ -2453,7 +3571,8 @@ impl ResonanceApp {
                 self.lib_rx = None;
                 self.lib_state = LibState::Idle;
                 self.library_status =
-                    "the library worker stopped — press Refresh from Qobuz to try again".to_string();
+                    "the library worker stopped — press Refresh from Qobuz to try again"
+                        .to_string();
             }
             None => {}
         }
@@ -2462,7 +3581,7 @@ impl ResonanceApp {
     /// Rebuild the search index from the catalogue, and mark any cached result
     /// list stale so the next frame's search is built from the new index.
     fn rebuild_index(&mut self) {
-        self.index = SearchIndex::build(&self.cat);
+        self.index = crate::search::build_index(&self.cat);
         self.index_gen = self.index_gen.wrapping_add(1);
     }
 
@@ -2587,10 +3706,8 @@ impl ResonanceApp {
         // The seed lists are built from the account's own plays and then cut to
         // the original's own shape by `taste::radio_seed_plan` (`Lthc;->k`:
         // at most twenty album-kind and twenty artist-kind seeds).
-        let (seeds, artists) = resonance_taste::radio_seed_plan(
-            &self.upstream_seeds(),
-            &self.upstream_artist_seeds(),
-        );
+        let (seeds, artists) =
+            resonance_taste::radio_seed_plan(&self.upstream_seeds(), &self.upstream_artist_seeds());
         if seeds.is_empty() && artists.is_empty() {
             return;
         }
@@ -2786,25 +3903,44 @@ impl ResonanceApp {
         let mut paste_url = std::mem::take(&mut self.paste_url);
         let mut pw_user = std::mem::take(&mut self.pw_user);
         let mut pw_pass = std::mem::take(&mut self.pw_pass);
-        let pending = self
-            .pending
-            .as_ref()
-            .map(|p| (p.redirect_uri.clone(), p.authorize_url.clone(), p.state.clone()));
+        let pending = self.pending.as_ref().map(|p| {
+            (
+                p.redirect_uri.clone(),
+                p.authorize_url.clone(),
+                p.state.clone(),
+            )
+        });
         let note = self.qobuz_note.clone();
         let creds_state = match &self.credentials {
             Some(c) => format!(
                 "app_id {} · app_secret {} · signing key {} · private_key {}",
                 c.app_id,
-                if c.app_secret.is_empty() { "missing" } else { "found" },
-                if c.signing_secret.is_empty() { "missing" } else { "found" },
-                if c.private_key.is_empty() { "missing" } else { "found" }
+                if c.app_secret.is_empty() {
+                    "missing"
+                } else {
+                    "found"
+                },
+                if c.signing_secret.is_empty() {
+                    "missing"
+                } else {
+                    "found"
+                },
+                if c.private_key.is_empty() {
+                    "missing"
+                } else {
+                    "found"
+                }
             ),
             None => "read on demand from play.qobuz.com".to_string(),
         };
 
         egui::TopBottomPanel::top("gate-top")
             .exact_height(58.0)
-            .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(16.0, 10.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(16.0, 10.0)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
@@ -2984,7 +4120,8 @@ impl ResonanceApp {
                     if c.app_id.is_empty() {
                         c.app_id = qobuz::WEB_APP_ID.to_string();
                     }
-                    self.qobuz_note = format!(
+                    self.qobuz_note =
+                        format!(
                         "credentials: app_id {} · app_secret {} · signing key {} · private_key {}",
                         c.app_id,
                         if c.app_secret.is_empty() { "missing" } else { "found" },
@@ -3162,9 +4299,15 @@ impl ResonanceApp {
                         }
                         let saved = session.save();
                         self.qobuz_note = match (&saved, &account_err) {
-                            (Ok(p), None) => format!("signed in — session saved to {}", p.display()),
-                            (Ok(p), Some(e)) => format!("token saved to {} but user/get failed: {e}", p.display()),
-                            (Err(e), _) => format!("signed in, but the session could not be saved: {e}"),
+                            (Ok(p), None) => {
+                                format!("signed in — session saved to {}", p.display())
+                            }
+                            (Ok(p), Some(e)) => {
+                                format!("token saved to {} but user/get failed: {e}", p.display())
+                            }
+                            (Err(e), _) => {
+                                format!("signed in, but the session could not be saved: {e}")
+                            }
                         };
                         self.qobuz = Some(session);
                         pw_pass.clear();
@@ -3322,12 +4465,19 @@ impl ResonanceApp {
                             .desired_width((avail - reserve).clamp(140.0, 420.0))
                             .font(egui::TextStyle::Body),
                     );
+                    let now_ms = (ui.input(|i| i.time) * 1000.0) as u64;
+                    if resp.changed() {
+                        self.on_query_edited(now_ms);
+                        if let Some(wait) = self.search_throttle.wait_ms(now_ms) {
+                            ctx.request_repaint_after(std::time::Duration::from_millis(wait));
+                        }
+                    }
                     let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if ui.button("Search").clicked() || entered {
                         let q = self.query.clone();
                         if !q.trim().is_empty() {
                             self.view = View::Search;
-                            self.remember_search(&q, "query", "", "search", 0);
+                            self.poll_remote_search(ctx, now_ms, true);
                         }
                     }
                     let counted = if self.lib_state == LibState::Loading && self.cat.is_empty() {
@@ -3367,7 +4517,11 @@ impl ResonanceApp {
         egui::SidePanel::left("nav")
             .exact_width(232.0)
             .resizable(false)
-            .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(12.0, 12.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(12.0, 12.0)),
+            )
             .show(ctx, |ui| {
                 for (v, label) in [
                     (View::Discover, "Discover"),
@@ -3385,7 +4539,10 @@ impl ResonanceApp {
                     let text = if v == View::ForYou {
                         format!("{label}  ({})", self.suggestions.len())
                     } else if v == View::QuickPick {
-                        format!("{label}  ({})", self.album_suggestions.len().min(crate::dial::DIAL_SLEEVES))
+                        format!(
+                            "{label}  ({})",
+                            self.album_suggestions.len().min(crate::dial::DIAL_SLEEVES)
+                        )
                     } else if v == View::Queue {
                         format!("{label}  ({})", self.queue.len())
                     } else if v == View::Library {
@@ -3398,7 +4555,10 @@ impl ResonanceApp {
                     } else {
                         label.to_string()
                     };
-                    if ui.selectable_label(selected, egui::RichText::new(text).size(14.0)).clicked() {
+                    if ui
+                        .selectable_label(selected, egui::RichText::new(text).size(14.0))
+                        .clicked()
+                    {
                         self.view = v;
                         self.open_album = None;
                     }
@@ -3414,14 +4574,21 @@ impl ResonanceApp {
                     let (text, colour) = if self.lib_state == LibState::Loading {
                         ("reading your Qobuz library…", ACCENT_DIM)
                     } else {
-                        ("your Qobuz library is empty — save something on the account", TEXT_DIM)
+                        (
+                            "your Qobuz library is empty — save something on the account",
+                            TEXT_DIM,
+                        )
                     };
                     ui.label(egui::RichText::new(text).size(11.5).color(colour));
                 } else {
                     for (g, w) in profile.top_genres(5) {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(g).size(11.5).color(TEXT));
-                            ui.label(egui::RichText::new(format!("{:.2}", w)).size(11.0).color(TEXT_DIM));
+                            ui.label(
+                                egui::RichText::new(format!("{:.2}", w))
+                                    .size(11.0)
+                                    .color(TEXT_DIM),
+                            );
                         });
                         bar(ui, w, 1.0, ACCENT, 200.0);
                     }
@@ -3429,7 +4596,9 @@ impl ResonanceApp {
                     ui.label(
                         egui::RichText::new(format!(
                             "{} played here, {} in the last {} days · the library seeds the rest",
-                            profile.plays, profile.window_plays, resonance_taste::ROLLING_WINDOW_DAYS
+                            profile.plays,
+                            profile.window_plays,
+                            resonance_taste::ROLLING_WINDOW_DAYS
                         ))
                         .size(11.0)
                         .color(TEXT_DIM),
@@ -3437,7 +4606,11 @@ impl ResonanceApp {
                 }
                 ui.add_space(8.0);
                 if !self.library_status.is_empty() {
-                    ui.label(egui::RichText::new(&self.library_status).size(10.5).color(ACCENT_DIM));
+                    ui.label(
+                        egui::RichText::new(&self.library_status)
+                            .size(10.5)
+                            .color(ACCENT_DIM),
+                    );
                 }
                 ui.add_space(14.0);
                 ui.label(
@@ -3447,14 +4620,22 @@ impl ResonanceApp {
                 );
                 let list = self.search_history.clone();
                 for e in list.iter().take(8) {
-                    let label = if e.subtitle.is_empty() || e.subtitle == "search" || e.subtitle == "typed" {
-                        e.title.clone()
-                    } else {
-                        format!("{}  ({})", e.title, e.subtitle)
-                    };
+                    let label =
+                        if e.subtitle.is_empty() || e.subtitle == "search" || e.subtitle == "typed"
+                        {
+                            e.title.clone()
+                        } else {
+                            format!("{}  ({})", e.title, e.subtitle)
+                        };
                     if ui
-                        .add(egui::Label::new(egui::RichText::new(label).size(12.0).color(TEXT_DIM)).sense(egui::Sense::click()))
-                        .on_hover_text(format!("id {} · kind {} · super_title {}", e.id, e.kind, e.super_title))
+                        .add(
+                            egui::Label::new(egui::RichText::new(label).size(12.0).color(TEXT_DIM))
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(format!(
+                            "id {} · kind {} · super_title {}",
+                            e.id, e.kind, e.super_title
+                        ))
                         .clicked()
                     {
                         self.query = e.title.clone();
@@ -3629,6 +4810,14 @@ impl ResonanceApp {
     fn discover(&mut self, ui: &mut egui::Ui) {
         let maxw = ui.available_width() - 24.0;
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+            if self.remote_artist_page.is_some() {
+                self.remote_artist_page_ui(ui);
+                return;
+            }
+            if self.remote_album_page.is_some() {
+                self.remote_album_page_ui(ui);
+                return;
+            }
             if let Some(aid) = self.open_artist {
                 self.artist_page(ui, aid);
                 return;
@@ -3754,7 +4943,9 @@ impl ResonanceApp {
             // library instead of re-ranking the same records.
             if ui
                 .button("More from Qobuz")
-                .on_hover_text("Ask Qobuz for records like the ones you play that your library does not hold.")
+                .on_hover_text(
+                    "Ask Qobuz for records like the ones you play that your library does not hold.",
+                )
                 .clicked()
             {
                 self.start_upstream_fetch_now();
@@ -3982,7 +5173,10 @@ impl ResonanceApp {
             .cat
             .albums
             .iter()
-            .filter(|a| !a.track_ids.is_empty() && a.track_ids.iter().all(|&t| !self.cat.tracks[t].in_library))
+            .filter(|a| {
+                !a.track_ids.is_empty()
+                    && a.track_ids.iter().all(|&t| !self.cat.tracks[t].in_library)
+            })
             .count();
         ui.scope(|ui| {
             ui.set_max_width(maxw);
@@ -4144,28 +5338,55 @@ impl ResonanceApp {
         let mut play: Option<usize> = None;
         let mut fav: Option<usize> = None;
         let mut open: Option<usize> = None;
+        let highlight = self.highlight_track.clone();
+        let mut matched_highlight = false;
         for id in ids {
             let t = &self.cat.tracks[*id];
             let is_now = self.now_playing == Some(*id);
-            egui::Frame::none()
-                .fill(if is_now { ACCENT.gamma_multiply(0.18) } else { egui::Color32::TRANSPARENT })
+            let chosen = highlight.as_deref() == Some(t.qobuz_id.as_str());
+            if chosen {
+                matched_highlight = true;
+            }
+            let row = egui::Frame::none()
+                .fill(if is_now {
+                    ACCENT.gamma_multiply(0.18)
+                } else if chosen {
+                    ACCENT.gamma_multiply(0.14)
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
                 .inner_margin(egui::Margin::symmetric(8.0, 5.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(format!("{:>4}", Catalog::fmt_duration(t.duration_s)))
-                                .size(11.5)
-                                .color(TEXT_DIM)
-                                .monospace(),
+                            egui::RichText::new(format!(
+                                "{:>4}",
+                                Catalog::fmt_duration(t.duration_s)
+                            ))
+                            .size(11.5)
+                            .color(TEXT_DIM)
+                            .monospace(),
                         );
                         ui.allocate_ui(egui::vec2(34.0, 18.0), |ui| {
                             let cover = t.cover.clone();
-                            art(ui, &self.covers, egui::vec2(30.0, 18.0), t.album_id, false, cover.as_deref());
+                            art(
+                                ui,
+                                &self.covers,
+                                egui::vec2(30.0, 18.0),
+                                t.album_id,
+                                false,
+                                cover.as_deref(),
+                            );
                         });
                         let w = ui.available_width() - 300.0;
                         ui.allocate_ui(egui::vec2(w.max(180.0), 18.0), |ui| {
                             if ui
-                                .add(egui::Label::new(egui::RichText::new(t.title.clone()).size(13.0).color(TEXT)).sense(egui::Sense::click()))
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new(t.title.clone()).size(13.0).color(TEXT),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                )
                                 .clicked()
                             {
                                 open = Some(t.album_id);
@@ -4177,7 +5398,9 @@ impl ResonanceApp {
                                 .color(TEXT_DIM),
                         );
                         ui.label(
-                            egui::RichText::new(t.genre.clone()).size(11.0).color(TEXT_DIM),
+                            egui::RichText::new(t.genre.clone())
+                                .size(11.0)
+                                .color(TEXT_DIM),
                         );
                         if t.hires {
                             ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
@@ -4186,14 +5409,27 @@ impl ResonanceApp {
                             play = Some(*id);
                         }
                         let saved = self.favourites.contains(id);
-                        if ui.small_button(if saved { "Saved" } else { "Save" }).clicked() {
+                        if ui
+                            .small_button(if saved { "Saved" } else { "Save" })
+                            .clicked()
+                        {
                             fav = Some(*id);
                         }
                         if with_why {
-                            ui.label(egui::RichText::new("suggested").size(10.0).color(ACCENT_DIM));
+                            ui.label(
+                                egui::RichText::new("suggested")
+                                    .size(10.0)
+                                    .color(ACCENT_DIM),
+                            );
                         }
                     });
                 });
+            if chosen {
+                ui.scroll_to_rect(row.response.rect, Some(egui::Align::Center));
+            }
+        }
+        if matched_highlight {
+            self.highlight_track = None;
         }
         if let Some(id) = play {
             self.play_track(id, false, source);
@@ -4202,7 +5438,7 @@ impl ResonanceApp {
             self.toggle_favourite(id);
         }
         if let Some(a) = open {
-            self.open_album = Some(a);
+            self.open_album_page(a);
         }
     }
 
@@ -4245,7 +5481,11 @@ impl ResonanceApp {
                                 unseen.len(),
                                 if unseen.len() == 1 { "" } else { "s" }
                             ),
-                            None => format!("· {} release{} in this version", unseen.len(), if unseen.len() == 1 { "" } else { "s" }),
+                            None => format!(
+                                "· {} release{} in this version",
+                                unseen.len(),
+                                if unseen.len() == 1 { "" } else { "s" }
+                            ),
                         };
                         ui.label(egui::RichText::new(since).size(11.0).color(TEXT_DIM));
                     });
@@ -4311,9 +5551,219 @@ impl ResonanceApp {
         }
     }
 
+    /// An album opened from a result that the catalogue does not hold: the
+    /// candidate's own title/artist/cover while `album/get` runs, then the normal
+    /// release page as soon as its tracks are merged.
+    fn remote_album_page_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(page) = self.remote_album_page.clone() else {
+            return;
+        };
+        if ui.button("< back").clicked() {
+            self.go_back();
+            return;
+        }
+        ui.horizontal(|ui| {
+            art(
+                ui,
+                &self.covers,
+                egui::vec2(150.0, 150.0),
+                seed_of(&page.qobuz_id),
+                false,
+                page.cover.as_deref(),
+            );
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                let title = if page.title.is_empty() {
+                    "This release".to_string()
+                } else {
+                    page.title.clone()
+                };
+                ui.label(egui::RichText::new(title).size(24.0).strong().color(TEXT))
+                    .on_hover_text(format!("qobuz album {}", page.qobuz_id));
+                if !page.artist.is_empty() {
+                    ui.label(egui::RichText::new(&page.artist).size(13.0).color(TEXT_DIM));
+                }
+                ui.label(
+                    egui::RichText::new(
+                        "not in your library yet · this page is being read from Qobuz",
+                    )
+                    .size(11.5)
+                    .color(ACCENT_DIM),
+                );
+                if page.loading {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new("asking Qobuz for the release…")
+                                .size(12.0)
+                                .color(TEXT_DIM),
+                        );
+                    });
+                }
+                if !page.error.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&page.error)
+                            .size(12.0)
+                            .color(egui::Color32::from_rgb(220, 120, 100)),
+                    );
+                }
+            });
+        });
+    }
+
+    /// An artist opened from a result that the catalogue does not hold:
+    /// `artist/get?extra=albums`, one call, with the releases it answered.
+    fn remote_artist_page_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(page) = self.remote_artist_page.clone() else {
+            return;
+        };
+        if ui.button("‹ back").clicked() {
+            self.go_back();
+            return;
+        }
+        ui.horizontal(|ui| {
+            art(
+                ui,
+                &self.covers,
+                egui::vec2(120.0, 120.0),
+                seed_of(&page.qobuz_id),
+                false,
+                page.cover.as_deref(),
+            );
+            ui.vertical(|ui| {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(if page.name.is_empty() {
+                        "This artist"
+                    } else {
+                        &page.name
+                    })
+                    .size(24.0)
+                    .strong()
+                    .color(TEXT),
+                )
+                .on_hover_text(format!("qobuz artist {}", page.qobuz_id));
+                ui.label(
+                    egui::RichText::new(format!("· {} · not in your library yet", page.genre))
+                        .size(12.5)
+                        .color(TEXT_DIM),
+                );
+                if page.loading {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(
+                            egui::RichText::new("asking Qobuz for this artist's releases…")
+                                .size(12.0)
+                                .color(TEXT_DIM),
+                        );
+                    });
+                }
+                if !page.error.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&page.error)
+                            .size(12.0)
+                            .color(egui::Color32::from_rgb(220, 120, 100)),
+                    );
+                }
+            });
+        });
+        if page.albums.is_empty() {
+            if !page.loading {
+                ui.label(
+                    egui::RichText::new("No releases came back for this artist.")
+                        .size(12.0)
+                        .color(TEXT_DIM),
+                );
+            }
+            return;
+        }
+        ui.add_space(8.0);
+        ui.label(section("Releases"));
+        let mut open: Option<(String, Candidate)> = None;
+        for a in &page.albums {
+            let row = egui::Frame::none()
+                .fill(PANEL)
+                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                .rounding(egui::Rounding::same(5.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        art(
+                            ui,
+                            &self.covers,
+                            egui::vec2(42.0, 42.0),
+                            seed_of(&a.id),
+                            a.hires,
+                            a.cover.as_deref(),
+                        );
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(&a.title).size(13.0).color(TEXT));
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {} · {} tracks",
+                                    a.artist, a.year, a.tracks_count
+                                ))
+                                .size(10.5)
+                                .color(TEXT_DIM),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                egui::RichText::new(a.kind_label())
+                                    .size(10.0)
+                                    .color(ACCENT_DIM),
+                            );
+                        });
+                    });
+                });
+            let rect = row.response.rect;
+            let resp = ui.interact(
+                rect,
+                egui::Id::new(("remote-artist-album", &a.id)),
+                egui::Sense::click(),
+            );
+            if resp.hovered() {
+                ui.painter().rect_stroke(
+                    rect,
+                    egui::Rounding::same(5.0),
+                    egui::Stroke::new(1.0_f32, ACCENT),
+                );
+            }
+            if resp.clicked() {
+                open = Some((
+                    a.id.clone(),
+                    Candidate {
+                        kind: Kind::Album,
+                        id: a.id.clone(),
+                        title: a.title.clone(),
+                        artist: a.artist.clone(),
+                        album: a.title.clone(),
+                        album_id: a.id.clone(),
+                        artist_id: page.qobuz_id.clone(),
+                        label: a.label.clone(),
+                        genre: a.genre.clone(),
+                        year: a.year,
+                        duration_s: 0,
+                        hires: a.hires,
+                        cover: a.cover.clone(),
+                        in_library: false,
+                        library_id: None,
+                        plays: 0,
+                        group_pos: None,
+                        top_pos: None,
+                    },
+                ));
+            }
+        }
+        if let Some((qid, c)) = open {
+            // `open_album_qid` pushes the artist page (still open here) before it
+            // clears it, so Back returns to this artist.
+            self.open_album_qid(&qid, Some(c));
+        }
+    }
+
     fn album_page(&mut self, ui: &mut egui::Ui, album_id: usize) {
         if ui.button("< back").clicked() {
-            self.open_album = None;
+            self.go_back();
             return;
         }
         let a = self.cat.album(album_id).clone();
@@ -4369,8 +5819,7 @@ impl ResonanceApp {
                         .on_hover_text("album_view_artist_button = \"See Artist\"")
                         .clicked()
                     {
-                        self.open_artist = Some(a.artist_id);
-                        self.open_album = None;
+                        self.open_artist_page(a.artist_id);
                     }
                     if ui.button("Add release to queue").clicked() {
                         for t in &a.track_ids {
@@ -4395,317 +5844,556 @@ impl ResonanceApp {
     }
 
     fn search_screen(&mut self, ui: &mut egui::Ui) {
+        let maxw = ui.available_width() - 24.0;
         ui.add_space(6.0);
         ui.label(heading("Search"));
-        ui.label(
-            egui::RichText::new(
-                "Prefix, typo and phrase matching over title, artist, album, label and genre — this app's own index, holding exactly what your Qobuz account holds. Below it, the same catalog/search the original app makes, against the whole live Qobuz catalogue.",
-            )
-            .size(12.0)
-            .color(TEXT_DIM),
+        wrapped(
+            ui,
+            "One results page: your library and Qobuz's whole catalogue, merged, de-duplicated and ranked by the same engine on both copies. A library copy wins and says so; a remote record opens its own album or artist page without joining the catalogue first.",
+            12.0,
+            TEXT_DIM,
+            maxw,
         );
         ui.add_space(6.0);
+        let mut ask = false;
         ui.horizontal_wrapped(|ui| {
             let resp = ui
                 .add(
                     egui::TextEdit::singleline(&mut self.query)
                         .hint_text("Albums, artists, articles…")
-                        .desired_width(300.0),
+                        .desired_width(320.0),
                 )
                 .on_hover_text(
-                    "the original's own search field hint (`search_hint` = \"Albums, artists, articles…\"); this index also matches typos, so 'neon harbur' works",
+                    "the original's own search field hint (`search_hint` = \"Albums, artists, articles…\"); typos and prefixes are matched too",
                 );
-            let typed = self.query.clone();
+            let now_ms = (ui.input(|i| i.time) * 1000.0) as u64;
             if resp.changed() {
-                // The box has moved: the live Qobuz search waits for it to settle
-                // (see SEARCH_DEBOUNCE_S) instead of asking once per keystroke.
-                self.query_changed_at = ui.input(|i| i.time);
-                if !typed.trim().is_empty() {
-                    self.remember_search(&typed, "query", "", "typed", 0);
+                self.on_query_edited(now_ms);
+                if let Some(wait) = self.search_throttle.wait_ms(now_ms) {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(wait));
                 }
             }
-            let now = ui.input(|i| i.time);
-            // The live search, on its leash: only after the typing stops, only for
-            // a query worth asking about, and only once per query.
-            self.poll_remote_search(now, false);
-            let follow = ui
-                .checkbox(&mut self.remote_follows, "follow what I type")
-                .on_hover_text(format!(
-                    "On: after you stop typing for {:.1} s, the live Qobuz search is asked once for what you typed, and the same query is never asked twice. Off: only the button asks.",
-                    SEARCH_DEBOUNCE_S
-                ));
-            let _ = follow;
-            ui.label(egui::RichText::new("sort").size(11.5).color(TEXT_DIM));
-            for s in Sort::ALL {
-                let r = ui
-                    .selectable_label(self.sort == s, s.label())
-                    .on_hover_text(format!("the original's own identifier: {}", s.key()));
-                if r.clicked() {
-                    self.sort = s;
-                }
+            let entered =
+                resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button("Search").clicked() || entered {
+                ask = true;
             }
-        });
-        ui.label(
-            egui::RichText::new(
-                "Right-click a result — or hold the button down on it for half a second — for its own menu: Play, Play next, Add to play queue, See Release, and Go to artist page.",
-            )
-            .size(11.0)
-            .color(TEXT_DIM),
-        );
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .selectable_label(self.genre_filter.is_none(), format!("all {}s", FACET_DIMENSIONS[2]))
-                .clicked()
-            {
-                self.genre_filter = None;
+            if ask {
+                self.poll_remote_search(ui.ctx(), now_ms, true);
             }
-            for (g, n) in self.genre_chips.clone() {
-                let sel = self.genre_filter.as_deref() == Some(g.as_str());
-                if ui.selectable_label(sel, format!("{g} ({n})")).clicked() {
-                    self.genre_filter = if sel { None } else { Some(g) };
-                }
-            }
-        });
-        // The original's own facet model carries three dimensions — section,
-        // author, genre (`SearchFacetsDto(section, author, genre)`, classes3.dex).
-        // The kind buttons above are the section one, the row above is genre, and
-        // this is the author one: each entry a value with its count, the shape the
-        // original's own `SearchFacetDto(value, total)` carries. Picking one
-        // searches that author.
-        if !self.author_chips.is_empty() {
-            ui.horizontal_wrapped(|ui| {
+            if !self.remote_status.is_empty() {
                 ui.label(
-                    egui::RichText::new(format!("{}s:", FACET_DIMENSIONS[1]))
+                    egui::RichText::new(self.remote_status.clone())
                         .size(11.0)
-                        .color(TEXT_DIM),
+                        .color(ACCENT_DIM),
                 );
-                for (a, n) in self.author_chips.clone() {
-                    if ui.selectable_label(false, format!("{a} ({n})")).clicked() {
-                        self.query = a;
-                    }
-                }
-            });
-        }
+            }
+        });
+        ui.add_space(4.0);
+        self.search_filters(ui);
         ui.add_space(8.0);
 
         if self.query.trim().is_empty() {
-            ui.label(egui::RichText::new(format!("recent searches (kept: {}, cap {})", self.search_history.len(), RECENT_SEARCH_CAP)).size(12.0).color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new(format!(
+                    "recent searches (kept: {}, cap {})",
+                    self.search_history.len(),
+                    RECENT_SEARCH_CAP
+                ))
+                .size(12.0)
+                .color(TEXT_DIM),
+            );
             let hist = self.search_history.clone();
             for e in hist.iter().take(20) {
                 if ui
-                    .add(egui::Label::new(egui::RichText::new(format!("· {}", e.title)).size(13.0)).sense(egui::Sense::click()))
+                    .add(
+                        egui::Label::new(egui::RichText::new(format!("· {}", e.title)).size(13.0))
+                            .sense(egui::Sense::click()),
+                    )
                     .clicked()
                 {
                     self.query = e.title.clone();
+                    let now_ms = (ui.input(|i| i.time) * 1000.0) as u64;
+                    self.on_query_edited(now_ms);
+                    self.poll_remote_search(ui.ctx(), now_ms, true);
                 }
             }
             return;
         }
 
-        // The list is rebuilt only when an input changed (see `refresh_search`).
-        // The window is redrawn at the display's own rate — on a 200 Hz monitor
-        // that is two hundred frames a second — and this screen's body runs on
-        // every one of them, so the search pass itself used to run two hundred
-        // times a second for a query nobody had touched.
+        // Local hits first (they are pure in-memory), then the merged page.
         self.refresh_search();
-        let (by_kind, n_hits, took_query, rebuilds) = match &self.search_cache {
-            Some(c) => (c.by_kind.clone(), c.hits.len(), c.took_query.clone(), c.rebuilds),
-            None => (std::collections::HashMap::new(), 0, String::new(), 0),
-        };
-        let total: usize = by_kind.values().sum();
-        ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(self.kind_filter.is_none(), format!("all ({total})")).clicked() {
-                self.kind_filter = None;
-            }
-            for k in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
-                let n = by_kind.get(k.label()).copied().unwrap_or(0);
-                if ui
-                    .selectable_label(self.kind_filter == Some(k), format!("{} ({n})", k.label()))
-                    .clicked()
-                {
-                    self.kind_filter = if self.kind_filter == Some(k) { None } else { Some(k) };
-                }
-            }
-            ui.label(
-                egui::RichText::new(format!(
-                    "{n_hits} hits for \"{took_query}\" (ranked locally) · this list rebuilt {rebuilds} time{}",
-                    if rebuilds == 1 { "" } else { "s" }
-                ))
-                .size(11.0)
-                .color(TEXT_DIM),
-            )
-            .on_hover_text(
-                "the list is rebuilt when the query, the sort or a filter changes — not on every frame the window draws",
-            );
-        });
-        ui.add_space(6.0);
-
-        // The same call the original makes, against the real service.
-        self.qobuz_block(ui);
-
-        let hits: Vec<Hit> = self
+        self.refresh_search_page();
+        let page = self.page().cloned().unwrap_or_default();
+        let local_total = self
             .search_cache
             .as_ref()
-            .map(|c| c.hits.iter().take(120).cloned().collect())
-            .unwrap_or_default();
-        let mut play: Option<usize> = None;
-        let mut open: Option<usize> = None;
-        let mut open_artist: Option<usize> = None;
-        let mut fav: Option<usize> = None;
-        let row_w = ui.available_width();
-        egui::ScrollArea::vertical().id_salt("results").auto_shrink([false; 2]).show(ui, |ui| {
-            for h in &hits {
-                match h.kind {
-                    Kind::Track => {
-                        let t = &self.cat.tracks[h.id];
-                        let title = t.title.clone();
-                        let artist = self.cat.artist_name(t.artist_id).to_string();
-                        let album = self.cat.album_title(t.album_id).to_string();
-                        let genre = t.genre.clone();
-                        let label = t.label.clone();
-                        let year = t.year;
-                        let hires = t.hires;
-                        let dur = t.duration_s;
-                        let matched = h.matched_fields.join("+");
-                        let score = h.score;
-                        let exact = h.exact_phrase;
-                        let id = h.id;
-                        let saved = self.favourites.contains(&id);
-                        let row = egui::Frame::none()
-                            .fill(PANEL)
-                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                            .rounding(egui::Rounding::same(4.0))
-                            .show(ui, |ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_max_width(row_w - 26.0);
-                                    ui.horizontal(|ui| {
-                                        highlighted(ui, &title, &self.query, 13.5, TEXT);
-                                        ui.label(egui::RichText::new("—").size(12.0).color(TEXT_DIM));
-                                        highlighted(ui, &artist, &self.query, 12.5, TEXT_DIM);
-                                        if ui.small_button("Play").clicked() {
-                                            play = Some(id);
-                                        }
-                                        if ui.small_button(if saved { "Saved" } else { "Save" }).clicked() {
-                                            fav = Some(id);
-                                        }
-                                    });
-                                    ui.horizontal(|ui| {
-                                        ui.label(egui::RichText::new(format!("{} · {} · {} · {} · {}", album, genre, label, year, Catalog::fmt_duration(dur))).size(11.0).color(TEXT_DIM));
-                                        if hires {
-                                            ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
-                                        }
-                                        ui.label(egui::RichText::new(format!("matched {matched}")).size(10.5).color(TEXT_DIM));
-                                        if exact {
-                                            ui.label(egui::RichText::new("exact phrase").size(10.0).color(ACCENT));
-                                        }
-                                        ui.label(egui::RichText::new(format!("score {:.2}", score)).size(10.5).color(ACCENT_DIM));
-                                    });
-                                });
+            .map(|c| c.hits.len())
+            .unwrap_or(0);
+        ui.label(
+            egui::RichText::new(format!(
+                "{local_total} local hits · the Qobuz groups merge in when they arrive"
+            ))
+            .size(11.0)
+            .color(TEXT_DIM),
+        )
+        .on_hover_text(
+            "the page is re-ranked only when the query, the index or a live reply changes",
+        );
+
+        let mut actions = SearchActions::default();
+        let show_kind = self.kind_filter;
+        egui::ScrollArea::vertical()
+            .id_salt("search-results")
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                if let Some(top) = page.top.clone() {
+                    self.search_top_card(ui, &top, &mut actions);
+                    ui.add_space(10.0);
+                }
+
+                if show_kind.is_none() || show_kind == Some(Kind::Track) {
+                    self.search_section(
+                        ui,
+                        "Tracks",
+                        Kind::Track,
+                        &page.tracks,
+                        if show_kind == Some(Kind::Track) {
+                            usize::MAX
+                        } else {
+                            5
+                        },
+                        10,
+                        &mut actions,
+                    );
+                }
+                if show_kind.is_none() || show_kind == Some(Kind::Album) {
+                    self.search_section(
+                        ui,
+                        "Albums",
+                        Kind::Album,
+                        &page.albums,
+                        if show_kind == Some(Kind::Album) {
+                            usize::MAX
+                        } else {
+                            8
+                        },
+                        100,
+                        &mut actions,
+                    );
+                }
+                if show_kind.is_none() || show_kind == Some(Kind::Artist) {
+                    self.search_section(
+                        ui,
+                        "Artists",
+                        Kind::Artist,
+                        &page.artists,
+                        if show_kind == Some(Kind::Artist) {
+                            usize::MAX
+                        } else {
+                            6
+                        },
+                        200,
+                        &mut actions,
+                    );
+                }
+                if show_kind.is_none() || show_kind == Some(Kind::Playlist) {
+                    self.search_section(
+                        ui,
+                        "Playlists",
+                        Kind::Playlist,
+                        &page.playlists,
+                        if show_kind == Some(Kind::Playlist) {
+                            usize::MAX
+                        } else {
+                            6
+                        },
+                        300,
+                        &mut actions,
+                    );
+                }
+
+                if !page.stories.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("Magazine").size(12.0).color(ACCENT_DIM))
+                        .on_hover_text("search_history_story_subtitle = 'Magazine • %s'");
+                    for s in &page.stories {
+                        ui.horizontal(|ui| {
+                            if let Some(image) = s.image.as_deref() {
+                                art(
+                                    ui,
+                                    &self.covers,
+                                    egui::vec2(30.0, 30.0),
+                                    seed_of(&s.id),
+                                    false,
+                                    Some(image),
+                                );
+                            }
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new(&s.title).size(12.5).color(TEXT));
+                                let by = match (s.authors.is_empty(), s.display_date.is_empty()) {
+                                    (false, false) => format!("{} · {}", s.authors, s.display_date),
+                                    (false, true) => s.authors.clone(),
+                                    (true, false) => s.display_date.clone(),
+                                    (true, true) => String::new(),
+                                };
+                                if !by.is_empty() {
+                                    ui.label(egui::RichText::new(by).size(10.5).color(TEXT_DIM));
+                                }
                             });
-                        // The row's own gesture — a right-click, or holding the
-                        // button down on it: the menu that reaches the release, the
-                        // artist and the queue.
-                        self.row_gesture(ui, &row.response, MenuTarget::Track { id }, &title);
-                    }
-                    Kind::Album => {
-                        let a = self.cat.album(h.id).clone();
-                        let artist = self.cat.artist_name(a.artist_id).to_string();
-                        let title = a.title.clone();
-                        let row = egui::Frame::none()
-                            .fill(PANEL)
-                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                            .rounding(egui::Rounding::same(4.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.allocate_ui(egui::vec2(40.0, 26.0), |ui| {
-                                        if art(ui, &self.covers, egui::vec2(36.0, 24.0), a.id, a.hires, a.cover.as_deref()).clicked() {
-                                            open = Some(a.id);
-                                        }
-                                    });
-                                    highlighted(ui, &a.title, &self.query, 13.5, TEXT);
-                                    highlighted(ui, &artist, &self.query, 12.5, TEXT_DIM);
-                                    ui.label(egui::RichText::new(format!("· Album · {} · {} · label {}", a.year, a.genre, a.label)).size(11.5).color(TEXT_DIM));
-                                    ui.label(egui::RichText::new(format!("score {:.2}", h.score)).size(11.0).color(ACCENT_DIM));
-                                    if ui.small_button("Open").clicked() {
-                                        open = Some(a.id);
-                                    }
-                                });
-                            });
-                        self.row_gesture(ui, &row.response, MenuTarget::Album { id: a.id }, &title);
-                    }
-                    Kind::Artist => {
-                        let name = self.cat.artist_name(h.id).to_string();
-                        let ar = &self.cat.artists[h.id];
-                        let g = ar.main_genre.clone();
-                        let aid = ar.id;
-                        let qid = ar.qobuz_id.clone();
-                        let n_albums = self.cat.albums.iter().filter(|a| a.artist_id == h.id).count();
-                        let row = egui::Frame::none()
-                            .fill(PANEL)
-                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                            .rounding(egui::Rounding::same(4.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .add(
-                                            egui::Label::new(egui::RichText::new(name.clone()).size(13.5).color(TEXT))
-                                                .sense(egui::Sense::click()),
-                                        )
-                                        .on_hover_text(format!(
-                                            "qobuz artist {qid} · catalogue #{aid} — click, or use the row's menu, to open the artist page"
-                                        ))
-                                        .clicked()
-                                    {
-                                        open_artist = Some(aid);
-                                    }
-                                    ui.label(egui::RichText::new(format!("· Artist · {g} · {n_albums} albums")).size(11.5).color(TEXT_DIM));
-                                    ui.label(egui::RichText::new(format!("score {:.2}", h.score)).size(11.0).color(ACCENT_DIM));
-                                    if ui.small_button("Open").clicked() {
-                                        open_artist = Some(aid);
-                                    }
-                                });
-                            });
-                        self.row_gesture(ui, &row.response, MenuTarget::Artist { id: aid }, &name);
-                    }
-                    Kind::Playlist => {
-                        let p = self.cat.playlists[h.id].clone();
-                        let title = p.title.clone();
-                        let row = egui::Frame::none()
-                            .fill(PANEL)
-                            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                            .rounding(egui::Rounding::same(4.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    highlighted(ui, &p.title, &self.query, 13.5, TEXT);
-                                    ui.label(egui::RichText::new(format!("· Playlist · {} · {} tracks", p.tag, p.track_ids.len())).size(11.5).color(TEXT_DIM));
-                                    if ui.small_button("Play").clicked() {
-                                        self.set_queue(p.track_ids.clone(), vec![false; p.track_ids.len()]);
-                                        if let Some(f) = p.track_ids.first() {
-                                            play = Some(*f);
-                                        }
-                                    }
-                                });
-                            });
-                        self.row_gesture(ui, &row.response, MenuTarget::Playlist { id: p.id }, &title);
+                        });
                     }
                 }
-            }
-        });
-        if let Some(a) = open_artist {
-            self.open_artist = Some(a);
-            self.open_album = None;
-            self.view = View::Discover;
+
+                if page.is_empty() && self.remote.is_none() {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(format!("Unable to find « {} »", self.query))
+                            .size(12.5)
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new("Check spelling or use other key words.")
+                            .size(11.0)
+                            .color(TEXT_DIM),
+                    );
+                }
+            });
+
+        if let Some(qid) = actions.highlight.take() {
+            self.highlight_track = Some(qid);
         }
-        if let Some(id) = play {
+        if let Some(qid) = actions.play_after.take() {
+            self.play_after_merge = Some(qid.clone());
+            self.highlight_track = Some(qid);
+        }
+        if let Some(id) = actions.play.take() {
             self.play_track(id, false, PlaySource::Search);
         }
-        if let Some(id) = fav {
-            self.toggle_favourite(id);
+        if let Some((qid, c)) = actions.album.take() {
+            self.open_album_qid(&qid, c);
         }
-        if let Some(a) = open {
-            self.open_album = Some(a);
-            self.view = View::Discover;
+        if let Some((qid, c)) = actions.artist.take() {
+            self.open_artist_qid(&qid, c);
+        }
+        if let Some(id) = actions.playlist.take() {
+            if let Some(p) = self.cat.playlists.get(id).cloned() {
+                if !p.track_ids.is_empty() {
+                    self.set_queue(p.track_ids.clone(), vec![false; p.track_ids.len()]);
+                    self.play_track(p.track_ids[0], false, PlaySource::Library);
+                }
+            }
+        }
+    }
+
+    /// Sort, genre, author and kind, folded into one "Filters" row so the
+    /// results keep the page instead of being pushed below a wall of chips.
+    fn search_filters(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new("Filters")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("sort").size(11.5).color(TEXT_DIM));
+                    for s in Sort::ALL {
+                        let r = ui
+                            .selectable_label(self.sort == s, s.label())
+                            .on_hover_text(format!("the original's own identifier: {}", s.key()));
+                        if r.clicked() {
+                            self.sort = s;
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .selectable_label(self.kind_filter.is_none(), "all kinds")
+                        .clicked()
+                    {
+                        self.kind_filter = None;
+                    }
+                    for k in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
+                        if ui
+                            .selectable_label(self.kind_filter == Some(k), k.label())
+                            .clicked()
+                        {
+                            self.kind_filter = if self.kind_filter == Some(k) {
+                                None
+                            } else {
+                                Some(k)
+                            };
+                        }
+                    }
+                });
+                if !self.genre_chips.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("{}s:", FACET_DIMENSIONS[2]))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                        if ui
+                            .selectable_label(self.genre_filter.is_none(), "all")
+                            .clicked()
+                        {
+                            self.genre_filter = None;
+                        }
+                        for (g, n) in self.genre_chips.clone() {
+                            let sel = self.genre_filter.as_deref() == Some(g.as_str());
+                            if ui.selectable_label(sel, format!("{g} ({n})")).clicked() {
+                                self.genre_filter = if sel { None } else { Some(g) };
+                            }
+                        }
+                    });
+                }
+                if !self.author_chips.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("{}s:", FACET_DIMENSIONS[1]))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                        for (a, n) in self.author_chips.clone() {
+                            if ui.selectable_label(false, format!("{a} ({n})")).clicked() {
+                                self.query = a;
+                                let now_ms = (ui.input(|i| i.time) * 1000.0) as u64;
+                                self.on_query_edited(now_ms);
+                            }
+                        }
+                    });
+                }
+            });
+    }
+
+    fn search_top_card(&mut self, ui: &mut egui::Ui, top: &Ranked, actions: &mut SearchActions) {
+        let c = &top.candidate;
+        let inner = egui::Frame::none()
+            .fill(PANEL_HI)
+            .rounding(egui::Rounding::same(10.0))
+            .inner_margin(egui::Margin::same(12.0))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    art(
+                        ui,
+                        &self.covers,
+                        egui::vec2(92.0, 92.0),
+                        seed_of(&c.id),
+                        c.hires,
+                        c.cover.as_deref(),
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("TOP RESULT").size(10.5).color(ACCENT));
+                        ui.label(
+                            egui::RichText::new(&c.title)
+                                .size(22.0)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        let join = |a: &str, b: &str| {
+                            if a.is_empty() {
+                                b.to_string()
+                            } else if b.is_empty() {
+                                a.to_string()
+                            } else {
+                                format!("{a} · {b}")
+                            }
+                        };
+                        let sub = match c.kind {
+                            Kind::Track => join(
+                                &c.artist,
+                                if c.album.is_empty() {
+                                    "track"
+                                } else {
+                                    &c.album
+                                },
+                            ),
+                            Kind::Album => join(&c.artist, &c.genre),
+                            Kind::Artist => join("Artist", &c.genre),
+                            Kind::Playlist => join("Playlist", &c.artist),
+                        };
+                        ui.label(egui::RichText::new(sub).size(12.5).color(TEXT_DIM));
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(c.kind.label())
+                                    .size(11.0)
+                                    .color(ACCENT_DIM),
+                            );
+                            if c.in_library {
+                                ui.label(
+                                    egui::RichText::new("in library").size(10.5).color(ACCENT),
+                                );
+                            }
+                            if c.hires {
+                                ui.label(egui::RichText::new("Hi-Res").size(10.5).color(ACCENT));
+                            }
+                            if c.duration_s > 0 {
+                                ui.label(
+                                    egui::RichText::new(Catalog::fmt_duration(c.duration_s))
+                                        .size(10.5)
+                                        .color(TEXT_DIM),
+                                );
+                            }
+                        });
+                    });
+                });
+            });
+        let rect = inner.response.rect;
+        let resp = ui.interact(
+            rect,
+            egui::Id::new(("search-top", &c.id)),
+            egui::Sense::click(),
+        );
+        if resp.hovered() {
+            ui.painter().rect_stroke(
+                rect,
+                egui::Rounding::same(10.0),
+                egui::Stroke::new(1.0_f32, ACCENT),
+            );
+        }
+        if resp.clicked() {
+            open_candidate_action(c, actions);
+        }
+    }
+
+    fn search_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        title: &str,
+        kind: Kind,
+        items: &[Ranked],
+        cap: usize,
+        salt: u64,
+        actions: &mut SearchActions,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label(section(title));
+            ui.label(
+                egui::RichText::new(format!("{}", items.len()))
+                    .size(11.0)
+                    .color(TEXT_DIM),
+            );
+            if cap != usize::MAX && items.len() > cap && ui.small_button("Show all").clicked() {
+                self.kind_filter = Some(kind);
+            }
+        });
+        for (i, item) in items.iter().take(cap.min(items.len())).enumerate() {
+            self.search_result_row(ui, item, salt + i as u64, actions);
+        }
+        ui.add_space(6.0);
+    }
+
+    /// One result row. The whole row is the target — a left click opens the
+    /// record, a right-click or a held press opens its menu — the two things the
+    /// person asked a result to do. `Frame::show` responses only carry
+    /// `Sense::hover()` in egui 0.29, so the click comes from an explicit
+    /// `ui.interact` over the row's rectangle.
+    fn search_result_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        item: &Ranked,
+        salt: u64,
+        actions: &mut SearchActions,
+    ) {
+        let c = &item.candidate;
+        let target = match c.kind {
+            Kind::Track => c.library_id.map(|id| MenuTarget::Track { id }),
+            Kind::Album => c.library_id.map(|id| MenuTarget::Album { id }),
+            Kind::Artist => c.library_id.map(|id| MenuTarget::Artist { id }),
+            Kind::Playlist => c.library_id.map(|id| MenuTarget::Playlist { id }),
+        }
+        .or_else(|| Some(MenuTarget::Remote {
+            kind: c.kind,
+            id: c.id.clone(),
+            album_id: c.album_id.clone(),
+            title: c.title.clone(),
+            artist: c.artist.clone(),
+            genre: c.genre.clone(),
+            cover: c.cover.clone(),
+        }));
+        let mut play = false;
+        let row = egui::Frame::none()
+            .fill(PANEL)
+            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+            .rounding(egui::Rounding::same(5.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let _ = art(
+                        ui,
+                        &self.covers,
+                        egui::vec2(38.0, 38.0),
+                        seed_of(&c.id),
+                        c.hires,
+                        c.cover.as_deref(),
+                    );
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            highlighted(ui, &c.title, &self.query, 13.5, TEXT);
+                            if c.in_library {
+                                ui.label(
+                                    egui::RichText::new("in library").size(10.0).color(ACCENT),
+                                );
+                            }
+                            if c.hires {
+                                ui.label(egui::RichText::new("Hi-Res").size(9.5).color(ACCENT));
+                            }
+                            if c.kind == Kind::Track && c.duration_s > 0 {
+                                ui.label(
+                                    egui::RichText::new(Catalog::fmt_duration(c.duration_s))
+                                        .size(10.5)
+                                        .color(TEXT_DIM),
+                                );
+                            }
+                        });
+                        let sub = if c.artist.is_empty() {
+                            c.genre.clone()
+                        } else if c.album.is_empty() || c.kind != Kind::Track {
+                            if c.artist == c.title {
+                                String::new()
+                            } else {
+                                c.artist.clone()
+                            }
+                        } else {
+                            format!("{} · {}", c.artist, c.album)
+                        };
+                        if !sub.is_empty() {
+                            ui.label(egui::RichText::new(sub).size(11.0).color(TEXT_DIM));
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(c.kind.label())
+                                .size(10.0)
+                                .color(ACCENT_DIM),
+                        );
+                        if c.kind == Kind::Track && ui.small_button("▶").clicked() {
+                            play = true;
+                        }
+                    });
+                });
+            });
+        let rect = row.response.rect;
+        let resp = ui.interact(
+            rect,
+            egui::Id::new(("search-row", salt)),
+            egui::Sense::click(),
+        );
+        if resp.hovered() {
+            ui.painter().rect_stroke(
+                rect,
+                egui::Rounding::same(5.0),
+                egui::Stroke::new(1.0_f32, ACCENT),
+            );
+        }
+        if let Some(target) = target {
+            self.row_gesture(ui, &resp, target, &c.title);
+        }
+        if play {
+            play_candidate_action(c, actions);
+        } else if resp.clicked() {
+            open_candidate_action(c, actions);
         }
     }
 
@@ -4737,18 +6425,13 @@ impl ResonanceApp {
         // wheel remembers which one is up.
         let covers = &self.covers;
         let state = &mut self.quick_pick;
-        let action = crate::dial::quick_pick(
-            ui,
-            state,
-            &items,
-            side,
-            dial_look(),
-            &|item| item.cover.as_deref().and_then(|url| covers.remote(url)),
-        );
+        let action = crate::dial::quick_pick(ui, state, &items, side, dial_look(), &|item| {
+            item.cover.as_deref().and_then(|url| covers.remote(url))
+        });
         match action {
             crate::dial::DialAction::None => {}
             crate::dial::DialAction::Play(album) => self.play_album(album),
-            crate::dial::DialAction::Open(album) => self.open_album = Some(album),
+            crate::dial::DialAction::Open(album) => self.open_album_page(album),
             crate::dial::DialAction::ReplaceSuggestion(album) => self.replace_suggestion(album),
         }
     }
@@ -4775,8 +6458,16 @@ impl ResonanceApp {
                     meta: format!(
                         "{} · {}{} · {size}",
                         a.year,
-                        if a.genre.is_empty() { "—" } else { a.genre.as_str() },
-                        if kind == "album" { String::new() } else { format!(" · {kind}") },
+                        if a.genre.is_empty() {
+                            "—"
+                        } else {
+                            a.genre.as_str()
+                        },
+                        if kind == "album" {
+                            String::new()
+                        } else {
+                            format!(" · {kind}")
+                        },
                     ),
                     why: crate::taste_text::first_reason(&s.reasons),
                     stretch: s.exploratory,
@@ -4826,7 +6517,19 @@ impl ResonanceApp {
             None => format!("{total} item{}", if total == 1 { "" } else { "s" }),
         };
         ui.horizontal_wrapped(|ui| {
-            if transport_button(ui, if buffering { "buffering" } else if self.playing { "pause" } else { "play" }, true).clicked() {
+            if transport_button(
+                ui,
+                if buffering {
+                    "buffering"
+                } else if self.playing {
+                    "pause"
+                } else {
+                    "play"
+                },
+                true,
+            )
+            .clicked()
+            {
                 self.playing = !self.playing;
                 if self.playing {
                     self.audio.resume();
@@ -4857,7 +6560,11 @@ impl ResonanceApp {
                 self.queue_clear();
             }
             let suggest_count = self.suggestions.len();
-            if suggest_count > 0 && ui.button(format!("Queue the For you playlist ({suggest_count})")).clicked() {
+            if suggest_count > 0
+                && ui
+                    .button(format!("Queue the For you playlist ({suggest_count})"))
+                    .clicked()
+            {
                 let ids: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
                 let flags = vec![true; ids.len()];
                 self.set_queue(ids.clone(), flags);
@@ -4869,7 +6576,11 @@ impl ResonanceApp {
         });
         if !self.queue_status.is_empty() {
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(self.queue_status.clone()).size(11.0).color(ACCENT_DIM));
+            ui.label(
+                egui::RichText::new(self.queue_status.clone())
+                    .size(11.0)
+                    .color(ACCENT_DIM),
+            );
         }
         ui.add_space(8.0);
 
@@ -4877,7 +6588,11 @@ impl ResonanceApp {
             // The original's own empty states for a queue with nothing in it:
             // `player_history_empty_title` = "Nothing here yet." and
             // `error_message_end_of_playlist` = "Nothing else is queued up".
-            ui.label(egui::RichText::new("Nothing here yet.").size(13.0).color(TEXT));
+            ui.label(
+                egui::RichText::new("Nothing here yet.")
+                    .size(13.0)
+                    .color(TEXT),
+            );
             ui.label(
                 egui::RichText::new(
                     "Nothing else is queued up — play something from a shelf, or use a row's menu to add it here.",
@@ -5157,8 +6872,7 @@ impl ResonanceApp {
             .collect();
         ui.horizontal(|ui| {
             if ui.button("‹ back").clicked() {
-                self.open_artist = None;
-                self.open_album = None;
+                self.go_back();
             }
             ui.label(
                 egui::RichText::new(&artist.name)
@@ -5180,10 +6894,16 @@ impl ResonanceApp {
         });
         ui.horizontal(|ui| {
             if ui.button("Play their tracks").clicked() {
-                self.apply_menu_action(MenuAction::PlayArtist, MenuTarget::Artist { id: artist_id });
+                self.apply_menu_action(
+                    MenuAction::PlayArtist,
+                    MenuTarget::Artist { id: artist_id },
+                );
             }
             if ui.button("Add their tracks to the queue").clicked() {
-                self.apply_menu_action(MenuAction::QueueArtist, MenuTarget::Artist { id: artist_id });
+                self.apply_menu_action(
+                    MenuAction::QueueArtist,
+                    MenuTarget::Artist { id: artist_id },
+                );
             }
             if ui
                 .button("menu")
@@ -5191,7 +6911,11 @@ impl ResonanceApp {
                 .clicked()
             {
                 let at = ui.min_rect().left_top();
-                self.open_menu(MenuTarget::Artist { id: artist_id }, artist.name.clone(), at);
+                self.open_menu(
+                    MenuTarget::Artist { id: artist_id },
+                    artist.name.clone(),
+                    at,
+                );
             }
         });
         ui.add_space(8.0);
@@ -5199,16 +6923,27 @@ impl ResonanceApp {
         for a in &albums {
             let album = self.cat.albums[*a].clone();
             ui.horizontal(|ui| {
-                art(ui, &self.covers, egui::vec2(46.0, 40.0), album.id, album.hires, album.cover.as_deref());
+                art(
+                    ui,
+                    &self.covers,
+                    egui::vec2(46.0, 40.0),
+                    album.id,
+                    album.hires,
+                    album.cover.as_deref(),
+                );
                 if ui
                     .add(
-                        egui::Label::new(egui::RichText::new(album.title.clone()).size(13.5).color(TEXT))
-                            .sense(egui::Sense::click()),
+                        egui::Label::new(
+                            egui::RichText::new(album.title.clone())
+                                .size(13.5)
+                                .color(TEXT),
+                        )
+                        .sense(egui::Sense::click()),
                     )
                     .on_hover_text("Open the release.")
                     .clicked()
                 {
-                    self.open_album = Some(album.id);
+                    self.open_album_page(album.id);
                 }
                 ui.label(
                     egui::RichText::new(format!(
@@ -5267,10 +7002,7 @@ impl ResonanceApp {
     /// What the wheel is showing, and where each entry came from — the same
     /// honesty the shelves carry, in one line.
     fn quick_pick_lead(&mut self, ui: &mut egui::Ui, maxw: f32) {
-        let on_wheel = self
-            .album_suggestions
-            .len()
-            .min(crate::dial::DIAL_SLEEVES);
+        let on_wheel = self.album_suggestions.len().min(crate::dial::DIAL_SLEEVES);
         wrapped(ui,
             &format!(
                 "{} of the {} releases on the shelf ride the wheel at once ({}) · whole releases, not single tracks · each scored on its strongest fit, one release per artist, and a record you do not already hold comes first · up to {}% of each batch is a deliberate stretch, and only ever from music you have not listened to",
@@ -5473,9 +7205,7 @@ impl ResonanceApp {
                     self.queue_status = format!("Added to queue. (item {})", at + 1);
                 }
                 if let Some(a) = open_album {
-                    self.open_album = Some(a);
-                    self.open_artist = None;
-                    self.view = View::Discover;
+                    self.open_album_page(a);
                 }
             }
             if let Some(by) = step {
@@ -5629,7 +7359,12 @@ impl ResonanceApp {
                 ui.vertical(|ui| {
                     ui.set_min_width(300.0);
                     ui.set_max_width(360.0);
-                    ui.label(egui::RichText::new("TASTE PROFILE").size(12.0).strong().color(TEXT));
+                    ui.label(
+                        egui::RichText::new("TASTE PROFILE")
+                            .size(12.0)
+                            .strong()
+                            .color(TEXT),
+                    );
                     ui.label(
                         egui::RichText::new(format!(
                             "{} plays · {} in the rolling {} day window",
@@ -5672,7 +7407,11 @@ impl ResonanceApp {
                     }
                     ui.add_space(6.0);
                     if let Some((era, w)) = profile.top_era() {
-                        ui.label(egui::RichText::new(format!("strongest era: {era}s ({:.2})", w)).size(11.5).color(TEXT_DIM));
+                        ui.label(
+                            egui::RichText::new(format!("strongest era: {era}s ({:.2})", w))
+                                .size(11.5)
+                                .color(TEXT_DIM),
+                        );
                     }
                 });
             });
@@ -5822,11 +7561,19 @@ impl ResonanceApp {
     /// shareable with nobody signed in. A top strip carries the way back; the
     /// body is below it.
     fn settings_screen(&mut self, ctx: &egui::Context) {
-        let back = if self.qobuz.is_some() { "Back to Discover" } else { "Back to sign-in" };
+        let back = if self.qobuz.is_some() {
+            "Back to Discover"
+        } else {
+            "Back to sign-in"
+        };
         let mut go_back = false;
         egui::TopBottomPanel::top("settings-top")
             .exact_height(58.0)
-            .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(16.0, 10.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(16.0, 10.0)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
@@ -5843,11 +7590,17 @@ impl ResonanceApp {
                 });
             });
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin::symmetric(24.0, 18.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(24.0, 18.0)),
+            )
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                    self.settings_body(ui);
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        self.settings_body(ui);
+                    });
             });
         if go_back {
             self.view = View::Discover;
@@ -5936,24 +7689,69 @@ impl ResonanceApp {
             .show(ui, |ui| {
                 ui.set_max_width(maxw);
                 let mut c = false;
-                c |= tuning_slider(ui, "stretch share", &mut self.settings.tuning.exploration_share, 0.0..=resonance_taste::MAX_EXPLORATION,
-                    "How much of each batch is drawn from outside your profile, up to all of it.");
-                c |= tuning_slider(ui, "novelty bonus", &mut self.settings.tuning.novelty_weight, 0.0..=1.0,
-                    "How strongly an unfamiliar artist or genre is rewarded.");
-                c |= tuning_slider(ui, "already-played penalty", &mut self.settings.tuning.already_played_penalty, 0.0..=1.0,
-                    "How hard a track you have already played is pushed down the list.");
-                c |= tuning_slider(ui, "upstream bonus (track)", &mut self.settings.tuning.upstream_track_bonus, 0.0..=1.5,
-                    "The bonus for a track from Qobuz that your library does not hold.");
-                c |= tuning_slider(ui, "diversity weight", &mut self.settings.tuning.diversity_weight, 0.0..=1.5,
-                    "How strongly a pick is pushed away from the ones already chosen.");
-                c |= tuning_slider(ui, "upstream bonus (album)", &mut self.settings.tuning.album_upstream_bonus, 0.0..=1.5,
-                    "The bonus for a whole release your library does not hold.");
-                c |= tuning_slider(ui, "album already-played penalty", &mut self.settings.tuning.album_already_played_penalty, 0.0..=1.0,
-                    "How hard a release whose tracks are worn out is pushed down the album shelf.");
-                c |= tuning_count(ui, "max tracks per artist", &mut self.settings.tuning.max_per_artist, 1..=5,
-                    "The most tracks by one artist a track batch may hold.");
-                c |= tuning_count(ui, "max albums per artist", &mut self.settings.tuning.max_albums_per_artist, 1..=3,
-                    "The most releases by one artist an album batch may hold.");
+                c |= tuning_slider(
+                    ui,
+                    "stretch share",
+                    &mut self.settings.tuning.exploration_share,
+                    0.0..=resonance_taste::MAX_EXPLORATION,
+                    "How much of each batch is drawn from outside your profile, up to all of it.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "novelty bonus",
+                    &mut self.settings.tuning.novelty_weight,
+                    0.0..=1.0,
+                    "How strongly an unfamiliar artist or genre is rewarded.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "already-played penalty",
+                    &mut self.settings.tuning.already_played_penalty,
+                    0.0..=1.0,
+                    "How hard a track you have already played is pushed down the list.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "upstream bonus (track)",
+                    &mut self.settings.tuning.upstream_track_bonus,
+                    0.0..=1.5,
+                    "The bonus for a track from Qobuz that your library does not hold.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "diversity weight",
+                    &mut self.settings.tuning.diversity_weight,
+                    0.0..=1.5,
+                    "How strongly a pick is pushed away from the ones already chosen.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "upstream bonus (album)",
+                    &mut self.settings.tuning.album_upstream_bonus,
+                    0.0..=1.5,
+                    "The bonus for a whole release your library does not hold.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "album already-played penalty",
+                    &mut self.settings.tuning.album_already_played_penalty,
+                    0.0..=1.0,
+                    "How hard a release whose tracks are worn out is pushed down the album shelf.",
+                );
+                c |= tuning_count(
+                    ui,
+                    "max tracks per artist",
+                    &mut self.settings.tuning.max_per_artist,
+                    1..=5,
+                    "The most tracks by one artist a track batch may hold.",
+                );
+                c |= tuning_count(
+                    ui,
+                    "max albums per artist",
+                    &mut self.settings.tuning.max_albums_per_artist,
+                    1..=3,
+                    "The most releases by one artist an album batch may hold.",
+                );
                 if c {
                     self.settings.active.clear();
                     self.settings_changed();
@@ -5974,7 +7772,13 @@ impl ResonanceApp {
                     .settings
                     .templates
                     .iter()
-                    .map(|t| (t.name.clone(), t.note.clone(), t.name == self.settings.active))
+                    .map(|t| {
+                        (
+                            t.name.clone(),
+                            t.note.clone(),
+                            t.name == self.settings.active,
+                        )
+                    })
                     .collect();
                 let mut apply: Option<String> = None;
                 let mut remove: Option<String> = None;
@@ -6011,7 +7815,11 @@ impl ResonanceApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("save the settings above as").size(11.5).color(TEXT));
+                    ui.label(
+                        egui::RichText::new("save the settings above as")
+                            .size(11.5)
+                            .color(TEXT),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut self.template_name)
                             .desired_width(170.0)
@@ -6217,23 +8025,37 @@ impl ResonanceApp {
             "Everything on this screen is read from your Qobuz account — your saved tracks, albums and followed artists (favorite/getUserFavorites) and your playlists (playlist/getUserPlaylists) — plus the plays recorded here.",
             12.0, TEXT_DIM, maxw);
         if !self.library_status.is_empty() {
-            ui.label(egui::RichText::new(self.library_status.clone()).size(11.5).color(ACCENT_DIM));
+            ui.label(
+                egui::RichText::new(self.library_status.clone())
+                    .size(11.5)
+                    .color(ACCENT_DIM),
+            );
         }
         ui.add_space(8.0);
 
         if self.lib_state == LibState::Loading {
-            ui.label(egui::RichText::new("reading your Qobuz library…").size(12.0).color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new("reading your Qobuz library…")
+                    .size(12.0)
+                    .color(TEXT_DIM),
+            );
             return;
         }
 
         // -- saved tracks ----------------------------------------------------
         let saved = self.library.tracks.clone();
-        ui.label(egui::RichText::new(format!("SAVED TRACKS ({})", saved.len())).size(12.0).color(TEXT_DIM));
+        ui.label(
+            egui::RichText::new(format!("SAVED TRACKS ({})", saved.len()))
+                .size(12.0)
+                .color(TEXT_DIM),
+        );
         if saved.is_empty() {
             ui.label(
-                egui::RichText::new("nothing saved on the account yet — a Qobuz result's ♡ save button adds one")
-                    .size(12.0)
-                    .color(TEXT_DIM),
+                egui::RichText::new(
+                    "nothing saved on the account yet — a Qobuz result's ♡ save button adds one",
+                )
+                .size(12.0)
+                .color(TEXT_DIM),
             );
         } else {
             let mut play: Option<usize> = None;
@@ -6249,17 +8071,44 @@ impl ResonanceApp {
                             .rounding(egui::Rounding::same(3.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    art(ui, &self.covers, egui::vec2(26.0, 26.0), seed_of(&t.id), t.hires, t.cover.as_deref());
-                                    ui.label(egui::RichText::new(t.title.clone()).size(12.5).color(TEXT));
-                                    ui.label(egui::RichText::new(format!("— {}", t.artist)).size(11.5).color(TEXT_DIM));
-                                    ui.label(egui::RichText::new(t.album.clone()).size(11.0).color(TEXT_DIM));
+                                    art(
+                                        ui,
+                                        &self.covers,
+                                        egui::vec2(26.0, 26.0),
+                                        seed_of(&t.id),
+                                        t.hires,
+                                        t.cover.as_deref(),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(t.title.clone()).size(12.5).color(TEXT),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("— {}", t.artist))
+                                            .size(11.5)
+                                            .color(TEXT_DIM),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(t.album.clone())
+                                            .size(11.0)
+                                            .color(TEXT_DIM),
+                                    );
                                     if t.genre.is_empty() {
-                                        ui.label(egui::RichText::new("no genre").size(10.5).color(TEXT_DIM));
+                                        ui.label(
+                                            egui::RichText::new("no genre")
+                                                .size(10.5)
+                                                .color(TEXT_DIM),
+                                        );
                                     } else {
-                                        ui.label(egui::RichText::new(t.genre.clone()).size(10.5).color(TEXT_DIM));
+                                        ui.label(
+                                            egui::RichText::new(t.genre.clone())
+                                                .size(10.5)
+                                                .color(TEXT_DIM),
+                                        );
                                     }
                                     if t.hires {
-                                        ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
+                                        ui.label(
+                                            egui::RichText::new("Hi-Res").size(10.0).color(ACCENT),
+                                        );
                                     }
                                     let idx = self.cat.index_of_qobuz_track(&t.id);
                                     if idx.is_some() && ui.small_button("Play").clicked() {
@@ -6298,9 +8147,20 @@ impl ResonanceApp {
         );
         for a in albums.iter().take(24) {
             ui.horizontal(|ui| {
-                art(ui, &self.covers, egui::vec2(30.0, 30.0), seed_of(&a.id), a.hires, a.cover.as_deref());
+                art(
+                    ui,
+                    &self.covers,
+                    egui::vec2(30.0, 30.0),
+                    seed_of(&a.id),
+                    a.hires,
+                    a.cover.as_deref(),
+                );
                 ui.label(egui::RichText::new(a.title.clone()).size(13.0).color(TEXT));
-                ui.label(egui::RichText::new(format!("— {}", a.artist)).size(11.5).color(TEXT_DIM));
+                ui.label(
+                    egui::RichText::new(format!("— {}", a.artist))
+                        .size(11.5)
+                        .color(TEXT_DIM),
+                );
                 // The release's own size, straight from Qobuz's album object:
                 // never the number of its tracks this app happens to hold. A
                 // twelve-track record of which one track is saved here used to
@@ -6329,13 +8189,25 @@ impl ResonanceApp {
         }
         ui.add_space(10.0);
         let followed = self.library.artists.clone();
-        ui.label(egui::RichText::new(format!("ARTISTS YOU FOLLOW ({})", followed.len())).size(12.0).color(TEXT_DIM));
+        ui.label(
+            egui::RichText::new(format!("ARTISTS YOU FOLLOW ({})", followed.len()))
+                .size(12.0)
+                .color(TEXT_DIM),
+        );
         if followed.is_empty() {
-            ui.label(egui::RichText::new("no artists followed on the account").size(12.0).color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new("no artists followed on the account")
+                    .size(12.0)
+                    .color(TEXT_DIM),
+            );
         } else {
             ui.horizontal_wrapped(|ui| {
                 for a in followed.iter().take(40) {
-                    ui.label(egui::RichText::new(format!("{} ({})", a.name, a.albums_count)).size(11.5).color(TEXT));
+                    ui.label(
+                        egui::RichText::new(format!("{} ({})", a.name, a.albums_count))
+                            .size(11.5)
+                            .color(TEXT),
+                    );
                 }
             });
         }
@@ -6343,16 +8215,36 @@ impl ResonanceApp {
         // -- the account's playlists -------------------------------------------
         ui.add_space(12.0);
         let lists = self.library.playlists.clone();
-        ui.label(egui::RichText::new(format!("YOUR PLAYLISTS ({})", lists.len())).size(12.0).color(TEXT_DIM));
+        ui.label(
+            egui::RichText::new(format!("YOUR PLAYLISTS ({})", lists.len()))
+                .size(12.0)
+                .color(TEXT_DIM),
+        );
         if lists.is_empty() {
-            ui.label(egui::RichText::new("no playlists on the account").size(12.0).color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new("no playlists on the account")
+                    .size(12.0)
+                    .color(TEXT_DIM),
+            );
         }
         let mut play_list: Option<(Vec<usize>, usize)> = None;
         for p in lists.iter().take(24) {
             ui.horizontal(|ui| {
-                art(ui, &self.covers, egui::vec2(30.0, 30.0), seed_of(&p.id), false, p.cover.as_deref());
+                art(
+                    ui,
+                    &self.covers,
+                    egui::vec2(30.0, 30.0),
+                    seed_of(&p.id),
+                    false,
+                    p.cover.as_deref(),
+                );
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(p.title.clone()).size(14.0).strong().color(TEXT));
+                    ui.label(
+                        egui::RichText::new(p.title.clone())
+                            .size(14.0)
+                            .strong()
+                            .color(TEXT),
+                    );
                     ui.label(
                         egui::RichText::new(format!("{} · {} tracks", p.owner, p.tracks_count))
                             .size(11.0)
@@ -6383,7 +8275,11 @@ impl ResonanceApp {
         ui.add_space(14.0);
         let seeds = self.history.iter().filter(|e| e.is_library_seed()).count();
         let played = self.history.iter().filter(|e| !e.is_library_seed()).count();
-        ui.label(egui::RichText::new(format!("PLAYED HERE ({played})")).size(12.0).color(TEXT_DIM));
+        ui.label(
+            egui::RichText::new(format!("PLAYED HERE ({played})"))
+                .size(12.0)
+                .color(TEXT_DIM),
+        );
         ui.label(
             egui::RichText::new(format!(
                 "{seeds} records from your Qobuz library also seed the taste profile; plays here are added on top of them."
@@ -6411,23 +8307,46 @@ impl ResonanceApp {
                 )
             })
             .collect();
-        egui::ScrollArea::vertical().id_salt("hist").auto_shrink([false; 2]).show(ui, |ui| {
-            for (id, age, done, src) in rows.drain(..) {
-                let t = &self.cat.tracks[id];
-                let cover = t.cover.clone();
-                ui.horizontal(|ui| {
-                    let _ = art(ui, &self.covers, egui::vec2(18.0, 18.0), t.album_id, false, cover.as_deref());
-                    ui.label(egui::RichText::new(format!("{:>6}", format!("{}m", age / 60))).size(11.0).color(TEXT_DIM).monospace());
-                    ui.label(egui::RichText::new(t.title.clone()).size(12.5).color(TEXT));
-                    ui.label(egui::RichText::new(self.cat.artist_name(t.artist_id).to_string()).size(11.5).color(TEXT_DIM));
-                    ui.label(egui::RichText::new(format!("{} · {}", t.genre, t.label)).size(11.0).color(TEXT_DIM));
-                    ui.label(egui::RichText::new(src).size(10.5).color(ACCENT_DIM));
-                    if done {
-                        ui.label(egui::RichText::new("finished").size(10.5).color(TEXT_DIM));
-                    }
-                });
-            }
-        });
+        egui::ScrollArea::vertical()
+            .id_salt("hist")
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                for (id, age, done, src) in rows.drain(..) {
+                    let t = &self.cat.tracks[id];
+                    let cover = t.cover.clone();
+                    ui.horizontal(|ui| {
+                        let _ = art(
+                            ui,
+                            &self.covers,
+                            egui::vec2(18.0, 18.0),
+                            t.album_id,
+                            false,
+                            cover.as_deref(),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("{:>6}", format!("{}m", age / 60)))
+                                .size(11.0)
+                                .color(TEXT_DIM)
+                                .monospace(),
+                        );
+                        ui.label(egui::RichText::new(t.title.clone()).size(12.5).color(TEXT));
+                        ui.label(
+                            egui::RichText::new(self.cat.artist_name(t.artist_id).to_string())
+                                .size(11.5)
+                                .color(TEXT_DIM),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("{} · {}", t.genre, t.label))
+                                .size(11.0)
+                                .color(TEXT_DIM),
+                        );
+                        ui.label(egui::RichText::new(src).size(10.5).color(ACCENT_DIM));
+                        if done {
+                            ui.label(egui::RichText::new("finished").size(10.5).color(TEXT_DIM));
+                        }
+                    });
+                }
+            });
     }
 
     fn playlists(&mut self, ui: &mut egui::Ui) {
@@ -6439,7 +8358,10 @@ impl ResonanceApp {
                 .color(TEXT_DIM),
         );
         ui.add_space(8.0);
-        if ui.button("Turn the current batch into a playlist").clicked() {
+        if ui
+            .button("Turn the current batch into a playlist")
+            .clicked()
+        {
             let ids: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
             self.set_queue(ids.clone(), vec![true; ids.len()]);
             self.status = format!("queue now holds {} suggested tracks", ids.len());
@@ -6448,19 +8370,33 @@ impl ResonanceApp {
         let playlists = self.cat.playlists.clone();
         if playlists.is_empty() {
             ui.label(
-                egui::RichText::new("no playlists on the account — the Library screen's Refresh reads them again")
-                    .size(12.0)
-                    .color(TEXT_DIM),
+                egui::RichText::new(
+                    "no playlists on the account — the Library screen's Refresh reads them again",
+                )
+                .size(12.0)
+                .color(TEXT_DIM),
             );
         }
         for p in playlists {
             let cover = p.cover.clone();
             ui.horizontal(|ui| {
                 ui.allocate_ui(egui::vec2(34.0, 34.0), |ui| {
-                    art(ui, &self.covers, egui::vec2(30.0, 30.0), p.id + 100, false, cover.as_deref());
+                    art(
+                        ui,
+                        &self.covers,
+                        egui::vec2(30.0, 30.0),
+                        p.id + 100,
+                        false,
+                        cover.as_deref(),
+                    );
                 });
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(p.title.clone()).size(15.0).strong().color(TEXT));
+                    ui.label(
+                        egui::RichText::new(p.title.clone())
+                            .size(15.0)
+                            .strong()
+                            .color(TEXT),
+                    );
                     ui.label(
                         egui::RichText::new(format!(
                             "{} · {} tracks loaded here · {}",
@@ -6510,9 +8446,8 @@ impl ResonanceApp {
         };
         match self.finish_pasted_signin(&address) {
             Ok(note) => {
-                self.qobuz_note = format!(
-                    "{note} · handed over by the browser that finished the sign-in"
-                );
+                self.qobuz_note =
+                    format!("{note} · handed over by the browser that finished the sign-in");
             }
             Err(e) => {
                 self.qobuz_note = format!(
@@ -6558,10 +8493,9 @@ impl ResonanceApp {
                             (Ok(p), None) => {
                                 format!("signed in — session saved to {}", p.display())
                             }
-                            (Ok(p), Some(e)) => format!(
-                                "token saved to {} but user/get failed: {e}",
-                                p.display()
-                            ),
+                            (Ok(p), Some(e)) => {
+                                format!("token saved to {} but user/get failed: {e}", p.display())
+                            }
                             (Err(e), _) => {
                                 format!("signed in, but the session could not be saved: {e}")
                             }
@@ -6580,395 +8514,6 @@ impl ResonanceApp {
         }
     }
 
-    /// The live Qobuz catalogue inside the Search screen: the same
-    /// `catalog/search` the original makes, plus a signed stream URL per row.
-    /// Every call here is behind a button, so drawing a screen never goes out.
-    fn qobuz_block(&mut self, ui: &mut egui::Ui) {
-        let mut run_search = false;
-        let mut clear = false;
-        let mut stream_req: Option<(String, String)> = None;
-        let mut open_album_req: Option<(String, String)> = None;
-        let mut fav_req: Option<(String, bool)> = None;
-        let favs = self.remote_favs.clone();
-
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new("Qobuz catalogue").size(16.0).strong().color(TEXT));
-            let q = self.query.trim().to_string();
-            if ui
-                .button("Search Qobuz")
-                .on_hover_text("Ask the live catalog/search call now, without waiting for the typing to settle.")
-                .clicked()
-                && !q.is_empty()
-            {
-                run_search = true;
-            }
-            if self.remote.is_some() && ui.button("clear").clicked() {
-                clear = true;
-            }
-            let who = match &self.qobuz {
-                Some(s) => s.display_name.clone().unwrap_or_else(|| "your account".into()),
-                None => "anonymous — sign in on the Qobuz screen".into(),
-            };
-            ui.label(
-                egui::RichText::new(format!("the original app's catalog/search, live · signed in as {who}"))
-                    .size(11.0)
-                    .color(TEXT_DIM),
-            );
-        });
-        if !self.remote_status.is_empty() {
-            ui.label(egui::RichText::new(self.remote_status.clone()).size(11.0).color(ACCENT_DIM));
-        }
-
-        if run_search {
-            let q = self.query.trim().to_string();
-            // The button asks on purpose, so the debounce does not apply — but the
-            // cache still does: the same query is never put to Qobuz twice.
-            if let Some((_, r)) = self.remote_cache.iter().find(|(k, _)| k == &q) {
-                let r = r.clone();
-                self.remote_status = format!(
-                    "\"{q}\" — the same reply as before, kept here: Qobuz was not asked again"
-                );
-                self.remote = Some(r);
-            } else {
-                self.remote_search_call(&q);
-            }
-        }
-        if clear {
-            self.remote = None;
-            self.stream = None;
-            self.remote_status.clear();
-        }
-
-        if let Some(r) = self.remote.clone() {
-            egui::ScrollArea::vertical()
-                .id_salt("qobuz-remote")
-                .max_height(260.0)
-                .auto_shrink([false; 2])
-                .show(ui, |ui| {
-                    for t in &r.tracks {
-                        egui::Frame::none()
-                            .fill(PANEL)
-                            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-                            .rounding(egui::Rounding::same(3.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    if let Some(cover) = t.cover.as_deref() {
-                                        art(ui, &self.covers, egui::vec2(24.0, 24.0), seed_of(&t.id), t.hires, Some(cover));
-                                    }
-                                    ui.label(
-                                        egui::RichText::new(format!("[{}]", t.id))
-                                            .size(10.0)
-                                            .color(ACCENT_DIM)
-                                            .monospace(),
-                                    );
-                                    ui.label(egui::RichText::new(t.title.clone()).size(12.5).color(TEXT))
-                                        .on_hover_text(format!("album {}", t.album_id));
-                                    ui.label(
-                                        egui::RichText::new(format!("— {}", t.artist))
-                                            .size(11.5)
-                                            .color(TEXT_DIM),
-                                    );
-                                    ui.label(egui::RichText::new(t.album.clone()).size(11.0).color(TEXT_DIM));
-                                    ui.label(
-                                        egui::RichText::new(qobuz::fmt_duration(t.duration_s))
-                                            .size(11.0)
-                                            .color(TEXT_DIM),
-                                    );
-                                    if t.hires {
-                                        ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
-                                    }
-                                    if !t.streamable {
-                                        ui.label(
-                                            egui::RichText::new("not streamable").size(10.0).color(TEXT_DIM),
-                                        );
-                                    }
-                                    let saved = favs.contains(&t.id);
-                                    if ui
-                                        .small_button(if saved { "♥ saved" } else { "♡ save" })
-                                        .clicked()
-                                    {
-                                        fav_req = Some((t.id.clone(), !saved));
-                                    }
-                                    if ui.small_button("stream URL").clicked() {
-                                        stream_req = Some((t.id.clone(), t.title.clone()));
-                                    }
-                                });
-                            });
-                    }
-                    for a in &r.albums {
-                        ui.horizontal(|ui| {
-                            if let Some(cover) = a.cover.as_deref() {
-                                art(ui, &self.covers, egui::vec2(34.0, 34.0), seed_of(&a.id), a.hires, Some(cover));
-                            }
-                            ui.label(
-                                egui::RichText::new(format!("album [{}]", a.id))
-                                    .size(10.0)
-                                    .color(ACCENT_DIM)
-                                    .monospace(),
-                            );
-                            ui.label(egui::RichText::new(a.title.clone()).size(12.0).color(TEXT));
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "— {} · {} tracks · {}",
-                                    a.artist, a.tracks_count, a.release_date
-                                ))
-                                .size(11.0)
-                                .color(TEXT_DIM),
-                            );
-                            if a.hires {
-                                ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
-                            }
-                            if ui.small_button("tracks").clicked() {
-                                open_album_req = Some((a.id.clone(), a.title.clone()));
-                            }
-                        });
-                    }
-                    for a in &r.artists {
-                        ui.horizontal(|ui| {
-                            if let Some(cover) = a.cover.as_deref() {
-                                art(ui, &self.covers, egui::vec2(24.0, 24.0), seed_of(&a.id), false, Some(cover));
-                            }
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "artist [{}] {} · {} albums",
-                                    a.id, a.name, a.albums_count
-                                ))
-                                .size(11.5)
-                                .color(TEXT_DIM),
-                            );
-                        });
-                    }
-                    for p in &r.playlists {
-                        ui.horizontal(|ui| {
-                            if let Some(cover) = p.cover.as_deref() {
-                                art(ui, &self.covers, egui::vec2(24.0, 24.0), seed_of(&p.id), false, Some(cover));
-                            }
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "playlist [{}] {} · {} · {} tracks",
-                                    p.id, p.title, p.owner, p.tracks_count
-                                ))
-                                .size(11.5)
-                                .color(TEXT_DIM),
-                            );
-                        });
-                    }
-                    // The two groups catalog/search returns that this rebuild
-                    // used to drop. Both keys are the original's own:
-                    // SearchCatalogDtoJsonAdapter;->e (classes3.dex) writes
-                    // "stories" @0046 and "most_popular" @0052 — with the
-                    // underscore. "Top Results" is the app's own heading for the
-                    // second (string resource `search_top_results`).
-                    if !r.most_popular.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("TOP RESULTS").size(11.5).color(ACCENT))
-                            .on_hover_text("the original's own heading: search_top_results = 'Top Results'");
-                        for m in &r.most_popular {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(format!("[{}]", m.kind))
-                                        .size(10.0)
-                                        .color(ACCENT_DIM)
-                                        .monospace(),
-                                );
-                                ui.label(egui::RichText::new(m.title.clone()).size(12.0).color(TEXT));
-                                if !m.subtitle.is_empty() {
-                                    ui.label(
-                                        egui::RichText::new(format!("— {}", m.subtitle))
-                                            .size(11.0)
-                                            .color(TEXT_DIM),
-                                    );
-                                }
-                                if !m.id.is_empty() {
-                                    ui.label(
-                                        egui::RichText::new(format!("[{}]", m.id))
-                                            .size(10.0)
-                                            .color(ACCENT_DIM)
-                                            .monospace(),
-                                    );
-                                }
-                            });
-                        }
-                    }
-                    if !r.stories.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("MAGAZINE").size(11.5).color(ACCENT))
-                            .on_hover_text("the reply's stories group: search_history_story_subtitle = 'Magazine • %s'");
-                        for s in &r.stories {
-                            ui.horizontal(|ui| {
-                                if let Some(image) = s.image.as_deref() {
-                                    art(ui, &self.covers, egui::vec2(24.0, 24.0), seed_of(&s.id), false, Some(image));
-                                }
-                                ui.label(
-                                    egui::RichText::new(format!("[{}]", s.id))
-                                        .size(10.0)
-                                        .color(ACCENT_DIM)
-                                        .monospace(),
-                                );
-                                ui.label(egui::RichText::new(s.title.clone()).size(12.0).color(TEXT));
-                                // The original's own subtitle for a story:
-                                // `search_history_story_subtitle` = "Magazine • %s"
-                                if !s.rubrics.is_empty() {
-                                    ui.label(
-                                        egui::RichText::new(format!("Magazine • {}", s.rubrics))
-                                            .size(11.0)
-                                            .color(ACCENT_DIM),
-                                    );
-                                }
-                                let by = match (s.authors.is_empty(), s.display_date.is_empty()) {
-                                    (false, false) => format!("— {} · {}", s.authors, s.display_date),
-                                    (false, true) => format!("— {}", s.authors),
-                                    (true, false) => format!("— {}", s.display_date),
-                                    (true, true) => String::new(),
-                                };
-                                if !by.is_empty() {
-                                    ui.label(egui::RichText::new(by).size(11.0).color(TEXT_DIM));
-                                }
-                            });
-                            if !s.description.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(s.description.clone())
-                                        .size(11.0)
-                                        .color(TEXT_DIM),
-                                );
-                            }
-                        }
-                    }
-                    if r.tracks.is_empty()
-                        && r.albums.is_empty()
-                        && r.artists.is_empty()
-                        && r.playlists.is_empty()
-                        && r.stories.is_empty()
-                        && r.most_popular.is_empty()
-                    {
-                        // The original's own empty state, verbatim:
-                        // `search_empty_state_message` = "Unable to find « %s »",
-                        // `search_no_result_state_subtitle` = "Check spelling or
-                        // use other key words."
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new(format!("Unable to find « {} »", r.query))
-                                .size(12.5)
-                                .color(TEXT),
-                        );
-                        ui.label(
-                            egui::RichText::new("Check spelling or use other key words.")
-                                .size(11.0)
-                                .color(TEXT_DIM),
-                        );
-                    }
-                });
-        }
-
-        if let Some((id, title)) = open_album_req {
-            let api = self.api();
-            match api.album_get(&id) {
-                Ok(v) => {
-                    let mut tracks = qobuz::tracks_from_album(&v);
-                    // album/get carries the cover once; give it to each track.
-                    let cover = qobuz::cover_url(&v);
-                    for t in tracks.iter_mut() {
-                        if t.cover.is_none() {
-                            t.cover = cover.clone();
-                        }
-                    }
-                    self.remote_status =
-                        format!("album {title} — {} tracks from album/get", tracks.len());
-                    self.remote_album_title = title;
-                    self.remote_album_tracks = tracks;
-                }
-                Err(e) => self.remote_status = format!("album/get {title}: {e}"),
-            }
-        }
-        if !self.remote_album_tracks.is_empty() {
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(format!("ALBUM · {}", self.remote_album_title))
-                    .size(12.0)
-                    .color(TEXT),
-            );
-            let tracks = self.remote_album_tracks.clone();
-            for t in &tracks {
-                ui.horizontal(|ui| {
-                    if let Some(cover) = t.cover.as_deref() {
-                        art(ui, &self.covers, egui::vec2(22.0, 22.0), seed_of(&t.id), t.hires, Some(cover));
-                    }
-                    ui.label(
-                        egui::RichText::new(t.id.clone())
-                            .size(10.0)
-                            .color(ACCENT_DIM)
-                            .monospace(),
-                    );
-                    ui.label(egui::RichText::new(t.title.clone()).size(12.0).color(TEXT));
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "— {} · {}",
-                            t.artist,
-                            qobuz::fmt_duration(t.duration_s)
-                        ))
-                        .size(11.0)
-                        .color(TEXT_DIM),
-                    );
-                    if t.hires {
-                        ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
-                    }
-                    if ui.small_button("stream URL").clicked() {
-                        stream_req = Some((t.id.clone(), t.title.clone()));
-                    }
-                });
-            }
-        }
-
-        if let Some((id, add)) = fav_req {
-            let api = self.api();
-            let what = if add { "favorite/create" } else { "favorite/delete" };
-            let res = if add {
-                api.favourite_create("track_id", &id)
-            } else {
-                api.favourite_delete("track_id", &id)
-            };
-            match res {
-                Ok(()) => {
-                    if add {
-                        self.remote_favs.insert(id.clone());
-                    } else {
-                        self.remote_favs.remove(&id);
-                    }
-                    self.remote_status = format!("{what} ok · track {id}");
-                }
-                Err(e) => self.remote_status = format!("{what} track {id}: {e}"),
-            }
-        }
-
-        if let Some((id, title)) = stream_req {
-            let api = self.api();
-            self.remote_status = match api.track_file_url(&id, 7, "stream") {
-                Ok(f) => {
-                    let msg = format!("{title}: {}", f.quality_label());
-                    self.stream = Some(f);
-                    msg
-                }
-                Err(e) => format!("{title}: {e}"),
-            };
-        }
-        if let Some(f) = self.stream.clone() {
-            let shown = if f.url.chars().count() > 96 {
-                format!("{}…", f.url.chars().take(96).collect::<String>())
-            } else {
-                f.url.clone()
-            };
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(format!("signed stream · {}", f.quality_label()))
-                        .size(11.0)
-                        .color(ACCENT),
-                );
-                ui.label(egui::RichText::new(shown).size(10.0).color(TEXT_DIM).monospace())
-                    .on_hover_text(&f.url);
-            });
-        }
-    }
-
     /// The plain-language "About this build" screen.
     ///
     /// It exists because a build log leaves a reader asking four things: what
@@ -6984,7 +8529,11 @@ impl ResonanceApp {
         let mut go_back = false;
         egui::TopBottomPanel::top("about-top")
             .exact_height(58.0)
-            .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(16.0, 10.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(16.0, 10.0)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
@@ -6993,7 +8542,11 @@ impl ResonanceApp {
                             .size(22.0)
                             .color(TEXT),
                     );
-                    ui.label(egui::RichText::new("about this build").size(12.0).color(TEXT_DIM));
+                    ui.label(
+                        egui::RichText::new("about this build")
+                            .size(12.0)
+                            .color(TEXT_DIM),
+                    );
                     ui.label(
                         egui::RichText::new(format!("v{}", version::VERSION_TEXT))
                             .size(12.0)
@@ -7006,11 +8559,17 @@ impl ResonanceApp {
                 });
             });
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin::symmetric(24.0, 18.0)))
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(24.0, 18.0)),
+            )
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                    self.about_body(ui);
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| {
+                        self.about_body(ui);
+                    });
             });
         if go_back {
             self.view = View::Discover;
@@ -7110,7 +8669,11 @@ impl ResonanceApp {
         ui.add_space(14.0);
         ui.label(section("THIS COPY OF THE PROGRAM"));
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(self.version.use_line()).size(12.5).color(TEXT));
+        ui.label(
+            egui::RichText::new(self.version.use_line())
+                .size(12.5)
+                .color(TEXT),
+        );
         ui.label(
             egui::RichText::new(format!(
                 "  the record is kept in   {}",
@@ -7134,7 +8697,11 @@ impl ResonanceApp {
                         egui::RichText::new(format!("{:<9}", r.version))
                             .monospace()
                             .size(12.0)
-                            .color(if r.version == version::VERSION_TEXT { ACCENT } else { TEXT }),
+                            .color(if r.version == version::VERSION_TEXT {
+                                ACCENT
+                            } else {
+                                TEXT
+                            }),
                     );
                     ui.label(
                         egui::RichText::new(format!(
@@ -7174,11 +8741,11 @@ impl ResonanceApp {
                         .color(if is_here { ACCENT } else { TEXT }),
                 );
                 ui.label(egui::RichText::new(&r.date).size(11.5).color(TEXT_DIM));
-                ui.label(
-                    egui::RichText::new(&r.title)
-                        .size(12.5)
-                        .color(if is_here { ACCENT } else { TEXT }),
-                );
+                ui.label(egui::RichText::new(&r.title).size(12.5).color(if is_here {
+                    ACCENT
+                } else {
+                    TEXT
+                }));
                 if is_here {
                     ui.label(
                         egui::RichText::new("← you are here")
@@ -7321,7 +8888,11 @@ impl ResonanceApp {
             12.5, TEXT_DIM, w);
         ui.add_space(4.0);
         for line in crate::features::about_lines() {
-            ui.label(egui::RichText::new(format!("   ·  {line}")).size(12.0).color(TEXT));
+            ui.label(
+                egui::RichText::new(format!("   ·  {line}"))
+                    .size(12.0)
+                    .color(TEXT),
+            );
         }
         ui.add_space(6.0);
         wrapped(ui,
@@ -7339,7 +8910,11 @@ impl ResonanceApp {
             12.5, TEXT_DIM, w);
         ui.add_space(4.0);
         for line in crate::version::parity_lines() {
-            ui.label(egui::RichText::new(format!("   ·  {}", line.trim())).size(12.0).color(TEXT));
+            ui.label(
+                egui::RichText::new(format!("   ·  {}", line.trim()))
+                    .size(12.0)
+                    .color(TEXT),
+            );
         }
         ui.add_space(6.0);
         wrapped(ui,
@@ -7375,10 +8950,13 @@ impl ResonanceApp {
         let mut pw_user = std::mem::take(&mut self.pw_user);
         let mut pw_pass = std::mem::take(&mut self.pw_pass);
         let session = self.qobuz.clone();
-        let pending = self
-            .pending
-            .as_ref()
-            .map(|p| (p.redirect_uri.clone(), p.authorize_url.clone(), p.state.clone()));
+        let pending = self.pending.as_ref().map(|p| {
+            (
+                p.redirect_uri.clone(),
+                p.authorize_url.clone(),
+                p.state.clone(),
+            )
+        });
         let note = self.qobuz_note.clone();
         let stream = self.stream.clone();
         // The port this window answers a browser's return on, and whether it
@@ -7398,10 +8976,19 @@ impl ResonanceApp {
             Some(c) => format!(
                 "app_id {} · app_secret {} · private_key {}",
                 c.app_id,
-                if c.app_secret.is_empty() { "missing" } else { "found" },
-                if c.private_key.is_empty() { "missing" } else { "found" }
+                if c.app_secret.is_empty() {
+                    "missing"
+                } else {
+                    "found"
+                },
+                if c.private_key.is_empty() {
+                    "missing"
+                } else {
+                    "found"
+                }
             ),
-            None => "not read yet (read on demand — nothing is fetched while a screen is drawn)".to_string(),
+            None => "not read yet (read on demand — nothing is fetched while a screen is drawn)"
+                .to_string(),
         };
         let covers = self.covers.stats();
         let cover_dir = self.covers.dir().display().to_string();
@@ -7597,8 +9184,14 @@ mod tests {
     #[test]
     fn a_row_opens_its_menu_after_a_held_press_and_not_before() {
         let down_at = 10.0;
-        assert!(!long_press_fires(Some(down_at), down_at, true), "straight away");
-        assert!(!long_press_fires(Some(down_at), down_at + 0.2, true), "a fifth of a second");
+        assert!(
+            !long_press_fires(Some(down_at), down_at, true),
+            "straight away"
+        );
+        assert!(
+            !long_press_fires(Some(down_at), down_at + 0.2, true),
+            "a fifth of a second"
+        );
         assert!(
             !long_press_fires(Some(down_at), down_at + LONG_PRESS_S - 0.001, true),
             "just under the hold"
@@ -7607,7 +9200,10 @@ mod tests {
             long_press_fires(Some(down_at), down_at + LONG_PRESS_S, true),
             "held for the whole hold"
         );
-        assert!(long_press_fires(Some(down_at), down_at + 3.0, true), "held longer still");
+        assert!(
+            long_press_fires(Some(down_at), down_at + 3.0, true),
+            "held longer still"
+        );
         // Let go before the hold is over: no menu, just a click.
         assert!(!long_press_fires(Some(down_at), down_at + 0.4, false));
         // And with no button down at all there is nothing to fire.
@@ -7640,7 +9236,10 @@ mod tests {
         assert!(remove_queue_entry(&mut queue, &mut flags, 1));
         assert_eq!(queue, vec![4, 6]);
         assert_eq!(flags.len(), queue.len());
-        assert!(!remove_queue_entry(&mut queue, &mut flags, 9), "nothing there to remove");
+        assert!(
+            !remove_queue_entry(&mut queue, &mut flags, 9),
+            "nothing there to remove"
+        );
     }
 
     /// The queue page's groups: what is playing is "Current", what comes after it
@@ -7658,11 +9257,182 @@ mod tests {
     /// a cache of replies so the same query is never asked twice.
     #[test]
     fn the_api_brakes_are_the_numbers_the_sheet_states() {
-        assert!((SEARCH_DEBOUNCE_S - 0.4).abs() < f64::EPSILON);
+        assert!((SEARCH_DEBOUNCE_S - 0.3).abs() < f64::EPSILON);
         assert_eq!(MIN_REMOTE_QUERY, 2);
         assert_eq!(REMOTE_CACHE_QUERIES, 32);
         assert_eq!(UPSTREAM_MIN_GAP_S, 30);
         assert_eq!(SUGGESTION_PAGES_KEPT, 8);
         assert!((LONG_PRESS_S - 0.5).abs() < f64::EPSILON);
+    }
+
+    fn fixture_groups(raw: &str) -> (String, RemoteGroups) {
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let query = v
+            .get("query")
+            .and_then(|q| q.as_str())
+            .unwrap_or("")
+            .to_string();
+        let r = qobuz::SearchResults::from_json(&query, &v);
+        let mut top = std::collections::HashMap::new();
+        for (pos, m) in r.most_popular.iter().enumerate() {
+            // Qobuz spells the group names in the plural here ("albums",
+            // "tracks", "artists"); the singular is this app's own key.
+            let kind = m.kind.to_lowercase();
+            let kind = kind.trim_end_matches('s').to_string();
+            top.insert((kind, m.id.clone()), pos);
+        }
+        let top_of = |kind: &str, id: &str| top.get(&(kind.to_string(), id.to_string())).copied();
+        let groups = RemoteGroups {
+            tracks: r
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Candidate {
+                    kind: Kind::Track,
+                    id: t.id.clone(),
+                    title: t.title.clone(),
+                    artist: t.artist.clone(),
+                    album: t.album.clone(),
+                    album_id: t.album_id.clone(),
+                    artist_id: t.artist_id.clone(),
+                    label: t.label.clone(),
+                    genre: t.genre.clone(),
+                    year: t.year,
+                    duration_s: t.duration_s,
+                    hires: t.hires,
+                    cover: t.cover.clone(),
+                    in_library: false,
+                    library_id: None,
+                    plays: 0,
+                    group_pos: Some(i),
+                    top_pos: top_of("track", &t.id),
+                })
+                .collect(),
+            albums: r
+                .albums
+                .iter()
+                .enumerate()
+                .map(|(i, a)| Candidate {
+                    kind: Kind::Album,
+                    id: a.id.clone(),
+                    title: a.title.clone(),
+                    artist: a.artist.clone(),
+                    album: a.title.clone(),
+                    album_id: a.id.clone(),
+                    artist_id: a.artist_id.clone(),
+                    label: a.label.clone(),
+                    genre: a.genre.clone(),
+                    year: a.year,
+                    duration_s: 0,
+                    hires: a.hires,
+                    cover: a.cover.clone(),
+                    in_library: false,
+                    library_id: None,
+                    plays: 0,
+                    group_pos: Some(i),
+                    top_pos: top_of("album", &a.id),
+                })
+                .collect(),
+            artists: r
+                .artists
+                .iter()
+                .enumerate()
+                .map(|(i, a)| Candidate {
+                    kind: Kind::Artist,
+                    id: a.id.clone(),
+                    title: a.name.clone(),
+                    artist: a.name.clone(),
+                    album: String::new(),
+                    album_id: String::new(),
+                    artist_id: a.id.clone(),
+                    label: String::new(),
+                    genre: String::new(),
+                    year: 0,
+                    duration_s: 0,
+                    hires: false,
+                    cover: a.cover.clone(),
+                    in_library: false,
+                    library_id: None,
+                    plays: 0,
+                    group_pos: Some(i),
+                    top_pos: top_of("artist", &a.id),
+                })
+                .collect(),
+            playlists: r
+                .playlists
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Candidate {
+                    kind: Kind::Playlist,
+                    id: p.id.clone(),
+                    title: p.title.clone(),
+                    artist: p.owner.clone(),
+                    album: String::new(),
+                    album_id: String::new(),
+                    artist_id: String::new(),
+                    label: String::new(),
+                    genre: String::new(),
+                    year: 0,
+                    duration_s: 0,
+                    hires: false,
+                    cover: p.cover.clone(),
+                    in_library: false,
+                    library_id: None,
+                    plays: 0,
+                    group_pos: Some(i),
+                    top_pos: top_of("playlist", &p.id),
+                })
+                .collect(),
+            stories: Vec::new(),
+            top: r
+                .most_popular
+                .iter()
+                .enumerate()
+                .filter_map(|(pos, m)| {
+                    let kind = match m.kind.to_lowercase().trim_end_matches('s') {
+                        "track" => Kind::Track,
+                        "album" => Kind::Album,
+                        "artist" => Kind::Artist,
+                        "playlist" => Kind::Playlist,
+                        _ => return None,
+                    };
+                    Some(Candidate {
+                        kind,
+                        id: m.id.clone(),
+                        title: m.title.clone(),
+                        artist: m.subtitle.clone(),
+                        top_pos: Some(pos),
+                        ..Default::default()
+                    })
+                })
+                .collect(),
+        };
+        (query, groups)
+    }
+
+    /// The captured replies, through the same ranker the screen runs: both
+    /// spellings find the backslash album, "i/o" finds the 2023 album, and a
+    /// performer is the top result for their own name.
+    #[test]
+    fn the_captured_search_replies_rank_the_way_the_person_asked() {
+        for raw in [
+            include_str!("../tests/fixtures/search_o_slash_i.json"),
+            include_str!("../tests/fixtures/search_o_backslash_i.json"),
+        ] {
+            let (q, groups) = fixture_groups(raw);
+            let page = resonance_search::rank(&q, &[], &groups);
+            assert_eq!(
+                page.top.map(|t| t.candidate.title),
+                Some("o\\i".to_string()),
+                "query {q}"
+            );
+        }
+        let (q, groups) = fixture_groups(include_str!("../tests/fixtures/search_i_o.json"));
+        let page = resonance_search::rank(&q, &[], &groups);
+        assert_eq!(page.top.map(|t| t.candidate.title), Some("i/o".to_string()));
+        let (q, groups) =
+            fixture_groups(include_str!("../tests/fixtures/search_peter_gabriel.json"));
+        let page = resonance_search::rank(&q, &[], &groups);
+        assert_eq!(page.top.map(|t| t.candidate.kind), Some(Kind::Artist));
     }
 }

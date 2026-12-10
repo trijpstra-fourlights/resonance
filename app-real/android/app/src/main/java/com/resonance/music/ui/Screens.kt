@@ -784,7 +784,13 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             value = model.query,
             onValueChange = { model.onQueryChange(it) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("tracks, albums, artists, labels, genres", color = Palette.textDim, fontSize = 14.sp) },
+            placeholder = {
+                Text(
+                    "Albums, artists, articles…",
+                    color = Palette.textDim,
+                    fontSize = 14.sp
+                )
+            },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = Palette.textDim) },
             trailingIcon = {
                 if (model.query.isNotEmpty()) {
@@ -806,14 +812,21 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.submitSearch() })
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "list rebuilt ${model.searchRebuilds} time${if (model.searchRebuilds == 1) "" else "s"}" +
-                    " — once per change, not once per frame",
+                "${model.results.hits.size} in your library",
                 color = Palette.textDim, fontSize = 10.sp
             )
+            if (model.remoteSearching) {
+                Spacer(Modifier.width(8.dp))
+                Text("asking Qobuz…", color = Palette.accentSoft, fontSize = 10.sp)
+            }
+            model.remoteError?.let {
+                Spacer(Modifier.width(8.dp))
+                Text(it, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+            }
         }
-        Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("All", model.kindFilter == null) { model.chooseKind(null) }
             Chip("Tracks", model.kindFilter == Kind.TRACK) { model.chooseKind(Kind.TRACK) }
             Chip("Albums", model.kindFilter == Kind.ALBUM) { model.chooseKind(Kind.ALBUM) }
@@ -836,7 +849,10 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Search, null, tint = Palette.textDim, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Filled.Search, null, tint = Palette.textDim,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(Modifier.width(10.dp))
                             Text(q, color = Palette.text, fontSize = 14.sp)
                         }
@@ -845,97 +861,267 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             } else {
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "The index runs on this device: prefixes, accents folded, and typos tolerated " +
-                        "(one edit from four letters, two from five). Try “ambint” or “larkn”.",
+                    "One results page: your library and Qobuz's whole catalogue, merged and " +
+                        "de-duplicated by the same engine the desktop runs. Typos and prefixes " +
+                        "are matched: try “o/i”, “i/o” or “peter gabriel”.",
                     color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
             return
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${model.results.hits.size} results",
-                color = Palette.textDim, fontSize = 11.sp
-            )
+        val page = model.page
+        if (page == null || page.isEmpty) {
             if (model.remoteSearching) {
-                Spacer(Modifier.width(8.dp))
-                Text("also asking Qobuz…", color = Palette.accentSoft, fontSize = 11.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            if (model.results.byGenre.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
+                        color = Palette.accent
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Searching Qobuz…", color = Palette.textDim, fontSize = 12.sp)
+                }
+            } else {
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    model.results.byGenre.take(2).joinToString(" · ") { "${it.first} ${it.second}" },
-                    color = Palette.textDim, fontSize = 10.sp
+                    "Unable to find «${model.query}»",
+                    color = Palette.text, fontSize = 14.sp
                 )
+                Text("Check spelling or use other key words.", color = Palette.textDim, fontSize = 12.sp)
             }
+            return
         }
-        Spacer(Modifier.height(4.dp))
 
-        val merged = remember(model.results, model.version) { model.repo.mergedSongs() }
+        val show = model.kindFilter
         LazyColumn(Modifier.weight(1f)) {
-            items(model.results.hits) { hit ->
-                when (hit.kind) {
-                    Kind.TRACK -> {
-                        val song = merged.getOrNull(hit.id)
-                        if (song != null) {
-                            TrackRow(
-                                song,
-                                subtitle = "${song.artist} — ${song.album} · ${song.genre}",
-                                trailing = if (hit.matchedFields.isNotEmpty())
-                                    "matched " + hit.matchedFields.joinToString("/") else null,
-                                onClick = { model.playSong(song) }
-                            )
-                        }
-                    }
-                    Kind.ALBUM -> {
-                        val key = hit.id
-                        val songs = model.albumSongs(key)
-                        val first = songs.firstOrNull()
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpenAlbum(key) }
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CoverArt(model.albumTitle(key), 48.dp, cover = first?.cover)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    model.albumTitle(key), color = Palette.text,
-                                    fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1
-                                )
-                                Text(
-                                    "${first?.artist ?: ""} · " +
-                                        model.repo.merged.albumKindLabel(key) + " · " +
-                                        model.repo.merged.albumTracksCount(key) + " tracks",
-                                    color = Palette.textDim, fontSize = 12.sp
-                                )
-                            }
-                            Text("ALBUM", color = Palette.textDim, fontSize = 9.sp)
-                        }
-                    }
-                    Kind.ARTIST -> {
-                        val name = model.artistName(hit.id)
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpenArtist(hit.id) }
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CoverArt(name, 48.dp, radius = 24.dp, cover = model.artistSongs(hit.id).firstOrNull()?.cover)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(name, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "${model.artistSongs(hit.id).size} tracks in the index",
-                                    color = Palette.textDim, fontSize = 12.sp
-                                )
-                            }
-                            Text("ARTIST", color = Palette.textDim, fontSize = 9.sp)
-                        }
-                    }
-                    else -> {}
+            page.top?.let { top ->
+                item(key = "top-${top.kind}-${top.id}") {
+                    TopResultCard(model, top, onOpenAlbum, onOpenArtist)
                 }
             }
+            if (show == null || show == Kind.TRACK) {
+                searchSection(
+                    "Tracks", Kind.TRACK, page.tracks.take(if (show == null) 5 else Int.MAX_VALUE),
+                    page.tracks.size, show == null, model
+                ) { row ->
+                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                }
+            }
+            if (show == null || show == Kind.ALBUM) {
+                searchSection(
+                    "Albums", Kind.ALBUM, page.albums.take(if (show == null) 8 else Int.MAX_VALUE),
+                    page.albums.size, show == null, model
+                ) { row ->
+                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                }
+            }
+            if (show == null || show == Kind.ARTIST) {
+                searchSection(
+                    "Artists", Kind.ARTIST, page.artists.take(if (show == null) 6 else Int.MAX_VALUE),
+                    page.artists.size, show == null, model
+                ) { row ->
+                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                }
+            }
+            if (show == null || show == Kind.PLAYLIST) {
+                searchSection(
+                    "Playlists", Kind.PLAYLIST, page.playlists.take(if (show == null) 6 else Int.MAX_VALUE),
+                    page.playlists.size, show == null, model
+                ) { row ->
+                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                }
+            }
+            if (page.stories.isNotEmpty()) {
+                item(key = "stories-header") {
+                    SectionLabel("Magazine")
+                }
+                items(page.stories) { story ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        CoverArt(story.title, 40.dp, radius = 4.dp, cover = story.image)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(story.title, color = Palette.text, fontSize = 13.sp, maxLines = 2)
+                            val by = listOf(story.authors, story.displayDate)
+                                .filter { it.isNotBlank() }.joinToString(" · ")
+                            if (by.isNotBlank()) {
+                                Text(by, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
+    title: String,
+    kind: Kind,
+    rows: List<com.resonance.music.search.PageRow>,
+    total: Int,
+    capped: Boolean,
+    model: AppModel,
+    row: @Composable (com.resonance.music.search.PageRow) -> Unit
+) {
+    if (rows.isEmpty()) return
+    item(key = "header-$kind") {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionLabel(title)
+            Spacer(Modifier.width(6.dp))
+            Text("$total", color = Palette.textDim, fontSize = 10.sp)
+            Spacer(Modifier.weight(1f))
+            if (capped && total > rows.size) {
+                TextButton(onClick = { model.chooseKind(kind) }) {
+                    Text("Show all", color = Palette.accentSoft, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+    items(rows.size) { i -> row(rows[i]) }
+}
+
+@Composable
+private fun TopResultCard(
+    model: AppModel,
+    row: com.resonance.music.search.PageRow,
+    onOpenAlbum: (Int) -> Unit,
+    onOpenArtist: (Int) -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Palette.surface, RoundedCornerShape(12.dp))
+            .padding(12.dp)
+            .clickable { openRow(model, row, onOpenAlbum, onOpenArtist) }
+    ) {
+        Text("TOP RESULT", color = Palette.accent, fontSize = 10.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CoverArt(
+                row.title, 76.dp,
+                radius = if (row.kind == Kind.ARTIST) 38.dp else 8.dp,
+                cover = row.cover
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.title, color = Palette.text, fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2
+                )
+                val sub = when (row.kind) {
+                    Kind.TRACK -> "${row.artist} · ${row.album}"
+                    Kind.ALBUM -> "${row.artist} · ${row.genre}"
+                    Kind.ARTIST -> "Artist · ${row.genre}"
+                    Kind.PLAYLIST -> "Playlist · ${row.artist}"
+                }
+                Text(sub, color = Palette.textDim, fontSize = 12.sp, maxLines = 2)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(row.kind.name, color = Palette.accentSoft, fontSize = 10.sp)
+                    if (row.inLibrary) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("in library", color = Palette.accent, fontSize = 10.sp)
+                    }
+                    if (row.hires) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("Hi-Res", color = Palette.accent, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultRow(
+    model: AppModel,
+    row: com.resonance.music.search.PageRow,
+    onOpenAlbum: (Int) -> Unit,
+    onOpenArtist: (Int) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp)
+            .clickable { openRow(model, row, onOpenAlbum, onOpenArtist) },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArt(
+            row.title, 44.dp,
+            radius = if (row.kind == Kind.ARTIST) 22.dp else 5.dp,
+            cover = row.cover
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.title, color = Palette.text, fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (row.inLibrary) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("in library", color = Palette.accent, fontSize = 9.sp)
+                }
+                if (row.hires) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("Hi-Res", color = Palette.accent, fontSize = 9.sp)
+                }
+            }
+            val sub = when {
+                row.artist.isBlank() -> row.genre
+                row.kind == Kind.TRACK && row.album.isNotBlank() -> "${row.artist} · ${row.album}"
+                else -> row.artist
+            }
+            if (sub.isNotBlank()) {
+                Text(sub, color = Palette.textDim, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        if (row.kind == Kind.TRACK) {
+            TextButton(onClick = {
+                val local = row.libraryId
+                if (local != null) {
+                    model.playSongById(local)
+                } else if (row.albumId.isNotBlank()) {
+                    model.openAlbumQid(row.albumId, row.album, row.artist)
+                    model.notice = "Opened the release — press play there to start this track."
+                }
+            }) {
+                Text("▶", color = Palette.accentSoft, fontSize = 16.sp)
+            }
+        }
+        Text(row.kind.name, color = Palette.textDim, fontSize = 9.sp)
+    }
+}
+
+private fun openRow(
+    model: AppModel,
+    row: com.resonance.music.search.PageRow,
+    onOpenAlbum: (Int) -> Unit,
+    onOpenArtist: (Int) -> Unit
+) {
+    when (row.kind) {
+        Kind.TRACK -> {
+            val local = row.libraryId
+            val key = model.repo.merged.songs.getOrNull(local ?: -1)?.albumKey
+            if (key != null) onOpenAlbum(key)
+            else if (row.albumId.isNotBlank()) model.openAlbumQid(row.albumId, row.album, row.artist)
+        }
+        Kind.ALBUM -> {
+            val local = row.libraryId
+            if (local != null) onOpenAlbum(local)
+            else model.openAlbumQid(row.id, row.title, row.artist)
+        }
+        Kind.ARTIST -> {
+            val local = row.libraryId
+            if (local != null) onOpenArtist(local)
+            else model.openArtistQid(row.id, row.title, row.genre, row.cover)
+        }
+        Kind.PLAYLIST -> {
+            model.notice = "Playlist results open on Qobuz; this build keeps the account's own lists in Playlists."
         }
     }
 }
@@ -1788,4 +1974,68 @@ private fun MenuEntry(label: String, onClick: () -> Unit) {
     )
 }
 
-
+/**
+ * An artist Qobuz knows but the account does not hold: one `artist/get` with its
+ * releases, then the normal release pages. It exists because a search result can
+ * name a person the local catalogue has never seen.
+ */
+@Composable
+fun ArtistQScreen(model: AppModel, route: Route.ArtistQ, onBack: () -> Unit) {
+    LaunchedEffect(route.qid) { model.loadRemoteArtist(route.qid) }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ back", color = Palette.textDim) }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                route.name.ifBlank { model.remoteArtist?.name ?: "Artist" },
+                color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        val genre = model.remoteArtist?.genre?.ifBlank { route.genre } ?: route.genre
+        Text(
+            "· $genre · not in your library yet",
+            color = Palette.textDim, fontSize = 12.sp
+        )
+        if (model.remoteArtistLoading) {
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.accent
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Asking Qobuz for this artist's releases…", color = Palette.textDim, fontSize = 12.sp)
+            }
+            return
+        }
+        val page = model.remoteArtist
+        if (page == null) {
+            Text("No artist came back.", color = Palette.textDim, fontSize = 12.sp)
+            return
+        }
+        Spacer(Modifier.height(8.dp))
+        SectionLabel("Releases")
+        LazyColumn(Modifier.weight(1f)) {
+            items(page.albums) { a ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { model.openAlbumQid(a.id, a.title, a.artist) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CoverArt(a.title, 48.dp, radius = 5.dp, cover = a.cover)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.title, color = Palette.text, fontSize = 14.sp, maxLines = 1)
+                        Text(
+                            "${a.artist} · ${a.year} · ${a.tracksCount} tracks",
+                            color = Palette.textDim, fontSize = 11.sp
+                        )
+                    }
+                    Text(a.kindLabel.uppercase(), color = Palette.textDim, fontSize = 9.sp)
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}

@@ -10,6 +10,38 @@ separately shipped installers: the numbering is applied afterwards, and no
 earlier copy of the program knew its own version. Everything from 1.12.0 on is
 recorded as it happens.
 
+## 1.30.0 — 2026-12-10 — Search that behaves like a search
+
+The search box was two lists: a debug panel of the live reply above, the
+library's own hits below, one line per group, nothing to press. This release
+makes it one page, and moves the engine into a pure crate both copies run.
+
+- new: **one results page.** A top result, then tracks, albums, artists,
+  playlists and Magazine stories, merged and de-duplicated by one ranker: a
+  library copy wins and is badged "in library", a remote record sits beside it
+  without joining the catalogue.
+- new: **each row opens its own page.** An album is fetched once with
+  `album/get` and merged only because it was opened; an artist is fetched once
+  with `artist/get?extra=albums`; Back returns to the same query and its results.
+- new: **a track row keeps its own Play.** Every track row, remote or local,
+  has a ▶ button; a track from outside the library starts once its release has
+  been fetched.
+- fix: **`o/i` vs `o\i`.** Both spellings normalise to `o i`, so the 2026 album
+  `o\i` is the top result for either; `i/o` still finds the 2023 album, and a
+  one-letter token no longer prefix-expands into "Into Orbit Over Ohio".
+- better: **the shared engine.** `SearchIndex`, the merge/ranker, the throttle
+  and the cache policy live in `resonance-search`; the phone reaches them through
+  the same UniFFI bindings as the taste engine.
+- better: **the brakes are real state machines.** 300 ms debounce, one request
+  in flight, only the latest settled query afterwards, cache hits send nothing.
+- better: **replies cached across runs.** 24 hours, 500 search queries and 1000
+  album/artist replies, least recently used first out, under the cache folder.
+- fix: **the top bar waits too.** It used to skip the debounce the Search screen
+  had; both boxes now feed the same throttle.
+- fix: **typing "I" no longer crashes the highlighter.** The lower-cased string
+  can change byte length; the highlight is skipped rather than sliced out of
+  bounds.
+
 ## 1.29.0 — 2026-12-10 — One engine for both copies
 
 The desktop program and the phone carried two copies of the suggestion engine,
