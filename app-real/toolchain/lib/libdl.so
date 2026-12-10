@@ -1,3 +1,0 @@
-/* GNU ld script: libdl is part of libc since glibc 2.34 */
-OUTPUT_FORMAT(elf64-x86-64)
-GROUP ( /usr/lib/x86_64-linux-gnu/libdl.so.2 )

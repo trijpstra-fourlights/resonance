@@ -1,4 +1,0 @@
-/* GNU ld script: the runtime's shared libc, plus the few functions glibc keeps
-   in libc_nonshared.a (pthread_atfork, atexit, at_quick_exit, __stack_chk_fail_local). */
-OUTPUT_FORMAT(elf64-x86-64)
-GROUP ( /usr/lib/x86_64-linux-gnu/libc.so.6 libc_nonshared.a )
