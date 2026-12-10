@@ -96,9 +96,9 @@
     },
     {
       "id": "meili-search",
-      "name": "Search with typo tolerance",
-      "plain": "A local index with prefix matching, typo tolerance, a phrase bonus, rarity weighting and per-kind counts, rebuilt only when the catalogue changes.",
-      "since": "1.1.0",
+      "name": "Search with typo tolerance, shared by both copies",
+      "plain": "One local index in a pure shared crate: prefix matching, typo tolerance, a phrase bonus, rarity weighting and per-kind counts, rebuilt only when the catalogue changes. The desktop and the phone run the same Rust code, the phone through the same UniFFI bindings as the taste engine.",
+      "since": "1.1.0; shared in 1.30.0",
       "carried_by": [
         "desktop",
         "phone"
@@ -111,7 +111,74 @@
           "class SearchIndex"
         ]
       },
-      "note": "The other half of what the person asked for."
+      "note": "The other half of what the person asked for. Moved out of `src/search.rs` into `search/` in 1.30.0; the markers are unchanged so both copies keep being checked."
+    },
+    {
+      "id": "one-search-page",
+      "name": "One results page",
+      "plain": "A query returns one page: a top result, then tracks, albums, artists, playlists and Magazine stories, with the library and Qobuz merged, de-duplicated and ranked together. Every row opens its own release or artist, Back returns to the same query, and every track row keeps its own Play.",
+      "since": "1.30.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn search_result_row",
+          "fn remote_album_page_ui",
+          "RankPage"
+        ],
+        "phone": [
+          "fun SearchScreen",
+          "fun ArtistQScreen",
+          "rankQuery"
+        ]
+      },
+      "note": "Asked for on 2026-12-10: one results page rather than a debug panel above local hits; the library copy wins and says so; remote records open their own pages; everything is clickable; Back keeps the search."
+    },
+    {
+      "id": "shared-search-engine",
+      "name": "Both copies run the same search ranker",
+      "plain": "The index, the merge/rank rules and the API brakes live in one pure Rust crate. The phone reaches them through the same UniFFI bindings as the taste engine, so a query ranks the same on both copies.",
+      "since": "1.30.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "resonance_search::rank",
+          "resonance_search::Throttle"
+        ],
+        "phone": [
+          "SearchThrottle",
+          "rankSearch"
+        ]
+      },
+      "note": "The plan's own rule: purity plus a stable FFI, with the merge/rank and brake behaviour tested as units rather than against live Qobuz."
+    },
+    {
+      "id": "search-cache-disk",
+      "name": "Search replies cached across runs",
+      "plain": "Search, album and artist replies are kept for 24 hours — 500 queries and 1000 releases or artists — under the cache folder on both copies. A repeated query is answered without a call, the least recently used entry goes first, and Clear every cache removes them.",
+      "since": "1.30.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "struct DiskCache",
+          "clear_every_cache",
+          "search_disk"
+        ],
+        "phone": [
+          "class SearchCache",
+          "searchCacheEntries",
+          "artistCache"
+        ]
+      },
+      "note": "The person asked for caching so the same query is never asked twice; the numbers are this rebuild's own and are marked `estimated` in mechanics.json."
     },
     {
       "id": "library",

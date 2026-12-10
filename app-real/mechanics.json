@@ -917,8 +917,8 @@
   {
    "name": "current version",
    "group": "version tracking",
-   "value": "1.29.0",
-   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.29.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
+   "value": "1.30.0",
+   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.30.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
   },
   {
    "name": "version scheme",
@@ -960,8 +960,8 @@
   {
    "name": "releases in the history",
    "group": "version tracking",
-   "value": 33,
-   "source": "app/CHANGELOG.md's own `## x.y.z — date — title` headings, counted at compile time by src/version.rs parse_releases; the number is stated once as `pub const RELEASES_IN_THE_HISTORY: usize = 33` and version::tests::the_stated_release_count_is_the_real_one fails the build when a release is added and the count is not — the value 18 this row carried until 2026-11-13 was stale (the file already held 32)"
+   "value": 35,
+   "source": "app/CHANGELOG.md's own `## x.y.z — date — title` headings, counted at compile time by src/version.rs parse_releases; the number is stated once as `pub const RELEASES_IN_THE_HISTORY: usize = 35` and version::tests::the_stated_release_count_is_the_real_one fails the build when a release is added and the count is not — the value 18 this row carried until 2026-11-13 was stale (the file already held 32)"
   },
   {
    "name": "notes shown on the update panel",
@@ -1196,7 +1196,7 @@
   {
    "name": "phone build version",
    "group": "version tracking",
-   "value": "1.29.0",
+   "value": "1.30.0",
    "source": "app/android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION and app/android/app/build.gradle.kts versionName/versionCode — the same number as app/Cargo.toml, so every copy states the same version; app/build-all.sh writes both phone numbers from Cargo.toml before it builds and `resonance --version-check` reads them back, which is the person's ask of 2026-11-13",
    "note": "The phone copy is level as of 1.22.0: the ten rows that read 'not carried, on purpose' are all carried by the Kotlin sources now, and resonance --feature-check says so."
   },
@@ -1359,10 +1359,10 @@
   {
    "name": "live search debounce",
    "group": "search",
-   "value": 0.4,
+   "value": 0.3,
    "unit": "s",
    "estimated": true,
-   "note": "src/app.rs SEARCH_DEBOUNCE_S. The package holds no debounce of its own for the search box: the only debouncing class in the APK is the third-party reporter's (Lai/luciq/library/util/TaskDebouncer;, classes3.dex, beside 'Debounce timeout should not be negative'). The window is this rebuild's choice, so it is estimated rather than read out of the original."
+   "note": "src/app.rs SEARCH_DEBOUNCE_S and the shared resonance-search DEFAULT_DEBOUNCE_MS (300 ms). The package holds no debounce of its own for the search box: the only debouncing class in the APK is the third-party reporter's (Lai/luciq/library/util/TaskDebouncer;, classes3.dex, beside 'Debounce timeout should not be negative'). The window is this rebuild's choice, so it is estimated rather than read out of the original."
   },
   {
    "name": "shortest live search query",
@@ -1379,6 +1379,30 @@
    "unit": "queries",
    "estimated": true,
    "note": "src/app.rs REMOTE_CACHE_QUERIES. The package keeps no reply cache for catalog/search; this is the rebuild's own brake, so that a query typed twice is not asked twice."
+  },
+  {
+   "name": "search replies kept on disk",
+   "group": "search",
+   "value": 500,
+   "unit": "queries",
+   "estimated": true,
+   "note": "resonance-search SEARCH_CACHE_ENTRIES, applied by src/search_cache.rs and data/SearchCache.kt. A reply is kept for 24 hours; the disk cache is the one that survives a restart."
+  },
+  {
+   "name": "album and artist replies kept",
+   "group": "search",
+   "value": 1000,
+   "unit": "replies each",
+   "estimated": true,
+   "note": "resonance-search ENTITY_CACHE_ENTRIES, one cache for album/get and one for artist/get on each copy."
+  },
+  {
+   "name": "search cache lifetime",
+   "group": "search",
+   "value": 86400,
+   "unit": "seconds",
+   "estimated": true,
+   "note": "resonance-search TTL_S: 24 hours. This rebuild's own policy; the original is a client of its own service and carries no such cache."
   },
   {
    "name": "extra pull from Qobuz, minimum gap",
@@ -1537,16 +1561,16 @@
   {
    "name": "version every copy states",
    "group": "feature parity",
-   "value": "1.29.0",
+   "value": "1.30.0",
    "unit": "",
    "source": "app/Cargo.toml (the one place the number is chosen) + android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION + android/app/build.gradle.kts versionName + app/src/version.rs PHONE_VERSION_CODE; app/build-all.sh writes all three phone-side numbers from Cargo.toml before it builds, and `resonance --version-check` reads them back and fails while a copy is behind (the person's ask of 2026-11-13)"
   },
   {
-   "name": "phone versionCode for 1.29.0",
+   "name": "phone versionCode for 1.30.0",
    "group": "feature parity",
-   "value": 12900,
+   "value": 13000,
    "unit": "",
-   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 12900` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
+   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 13000` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
   },
   {
    "name": "copies whose version is read back",
@@ -1629,9 +1653,9 @@
   {
    "name": "phone live search debounce",
    "group": "search",
-   "value": 0.4,
+   "value": 0.3,
    "unit": "s",
-   "source": "the desktop copy's SEARCH_DEBOUNCE_S, carried identically by android data/Brakes.kt (and the AppModel's own delay before it asks Qobuz)"
+   "source": "the shared resonance-search DEFAULT_DEBOUNCE_MS, carried identically by android data/Brakes.kt SEARCH_DEBOUNCE_MS and the AppModel's SearchThrottle (no delay(650) any more)"
   },
   {
    "name": "phone live search replies kept",

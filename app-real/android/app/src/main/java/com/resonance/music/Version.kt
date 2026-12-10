@@ -20,7 +20,7 @@ package com.resonance.music
  * and the shelf of whole releases on the For you screen.
  */
 const val BUILD_NAME = "Resonance"
-const val BUILD_VERSION = "1.29.0"
+const val BUILD_VERSION = "1.30.0"
 
 /** What this copy is, in one sentence, for the About card. */
 const val BUILD_SUMMARY =

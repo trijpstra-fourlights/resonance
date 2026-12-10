@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "resonance"
-version = "1.29.0"
+version = "1.30.0"
 edition = "2021"
 description = "A desktop music app that talks to the real Qobuz API: Meilisearch-style local search plus a taste-based suggestion engine, and a Qobuz OIDC/OAuth2 sign-in."
 
