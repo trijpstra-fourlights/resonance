@@ -24,10 +24,11 @@ mod handoff;
 mod paths;
 mod plays;
 mod qobuz;
+mod rating_prefs;
 mod search;
 mod settings;
 mod stream;
-mod taste;
+mod taste_text;
 mod theme;
 mod version;
 
@@ -36,6 +37,8 @@ mod version;
 /// it serves ("stub freely for upstream services") is in agents.md.
 #[cfg(test)]
 mod stub;
+
+use resonance_taste as taste;
 
 use std::time::Duration;
 
@@ -298,7 +301,7 @@ fn main() -> eframe::Result<()> {
     // same, once, before anything scores — so the rating the engine runs on is
     // the person's own if they have written a preferences file and the
     // original's own defaults if they have not.
-    taste::set_rating_settings(taste::RatingSettings::load());
+    rating_prefs::set_rating_settings(rating_prefs::load());
 
     if let Some(action) = action {
         run_action(action);
@@ -397,7 +400,7 @@ fn run_action(action: Action) {
             print!("{}", settings::report(&settings::Settings::load()));
         }
         Action::RatingSettings => {
-            print!("{}", taste::rating_settings_report());
+            print!("{}", rating_prefs::rating_settings_report());
         }
         Action::ExportSettings { path, name } => cmd_export_settings(path, name),
         Action::ImportSettings { path } => cmd_import_settings(path),
@@ -641,7 +644,11 @@ fn cmd_suggest_check(n: usize) {
     let tuning = settings.tuning.clone();
     let profile = taste::TasteProfile::build(&cat, &history);
     let seen = taste::launch_and_play_counts(&history);
-    let rec = taste::Recommender::with_tuning(&cat, tuning.clone());
+    let rec = taste::Recommender::with_settings(
+        &cat,
+        tuning.clone(),
+        rating_prefs::rating_settings(),
+    );
 
     println!(
         "suggestion check · account {user} · {} recordings in the catalogue ({} held, {} pulled from Qobuz)",
@@ -659,14 +666,9 @@ fn cmd_suggest_check(n: usize) {
         tuning.exploration_share * 100.0
     );
 
-    let batch = rec.suggest_skipping(
-        &cat,
-        &profile,
-        &history,
-        n,
-        tuning.exploration_share,
-        &std::collections::HashSet::new(),
-    );
+    let no_skips = std::collections::HashSet::new();
+    let no_dismissed = std::collections::HashSet::new();
+    let batch = rec.suggest_skipping(&cat, &profile, &history, n, &no_skips, &no_dismissed);
     println!("\n── the tracks it would offer ({}) ──", batch.len());
     let mut stretch_tracks = 0usize;
     for (i, s) in batch.iter().enumerate() {
@@ -682,7 +684,7 @@ fn cmd_suggest_check(n: usize) {
             clip(cat.artist_name(t.artist_id), 26),
             if s.exploratory { "STRETCH" } else { "—" },
             plays_here,
-            s.reasons.first().cloned().unwrap_or_default()
+            taste_text::first_reason(&s.reasons)
         );
     }
     println!(
@@ -690,14 +692,7 @@ fn cmd_suggest_check(n: usize) {
         batch.len()
     );
 
-    let shelf = rec.suggest_albums(
-        &cat,
-        &profile,
-        &history,
-        n.min(40),
-        tuning.exploration_share,
-        &std::collections::HashSet::new(),
-    );
+    let shelf = rec.suggest_albums(&cat, &profile, &history, n.min(40), &no_dismissed);
     println!("\n── the releases it would put on the shelf ({}) ──", shelf.len());
     let mut stretch_albums = 0usize;
     for (i, s) in shelf.iter().enumerate() {
@@ -711,7 +706,7 @@ fn cmd_suggest_check(n: usize) {
             clip(&al.title, 40),
             clip(cat.artist_name(al.artist_id), 26),
             if s.exploratory { "STRETCH" } else { "—" },
-            s.reasons.first().cloned().unwrap_or_default()
+            taste_text::first_reason(&s.reasons)
         );
     }
     println!(
