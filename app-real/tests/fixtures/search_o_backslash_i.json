@@ -1,0 +1,1167 @@
+{
+ "query": "o\\i",
+ "tracks": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "album": {
+     "artist": {
+      "albums_count": 177,
+      "id": 45994,
+      "image": null,
+      "name": "Sinéad O'Connor",
+      "picture": null,
+      "slug": "sinead-o-connor"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 6045,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "lzlj4m11j8vea",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg"
+     },
+     "label": {
+      "albums_count": 1155,
+      "id": 3734978,
+      "name": "Chrysalis Records",
+      "slug": "chrysalis-records-5",
+      "supplier_id": 147
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+     "media_count": 2,
+     "parental_warning": false,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 169131767,
+     "release_date_download": "1990-03-20",
+     "release_date_original": "1990-03-20",
+     "release_date_purchase": "1990-03-20",
+     "release_date_stream": "1990-03-20",
+     "released_at": 637887600,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1777845600,
+     "title": "I Do Not Want What I Haven't Got",
+     "tracks_count": 21,
+     "upc": "0810098500968",
+     "version": "Deluxe Version"
+    },
+    "audio_info": {
+     "replaygain_track_gain": -5.59,
+     "replaygain_track_peak": 0.989288
+    },
+    "composer": {
+     "id": 42267,
+     "name": "Prince"
+    },
+    "copyright": "2016 Chrysalis Records Limited 1990 Chrysalis Records Limited",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 310,
+    "hires": false,
+    "hires_streamable": false,
+    "id": 169131773,
+    "isrc": "GBAYK0900007",
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+    "media_number": 1,
+    "parental_warning": false,
+    "performer": {
+     "id": 45994,
+     "name": "Sinéad O'Connor"
+    },
+    "performers": "Prince Rogers Nelson, ComposerLyricist - Prince Nelson, Composer - Sinéad O'Connor, MainArtist",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1777845600,
+    "release_date_download": "1990-03-20",
+    "release_date_original": "1990-03-20",
+    "release_date_purchase": "1990-03-20",
+    "release_date_stream": "1990-03-20",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1777845600,
+    "title": "Nothing Compares 2 U",
+    "track_number": 6,
+    "version": "2009 Remaster",
+    "work": null
+   },
+   {
+    "album": {
+     "artist": {
+      "albums_count": 120,
+      "id": 121231,
+      "image": null,
+      "name": "System Of A Down",
+      "picture": null,
+      "slug": "system-of-a-down"
+     },
+     "displayable": true,
+     "downloadable": false,
+     "duration": 2602,
+     "genre": {
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "0696998706224",
+     "image": {
+      "large": "https://static.qobuz.com/images/covers/24/62/0696998706224_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/24/62/0696998706224_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/24/62/0696998706224_50.jpg"
+     },
+     "label": {
+      "albums_count": 12,
+      "id": 10464477,
+      "name": "American/Columbia",
+      "slug": "americancolumbia",
+      "supplier_id": 23
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+     "media_count": 1,
+     "parental_warning": true,
+     "previewable": true,
+     "purchasable": false,
+     "purchasable_at": null,
+     "qobuz_id": 37455616,
+     "release_date_download": "2002-11-26",
+     "release_date_original": "2002-11-26",
+     "release_date_purchase": "2002-11-26",
+     "release_date_stream": "2002-11-26",
+     "released_at": 1038265200,
+     "sampleable": true,
+     "streamable": true,
+     "streamable_at": 1781906400,
+     "title": "Steal This Album!",
+     "tracks_count": 16,
+     "upc": "0696998706224",
+     "version": null
+    },
+    "audio_info": {
+     "replaygain_track_gain": -12.37,
+     "replaygain_track_peak": 1
+    },
+    "composer": {
+     "id": 162128,
+     "name": "Daron Malakian"
+    },
+    "copyright": "(P) 2002 Columbia Records, a division of Sony Music Entertainment. With American Recordings, LLC.",
+    "displayable": true,
+    "downloadable": true,
+    "duration": 188,
+    "hires": false,
+    "hires_streamable": false,
+    "id": 37455624,
+    "isrc": "USSM10213326",
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "maximum_technical_specifications": "16 bits / 44.1 kHz - Stereo ",
+    "media_number": 1,
+    "parental_warning": true,
+    "performer": {
+     "id": 121231,
+     "name": "System Of A Down"
+    },
+    "performers": "System Of A Down, Associated Performer, Main Artist\r - Shavo Odadjian, Composer\r - Rick Rubin and Daron Malakian, Producer\r - Daron Malakian, Composer, Producer\r - Lindsay Chase\r - Stu Phillips, Composer, Lyricist\r - Dino Paredes\r - Glen Larson, Composer, Lyricist\r - Serj Tankian, Lyricist\r - Rich Balmer and Dwight Hume, Assistant Engineer\r - Dwight Hume, Assistant Engineer\r - John Dolmayan, Lyricist\r - ANDY WALLACE, Mixing Engineer\r - Vlado Meller, Mastering Engineer\r - Camille Pfister, Lyricist\r - David Schiffman and Thom Russo, Recording Engineer\r - Thom Russo, Recording Engineer",
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1781906400,
+    "release_date_download": "2002-11-26",
+    "release_date_original": "2002-11-26",
+    "release_date_purchase": "2002-11-26",
+    "release_date_stream": "2002-11-26",
+    "sampleable": true,
+    "streamable": true,
+    "streamable_at": 1781906400,
+    "title": "I-E-A-I-A-I-O",
+    "track_number": 8,
+    "version": null,
+    "work": null
+   }
+  ]
+ },
+ "albums": {
+  "offset": 0,
+  "limit": 3,
+  "total": 3,
+  "items": [
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 865,
+     "id": 40340,
+     "image": null,
+     "name": "Peter Gabriel",
+     "picture": null,
+     "slug": "peter-gabriel"
+    },
+    "artists": [
+     {
+      "id": 40340,
+      "name": "Peter Gabriel",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 8238,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": true,
+    "hires_streamable": true,
+    "id": "qh4nk4ui13hab",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg"
+    },
+    "label": {
+     "albums_count": 161,
+     "id": 295857,
+     "name": "Real World",
+     "slug": "real-world-1",
+     "supplier_id": 1
+    },
+    "maximum_bit_depth": 24,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 96,
+    "media_count": 2,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1796511600,
+    "qobuz_id": 230026863,
+    "release_date_download": "2023-12-01",
+    "release_date_original": "2023-12-01",
+    "release_date_stream": "2023-12-01",
+    "released_at": 1701385200,
+    "sampleable": true,
+    "slug": "i-o-peter-gabriel",
+    "streamable": true,
+    "streamable_at": 1796511600,
+    "title": "i/o",
+    "tracks_count": 24,
+    "upc": "0884108013854",
+    "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/qh4nk4ui13hab",
+    "version": null
+   },
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 166,
+     "id": 45994,
+     "image": null,
+     "name": "Sinéad O'Connor",
+     "picture": null,
+     "slug": "sinead-o-connor"
+    },
+    "artists": [
+     {
+      "id": 45994,
+      "name": "Sinéad O'Connor",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 6045,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": false,
+    "hires_streamable": false,
+    "id": "lzlj4m11j8vea",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg"
+    },
+    "label": {
+     "albums_count": 1094,
+     "id": 3734978,
+     "name": "Chrysalis Records",
+     "slug": "chrysalis-records-5",
+     "supplier_id": 147
+    },
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "media_count": 2,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1777845600,
+    "qobuz_id": 169131767,
+    "release_date_download": "1990-03-20",
+    "release_date_original": "1990-03-20",
+    "release_date_stream": "1990-03-20",
+    "released_at": 637887600,
+    "sampleable": true,
+    "slug": "i-do-not-want-what-i-havent-got-sinead-oconnor",
+    "streamable": true,
+    "streamable_at": 1777845600,
+    "title": "I Do Not Want What I Haven't Got",
+    "tracks_count": 21,
+    "upc": "0810098500968",
+    "url": "https://www.qobuz.com/fr-fr/album/i-do-not-want-what-i-havent-got-sinead-oconnor/lzlj4m11j8vea",
+    "version": "Deluxe Version"
+   },
+   {
+    "ai_generated": null,
+    "articles": [],
+    "artist": {
+     "albums_count": 175,
+     "id": 45994,
+     "image": null,
+     "name": "Sinéad O'Connor",
+     "picture": null,
+     "slug": "sinead-o-connor"
+    },
+    "artists": [
+     {
+      "id": 45994,
+      "name": "Sinéad O'Connor",
+      "roles": [
+       "main-artist"
+      ]
+     }
+    ],
+    "displayable": true,
+    "downloadable": true,
+    "duration": 3029,
+    "genre": {
+     "color": "#0070ef",
+     "id": 119,
+     "name": "Rock",
+     "path": [
+      112,
+      119
+     ],
+     "slug": "rock"
+    },
+    "hires": false,
+    "hires_streamable": false,
+    "id": "qrzshjf1rhktb",
+    "image": {
+     "back": null,
+     "large": "https://static.qobuz.com/images/covers/tb/hk/qrzshjf1rhktb_600.jpg",
+     "small": "https://static.qobuz.com/images/covers/tb/hk/qrzshjf1rhktb_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/tb/hk/qrzshjf1rhktb_50.jpg"
+    },
+    "label": {
+     "albums_count": 1146,
+     "id": 3734978,
+     "name": "Chrysalis Records",
+     "slug": "chrysalis-records-5",
+     "supplier_id": 147
+    },
+    "maximum_bit_depth": 16,
+    "maximum_channel_count": 2,
+    "maximum_sampling_rate": 44.1,
+    "media_count": 1,
+    "parental_warning": false,
+    "popularity": 0,
+    "previewable": true,
+    "purchasable": true,
+    "purchasable_at": 1777845600,
+    "qobuz_id": 169149959,
+    "release_date_download": "1990-03-20",
+    "release_date_original": "1990-03-20",
+    "release_date_stream": "1990-03-20",
+    "released_at": 637887600,
+    "sampleable": true,
+    "slug": "i-do-not-want-what-i-havent-got-sinead-oconnor",
+    "streamable": true,
+    "streamable_at": 1777845600,
+    "title": "I Do Not Want What I Haven't Got",
+    "tracks_count": 10,
+    "upc": "5054526647565",
+    "url": "https://www.qobuz.com/fr-fr/album/i-do-not-want-what-i-havent-got-sinead-oconnor/qrzshjf1rhktb",
+    "version": null
+   }
+  ]
+ },
+ "artists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "albums_count": 9,
+    "id": 20795767,
+    "image": null,
+    "name": "B O I",
+    "picture": null,
+    "slug": "b-o-i"
+   },
+   {
+    "albums_count": 1,
+    "id": 31308861,
+    "image": null,
+    "name": "Zyan O I",
+    "picture": null,
+    "slug": "zyan-o-i"
+   }
+  ]
+ },
+ "playlists": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "created_at": 1605278742,
+    "description": "Formed in Sydney in 1972, Midnight Oil have been a staple in Australian music ever since. Comprised of Peter Garrett (vocals, harmonica), Rob Hirst (drums), Jim Moginie (guitar, keyboard), Martin Rotsey (guitar) and later Peter Gifford (bass). Their self-titled debut album in 1978 gained them some local attention, however it was their album 'Red Sails in the Sunset' which earned them their first Australian Number 1 in 1982. In 1987 the group gained worldwide attention with their album 'Diesel and Dust', which was rated the best album in Australian music history by long-time music journalist and manager, John O'Donnell. \r\n\r\nMidnight Oil continued to gain followers throughout the decades with their progressive and often political music, which reflects the Australian condition and illuminates the plight of Indigenous Australians.  Their music and activism is still a source of inspiration for many and in the words of Andrew Street for the Guardian, they are definitely one of Australia's \"most loved bands.\"",
+    "duration": 10661,
+    "featured_artists": [
+     {
+      "albums_count": 80,
+      "id": 160800,
+      "image": null,
+      "name": "Midnight Oil",
+      "picture": null,
+      "slug": "midnight-oil"
+     }
+    ],
+    "genres": [
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 5298411,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/82/59/0888880715982_300.jpg",
+      "https://static.qobuz.com/images/covers/26/27/0886444672726_300.jpg",
+      "https://static.qobuz.com/images/covers/11/90/0888880709011_300.jpg",
+      "https://static.qobuz.com/images/covers/83/66/0888880706683_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/5298411_b643fb4ae5a8af6ce1bd0fe55f2789d1_rectangle.jpg"
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/5298411_b643fb4ae5a8af6ce1bd0fe55f2789d1_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/5298411_b643fb4ae5a8af6ce1bd0fe55f2789d1_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/82/59/0888880715982_50.jpg",
+     "https://static.qobuz.com/images/covers/26/27/0886444672726_50.jpg",
+     "https://static.qobuz.com/images/covers/11/90/0888880709011_50.jpg",
+     "https://static.qobuz.com/images/covers/83/66/0888880706683_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/82/59/0888880715982_150.jpg",
+     "https://static.qobuz.com/images/covers/26/27/0886444672726_150.jpg",
+     "https://static.qobuz.com/images/covers/11/90/0888880709011_150.jpg",
+     "https://static.qobuz.com/images/covers/83/66/0888880706683_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/82/59/0888880715982_300.jpg",
+     "https://static.qobuz.com/images/covers/26/27/0886444672726_300.jpg",
+     "https://static.qobuz.com/images/covers/11/90/0888880709011_300.jpg",
+     "https://static.qobuz.com/images/covers/83/66/0888880706683_300.jpg"
+    ],
+    "indexed_at": 1790841332,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "Midnight Oil",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1605222000,
+    "published_from": 1648936800,
+    "published_to": 1893519840,
+    "slug": "midnight-oil",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "39",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Artistes\",\"en\":\"Artists\",\"de\":\"K\\u00fcnstlerinnen & K\\u00fcnstler\",\"it\":\"Artisti\",\"nl\":\"Artists\",\"es\":\"Artistas\",\"pt\":\"Artistas\",\"pl\":\"Arty\\u015bci\",\"ja\":\"\\u30a2\\u30fc\\u30c6\\u30a3\\u30b9\\u30c8\"}",
+      "slug": "artist"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1648936800,
+    "tracks_count": 40,
+    "updated_at": 1790841332,
+    "users_count": 27
+   },
+   {
+    "created_at": 1601458533,
+    "description": "While Prince's estate keeps pumping out \"new\" releases from the late artist's legendary vault, including the 2025 reissue of <i>Around the World in a Day</i>, his legacy also lives on in the covers of his work. From the hits (Chaka Khan's \"I Feel For You,\" the Bangles' \"Manic Monday,\" Sinéad O'Connor's indelible rendition of \"Nothing Compares 2 U\") to lesser-known jazz and country tributes—not to mention cuts gifted to Sheila E., The Time, Patti LaBelle and Kenny Rogers (?!)—here is a thrilling catalog of Prince covers.",
+    "duration": 11348,
+    "featured_artists": [
+     {
+      "albums_count": 796,
+      "id": 42267,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince"
+     },
+     {
+      "albums_count": 255,
+      "id": 3419209,
+      "image": null,
+      "name": "prince",
+      "picture": null,
+      "slug": "prince-7"
+     },
+     {
+      "albums_count": 8,
+      "id": 3419210,
+      "image": null,
+      "name": "prince",
+      "picture": null,
+      "slug": "prince-8"
+     },
+     {
+      "albums_count": 2,
+      "id": 3419211,
+      "image": null,
+      "name": "prince",
+      "picture": null,
+      "slug": "prince-9"
+     },
+     {
+      "albums_count": 1,
+      "id": 3419228,
+      "image": null,
+      "name": "PRINCE",
+      "picture": null,
+      "slug": "prince-10"
+     },
+     {
+      "albums_count": 1,
+      "id": 3419229,
+      "image": null,
+      "name": "PRINCE",
+      "picture": null,
+      "slug": "prince-11"
+     },
+     {
+      "albums_count": 0,
+      "id": 3621700,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-12"
+     },
+     {
+      "albums_count": 0,
+      "id": 21582221,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-26"
+     },
+     {
+      "albums_count": 0,
+      "id": 21620095,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-27"
+     },
+     {
+      "albums_count": 0,
+      "id": 23932109,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-31"
+     },
+     {
+      "albums_count": 0,
+      "id": 24744353,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-33"
+     },
+     {
+      "albums_count": 0,
+      "id": 28558712,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-38"
+     },
+     {
+      "albums_count": 0,
+      "id": 29507631,
+      "image": null,
+      "name": "Prince",
+      "picture": null,
+      "slug": "prince-40"
+     }
+    ],
+    "genres": [
+     {
+      "id": 127,
+      "name": "Soul/Funk/R&B",
+      "path": [
+       127
+      ],
+      "slug": "soul-funk-rap"
+     },
+     {
+      "id": 112,
+      "name": "Pop/Rock",
+      "path": [
+       112
+      ],
+      "slug": "pop-rock"
+     }
+    ],
+    "id": 4265646,
+    "image": {
+     "covers": [
+      "https://static.qobuz.com/images/covers/00/57/0603497895700_300.jpg",
+      "https://static.qobuz.com/images/covers/25/65/0696998906525_300.jpg",
+      "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_300.jpg",
+      "https://static.qobuz.com/images/covers/22/30/0074643893022_300.jpg"
+     ],
+     "rectangle": "https://static.qobuz.com/images/playlists/4265646_e29ff22404a0894e43fad7faf0da2472_rectangle.jpg",
+     "square": {
+      "full": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/large/13c6a4c103523289323b1831cd63caaf.jpg",
+      "medium": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/medium/13c6a4c103523289323b1831cd63caaf.jpg",
+      "thumbnail": "https://d16tqhufkg1ly0.cloudfront.net/images/playlist/square/thumbnail/13c6a4c103523289323b1831cd63caaf.jpg"
+     }
+    },
+    "image_rectangle": [
+     "https://static.qobuz.com/images/playlists/4265646_e29ff22404a0894e43fad7faf0da2472_rectangle.jpg"
+    ],
+    "image_rectangle_mini": [
+     "https://static.qobuz.com/images/playlists/4265646_e29ff22404a0894e43fad7faf0da2472_rectangle_mini.jpg"
+    ],
+    "images": [
+     "https://static.qobuz.com/images/covers/00/57/0603497895700_50.jpg",
+     "https://static.qobuz.com/images/covers/25/65/0696998906525_50.jpg",
+     "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg",
+     "https://static.qobuz.com/images/covers/22/30/0074643893022_50.jpg"
+    ],
+    "images150": [
+     "https://static.qobuz.com/images/covers/00/57/0603497895700_150.jpg",
+     "https://static.qobuz.com/images/covers/25/65/0696998906525_150.jpg",
+     "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_150.jpg",
+     "https://static.qobuz.com/images/covers/22/30/0074643893022_150.jpg"
+    ],
+    "images300": [
+     "https://static.qobuz.com/images/covers/00/57/0603497895700_300.jpg",
+     "https://static.qobuz.com/images/covers/25/65/0696998906525_300.jpg",
+     "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_300.jpg",
+     "https://static.qobuz.com/images/covers/22/30/0074643893022_300.jpg"
+    ],
+    "indexed_at": 1796726812,
+    "is_collaborative": false,
+    "is_featured": true,
+    "is_public": true,
+    "is_published": true,
+    "name": "Prince, by others",
+    "owner": {
+     "id": 263468,
+     "name": "Qobuz UK"
+    },
+    "public_at": 1601416800,
+    "published_from": 1776348000,
+    "published_to": 2145913200,
+    "slug": "prince-by-others",
+    "stores": [
+     "BE-nl",
+     "NL-nl",
+     "GB-en",
+     "IE-en"
+    ],
+    "tags": [
+     {
+      "featured_tag_id": "20",
+      "genre_tag": null,
+      "is_discover": true,
+      "name_json": "{\"fr\":\"Th\\u00e9matiques\",\"en\":\"Focus\",\"de\":\"Fokus\",\"it\":\"Focus\",\"nl\":\"Focus\",\"es\":\"Foco\",\"pt\":\"Em Foco\",\"pl\":\"Tematyczne\",\"ja\":\"\\u30d5\\u30a9\\u30fc\\u30ab\\u30b9\"}",
+      "slug": "focus"
+     },
+     {
+      "featured_tag_id": "9",
+      "genre_tag": {
+       "genre_id": "127",
+       "name": "Soul/Funk/R&B"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Soul-funk-R&B\",\"en\":\"Soul-funk-R&B\",\"de\":\"Soul-funk-R&B\",\"it\":\"Soul-funk-R&B\",\"nl\":\"Soul-funk-R&B\",\"es\":\"Soul-funk-R&B\",\"pt\":\"Soul-funk-R&B\",\"pl\":\"Soul\",\"ja\":\"Soul-funk-R&B\"}",
+      "slug": "soul"
+     },
+     {
+      "featured_tag_id": "7",
+      "genre_tag": {
+       "genre_id": "112",
+       "name": "Pop/Rock"
+      },
+      "is_discover": false,
+      "name_json": "{\"fr\":\"Pop-rock\",\"en\":\"Pop-rock\",\"de\":\"Pop-Rock\",\"it\":\"Pop-rock\",\"nl\":\"Pop-rock\",\"es\":\"Pop-rock\",\"pt\":\"Pop-rock\",\"pl\":\"Pop-Rock\",\"ja\":\"Pop-rock\"}",
+      "slug": "pop-rock"
+     }
+    ],
+    "timestamp_position": 1776348000,
+    "tracks_count": 40,
+    "updated_at": 1796726812,
+    "users_count": 91
+   }
+  ]
+ },
+ "stories": {
+  "offset": 0,
+  "limit": 2,
+  "total": 2,
+  "items": [
+   {
+    "authors": [
+     {
+      "id": "anna-coluthe",
+      "name": "Anna Coluthe",
+      "slug": "anna-coluthe"
+     }
+    ],
+    "description_short": "Ever since their first album Midnight Oil released in 1978, the Australians have been leaving their mark in more than one way.",
+    "display_date": 1543104300,
+    "id": "5WFFQ7HRNBLWDBNWJG3CLDD22M",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/IB2USTSHZ5NWPEBOTHYRLFYZIY.jpg?auth=9f92eca803d83786a74e9b9e13125b0737500514260fd7c6d8ab58ffac95bf13&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/IB2USTSHZ5NWPEBOTHYRLFYZIY.jpg?auth=9f92eca803d83786a74e9b9e13125b0737500514260fd7c6d8ab58ffac95bf13&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/news/music-news",
+     "/news"
+    ],
+    "title": "Raw Oil"
+   },
+   {
+    "authors": [
+     {
+      "id": "smael-bouaici",
+      "name": "Smaël Bouaici",
+      "slug": "smael-bouaici"
+     },
+     {
+      "id": "christopher-steele",
+      "name": "Christopher Steele",
+      "slug": "christopher-steele"
+     }
+    ],
+    "description_short": "A figurehead of the British prog rock scene with Genesis, Peter Gabriel later became a champion of world music and an example of the politically engaged artist, through his label Real World, his Womad festivals and of course the protest song “Biko”, etched into the history books and made famous by the Amnesty International tour. Following the release of his new album, “i/o”, we take a look back at the career of a pop star unlike any other.",
+    "display_date": 1703145600,
+    "id": "Q6PRGVHNFZKZPASGEZSWFNXEFQ",
+    "image": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/WJDATSZL3JFOVDPVRO7IN5CI6I.jpg?auth=ab099d354264f57730c0358ec74938c26c5e5732b94931ec1778372f323272a9&width=440&height=440&smart=true",
+    "images": [
+     {
+      "format": "small",
+      "url": "https://qobuz-qobuz-prod.web.arc-cdn.net/resizer/v2/WJDATSZL3JFOVDPVRO7IN5CI6I.jpg?auth=ab099d354264f57730c0358ec74938c26c5e5732b94931ec1778372f323272a9&width=720&height=405&smart=true"
+     }
+    ],
+    "section_slugs": [
+     "/panoramas"
+    ],
+    "title": "The World According to Peter Gabriel"
+   }
+  ]
+ },
+ "most_popular": {
+  "offset": 0,
+  "limit": 4,
+  "total": 4,
+  "items": [
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 865,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 9747,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "hgv8ooxd42bu7",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/u7/2b/hgv8ooxd42bu7_50.jpg"
+     },
+     "label": {
+      "albums_count": 161,
+      "id": 295857,
+      "name": "Real World",
+      "slug": "real-world-1",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1796511600,
+     "qobuz_id": 456161404,
+     "release_date_download": "2026-11-27",
+     "release_date_original": "2026-11-27",
+     "release_date_stream": "2026-11-27",
+     "released_at": 1795734000,
+     "sampleable": true,
+     "slug": "oi-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1796511600,
+     "title": "o\\i",
+     "tracks_count": 26,
+     "type": "albums",
+     "upc": "0884108020739",
+     "url": "https://www.qobuz.com/fr-fr/album/oi-peter-gabriel/hgv8ooxd42bu7",
+     "version": null
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 865,
+      "id": 40340,
+      "image": null,
+      "name": "Peter Gabriel",
+      "picture": null,
+      "slug": "peter-gabriel"
+     },
+     "artists": [
+      {
+       "id": 40340,
+       "name": "Peter Gabriel",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 8238,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": true,
+     "hires_streamable": true,
+     "id": "qh4nk4ui13hab",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ab/3h/qh4nk4ui13hab_50.jpg"
+     },
+     "label": {
+      "albums_count": 161,
+      "id": 295857,
+      "name": "Real World",
+      "slug": "real-world-1",
+      "supplier_id": 1
+     },
+     "maximum_bit_depth": 24,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 96,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1796511600,
+     "qobuz_id": 230026863,
+     "release_date_download": "2023-12-01",
+     "release_date_original": "2023-12-01",
+     "release_date_stream": "2023-12-01",
+     "released_at": 1701385200,
+     "sampleable": true,
+     "slug": "i-o-peter-gabriel",
+     "streamable": true,
+     "streamable_at": 1796511600,
+     "title": "i/o",
+     "tracks_count": 24,
+     "type": "albums",
+     "upc": "0884108013854",
+     "url": "https://www.qobuz.com/fr-fr/album/i-o-peter-gabriel/qh4nk4ui13hab",
+     "version": null
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 166,
+      "id": 45994,
+      "image": null,
+      "name": "Sinéad O'Connor",
+      "picture": null,
+      "slug": "sinead-o-connor"
+     },
+     "artists": [
+      {
+       "id": 45994,
+       "name": "Sinéad O'Connor",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 6045,
+     "genre": {
+      "color": "#0070ef",
+      "id": 119,
+      "name": "Rock",
+      "path": [
+       112,
+       119
+      ],
+      "slug": "rock"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "lzlj4m11j8vea",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/ea/8v/lzlj4m11j8vea_50.jpg"
+     },
+     "label": {
+      "albums_count": 1094,
+      "id": 3734978,
+      "name": "Chrysalis Records",
+      "slug": "chrysalis-records-5",
+      "supplier_id": 147
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "media_count": 2,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1777845600,
+     "qobuz_id": 169131767,
+     "release_date_download": "1990-03-20",
+     "release_date_original": "1990-03-20",
+     "release_date_stream": "1990-03-20",
+     "released_at": 637887600,
+     "sampleable": true,
+     "slug": "i-do-not-want-what-i-havent-got-sinead-oconnor",
+     "streamable": true,
+     "streamable_at": 1777845600,
+     "title": "I Do Not Want What I Haven't Got",
+     "tracks_count": 21,
+     "type": "albums",
+     "upc": "0810098500968",
+     "url": "https://www.qobuz.com/fr-fr/album/i-do-not-want-what-i-havent-got-sinead-oconnor/lzlj4m11j8vea",
+     "version": "Deluxe Version"
+    },
+    "type": "albums"
+   },
+   {
+    "content": {
+     "ai_generated": null,
+     "articles": [],
+     "artist": {
+      "albums_count": 178,
+      "id": 95782,
+      "image": null,
+      "name": "Damien Rice",
+      "picture": null,
+      "slug": "damien-rice"
+     },
+     "artists": [
+      {
+       "id": 95782,
+       "name": "Damien Rice",
+       "roles": [
+        "main-artist"
+       ]
+      }
+     ],
+     "displayable": true,
+     "downloadable": true,
+     "duration": 3033,
+     "genre": {
+      "color": "#0070ef",
+      "id": 117,
+      "name": "Pop",
+      "path": [
+       112,
+       117
+      ],
+      "slug": "pop"
+     },
+     "hires": false,
+     "hires_streamable": false,
+     "id": "0643443219266",
+     "image": {
+      "back": null,
+      "large": "https://static.qobuz.com/images/covers/66/92/0643443219266_600.jpg",
+      "small": "https://static.qobuz.com/images/covers/66/92/0643443219266_230.jpg",
+      "thumbnail": "https://static.qobuz.com/images/covers/66/92/0643443219266_50.jpg"
+     },
+     "label": {
+      "albums_count": 190,
+      "id": 7532,
+      "name": "14th Floor Records",
+      "slug": "14th-floor-records",
+      "supplier_id": 5
+     },
+     "maximum_bit_depth": 16,
+     "maximum_channel_count": 2,
+     "maximum_sampling_rate": 44.1,
+     "media_count": 1,
+     "parental_warning": false,
+     "popularity": 0,
+     "previewable": true,
+     "purchasable": true,
+     "purchasable_at": 1792360800,
+     "qobuz_id": 2586929,
+     "release_date_download": "2002-02-01",
+     "release_date_original": "2002-02-01",
+     "release_date_stream": "2002-02-01",
+     "released_at": 1012518000,
+     "sampleable": true,
+     "slug": "o-damien-rice",
+     "streamable": true,
+     "streamable_at": 1792360800,
+     "title": "O",
+     "tracks_count": 10,
+     "type": "albums",
+     "upc": "0643443219266",
+     "url": "https://www.qobuz.com/fr-fr/album/o-damien-rice/0643443219266",
+     "version": null
+    },
+    "type": "albums"
+   }
+  ]
+ }
+}
