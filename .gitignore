@@ -1,4 +1,7 @@
 # Build output and caches
+#
+# Everything here is produced by a build and must never be committed. The
+# exceptions the build *does* check in are listed at the end.
 /target/
 /target-*/
 /dist/
@@ -13,13 +16,34 @@
 /android/local.properties
 /resonance/
 
+# Signing material (the CI copy lives in the ANDROID_DEBUG_KEYSTORE_B64 secret)
+*.jks
+*.keystore
+android/key.properties
+
 # Generated screenshots
 /shots/
 /app_shots/
 /android/app/shots/
 
-# IDE project files (machine-local)
+# IDE and editor files (machine-local)
 /.idea/
+*.iml
+*.swp
+*.swo
+*~
+.vscode/
+
+# Local overrides and captured logs
+.env
+.env.local
+*.log
 
 # Generated tool state
 /.kilo/
+
+# --- Checked in on purpose, never ignore -------------------------------
+# Cargo.lock (reproducible builds; this is an application), the Gradle wrapper
+# (android/gradle/wrapper/*), the generated Kotlin bindings
+# (android/taste/.../ffi/resonance_taste_ffi.kt, kept in sync by
+# taste-ffi/bindgen.sh --check), and the UI fonts in assets/fonts/.
