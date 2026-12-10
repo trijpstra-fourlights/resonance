@@ -19,8 +19,8 @@ android {
         // `build-all.sh` writes both numbers from one place before it builds
         // (one version number, major*10000+minor*100+patch), so no copy can be
         // left behind on an older version.
-        versionCode = 12800
-        versionName = "1.28.0"
+        versionCode = 12900
+        versionName = "1.29.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // The shared engine is a Rust library loaded through UniFFI's JNA

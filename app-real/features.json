@@ -567,8 +567,9 @@
       ],
       "markers": {
         "desktop": [
-          "fn artist_outside_the_listening",
-          "fn suggest_skipping"
+          "suggest_skipping",
+          "Reason::StretchOutside",
+          "Reason::StretchFromQobuzTrack"
         ],
         "phone": [
           "fun artistOutsideListening"
@@ -587,7 +588,7 @@
       ],
       "markers": {
         "desktop": [
-          "SUGGESTION_LIMIT_MIX",
+          "SUGGESTION_BATCH",
           "AUTOPLAY_LIMIT"
         ],
         "phone": [
@@ -723,6 +724,27 @@
         ]
       },
       "note": "The other half of the person's report: \"the sign-in bug report is a white screen on the webview return URI (so after login with qobuz) and the when logging in with external browser, the return intent does not seem to trigger actual signin in the app.\" Both halves are the original's own code, read this pass: its sign-in WebView's client (es1, case 0, built by BrowserActivity->r @003e) never overrides shouldOverrideUrlLoading — case 0 falls straight through to invoke-super @0005 — so the WebView follows Qobuz into the qobuzapp:// redirect and has nothing to draw (the blank page); and when no WebView provider exists, BrowserActivity.onCreate opens Intent.ACTION_VIEW and finishes (@0041-0054), so the return reaches QobuzDeepLinkActivity -> airbnb deeplinkdispatch, whose route table (club, content transfer, inbox, notifications, settings, create-playlist, library, play-library-tracks, magazine, search, and the album/artist/award/article/focus/label/playlist/share/story/track detail pages and mixes) has no sign-in route at all. The rebuild answers it on both copies: the desktop finishes the sign-in from the returned address (src/handoff.rs: a command-line address, or the same address sent to the open window on 127.0.0.1:43056, with --install-handler writing the desktop entry a browser needs), and the phone reads the intent in onNewIntent through OAuth.parseRedirect."
+    },
+    {
+      "id": "one-shared-taste-engine",
+      "name": "Both apps run the same recommendation engine",
+      "plain": "The desktop and phone score suggestions with one Rust engine — the same taste profile, item rating, album shelf and stretch rule — instead of two copies that drift apart. The phone reaches it through UniFFI bindings over the same crate.",
+      "since": "1.29.0",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "use resonance_taste",
+          "resonance_taste::SUGGESTION_PAGES_KEPT"
+        ],
+        "phone": [
+          "com.resonance.music.taste.ffi.Engine as FfiEngine",
+          "FfiCatalogData"
+        ]
+      },
+      "note": "Merged in 1.29.0: src/taste.rs became the `resonance-taste` crate, the app keeps only the Qobuz conversion and the English reason wording, and the phone's Taste.kt is a thin wrapper over `resonance-taste-ffi`. A golden fixture (taste/tests/fixtures/taste.json) is replayed by both copies so a drift in either fails a test."
     }
   ]
 }

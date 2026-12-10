@@ -260,7 +260,7 @@ saturating to `Integer.MAX_VALUE`/`MIN_VALUE` at 000f–001b, else `Math.round` 
 `maxLaunches` cap clamp at 0114–011d, the `lastLaunchWeight`
 multiply at 010e, `launchCountWeight` at 0126, `maxPlays` clamp at 012d–0134, `playCountWeight` at
 013e, the sum at 0141–0143, and a `sortBy(descending)` over the result at 016b–0170). The rebuild now
-computes exactly this in `taste::item_rating` and uses `rating / 900` as the familiarity factor; the
+computes exactly this in `resonance_taste::item_rating` and uses `rating / 900` as the familiarity factor; the
 recency clock is the same 7-day e-fold.
 
 **The suggestion request** — `Lcx8;->f` (`classes3.dex`), which posts the original's one and only
@@ -386,7 +386,7 @@ roundToInt`), the `lastLaunchWeight` multiply at `010e`, the `maxLaunches` clamp
 `0111`–`011d`, `launchCountWeight` at `0126`, the `maxPlays` clamp at `0129`–`0134`,
 `playCountWeight` at `013e`, and the sum at `0141`–`0143`. The two counts are genuinely
 different quantities, so §9's "computes exactly this" now passes them separately (see
-`taste::item_rating`'s call site) rather than reusing one figure for both.
+`resonance_taste::item_rating`'s call site) rather than reusing one figure for both.
 
 ### 11.3 The native libraries — real function addresses
 
@@ -588,7 +588,7 @@ Checks: `cargo build` and `cargo build --release` clean with **no warnings**, `c
 row for two tracks of the same record, the playlist's track resolved to it, the cover and year kept),
 `a_track_with_no_genre_is_filed_under_a_placeholder`, `qobuz::tests::the_account_library_json_is_flattened`
 (the `favorite/getUserFavorites?type=tracks` reply shape), `the_playlist_reply_is_flattened`,
-`a_release_date_becomes_a_year` and `taste::tests::library_seeds_shape_the_profile_without_counting_as_plays`.
+`a_release_date_becomes_a_year` and `resonance_taste::engine_tests::library_seeds_shape_the_profile_without_counting_as_plays`.
 
 Nothing new was added to `mechanics.json`: §5–§12's values are all read out of the original APK, and
 these are Qobuz **API** parameters, not observed values of the APK, so they belong here instead.
@@ -672,7 +672,7 @@ rating   = r_term + l_term + p_term                      ; 0282–0286
 The two ratio clamps are genuine `min(1, ·)`: a `cmpl-double` against `1.0` with a
 `move-wide v14, v11` that only runs when the comparison is `≤ 0` (i.e. when the ratio reaches 1.0).
 `roundToInt` is `Lt09;->G(D)I`, and `100.0` is the double whose high 16 bits are `0x4059`. The
-rebuild's `taste::item_rating` is this function term for term, and `RATING_CEILING = 900` is
+rebuild's `resonance_taste::item_rating` is this function term for term, and `RATING_CEILING = 900` is
 `(4 + 2 + 3) × 100`.
 
 ### 14.5 What this pass added that §9–§11 did not have
@@ -695,7 +695,7 @@ rebuild's `taste::item_rating` is this function term for term, and `RATING_CEILI
 
 ### 14.6 What changed in the build
 
-Nothing in the arithmetic: `taste::item_rating` already computes `Lw27;->a` term for term, with the
+Nothing in the arithmetic: `resonance_taste::item_rating` already computes `Lw27;->a` term for term, with the
 original's seven defaults, the six pref keys and `RATING_CEILING`, so no formula had to change and
 none was bent to match a guess. What this pass changed is the record:
 
@@ -791,7 +791,7 @@ The DEX functions that *are* the mechanics, re-read this session from `classes3.
 * `Lw27;->a(…)` — the launch history is read `Lno2;-><init>(0xfa, gm7)`, a page of **250** rows
   (`const/16 v11, 0xfa` @ `0054`;
   `ev_4cddcf46daeaf1679bf532247310da57010d756d3493b27e99cdf606dae80d97`), i.e. the same 250 as
-  `taste::RATING_HISTORY_PAGE`.
+  `resonance_taste::RATING_HISTORY_PAGE`.
 
 The arithmetic those feed is §11.2 / §14.4's, unchanged:
 
@@ -802,7 +802,7 @@ rating = round(100·exp(−Δ / decay))·lastLaunchWeight          // decay = 7 
 ```
 
 **The build already uses every one of these, so there was no code change to make — and none was
-invented to fit the wording.** `app/src/taste.rs` carries the seven defaults
+invented to fit the wording.** `taste/src/engine.rs` carries the seven defaults
 (`LAUNCH_DECAY_DAYS = 7`, `MAX_LAUNCHES = 5`, `MAX_PLAYS = 30`, `LAST_LAUNCH_WEIGHT = 4`,
 `LAUNCH_COUNT_WEIGHT = 2`, `PLAY_COUNT_WEIGHT = 3`, `RATING_CEILING = 900.0`), `item_rating()`
 implements the three terms exactly, `RATING_HISTORY_PAGE = 250` is applied by `rating_history()`, and
@@ -946,17 +946,17 @@ your For You section", `discover_album_of_the_week_label` = "Albums of the Week"
 Every value §5–§16 recorded was already implemented and in use. Two **rules** the bytecode carries,
 however, were present only as bare constants, and are now real, used, tested functions:
 
-* `taste::item_rating_terms` + `taste::item_rating_breakdown` — the original keeps the rating *and its
+* `resonance_taste::item_rating_terms` + `resonance_taste::item_rating_breakdown` — the original keeps the rating *and its
   working* together (`Lu27;(int, String)` built at `Lw27;->a` code units `0144`–`015e`), its text being
   the three weighted terms joined with `" + "`. `item_rating` is now literally the sum of the same
   three terms, so the total and the breakdown cannot drift, and the engine's explanation panel shows
   the string (`148 + 0 + 0` for one play a week ago; `400 + 200 + 300` at the ceiling).
-* `taste::suggestion_window(queue_len)` — `Lcx8;->f`'s exact `listenedTracksIds` bounds
+* `resonance_taste::suggestion_window(queue_len)` — `Lcx8;->f`'s exact `listenedTracksIds` bounds
   (`max(0,size−5−300) .. min(size,size−5)`), now computed over the live queue and shown on that panel
   as `entries a..b`, rather than only naming the 300 and 5 constants.
 
-Two tests pin them (`taste::tests::the_rating_breakdown_is_the_three_terms_joined_with_a_plus`,
-`taste::tests::the_analysed_window_matches_lcx8`), and `app/mechanics.json` gains the window rule as a
+Two tests pin them (`resonance_taste::engine_tests::the_rating_breakdown_is_the_three_terms_joined_with_a_plus`,
+`resonance_taste::engine_tests::the_analysed_window_matches_lcx8`), and `app/mechanics.json` gains the window rule as a
 sourced value with its offsets. Re-verified after the change: `cargo build` and `cargo build --release`
 clean, `cargo test` **21 passed** (was 19).
 
@@ -1733,21 +1733,21 @@ original the query is per genre; the rebuild applies the same shape to the whole
 This is a genuinely new rule (its three numbers were in no earlier sheet entry), so the build now
 uses it rather than only recording it:
 
-* **`app/src/taste.rs`** — added `MIX_TRACKS_PER_ARTIST = 3`, `MIX_ARTIST_POOL = 10`,
+* **`taste/src/engine.rs`** — added `MIX_TRACKS_PER_ARTIST = 3`, `MIX_ARTIST_POOL = 10`,
   `PLAYED_TRACK_QUERY_CAP = 50` and `mix_from_history(cat, history, excluded, target, seed)`, which
   is `Lllc;->b` term for term: newest plays first, drop excluded ids, group by artist, ≤ 3 per artist
   from that artist's 10 newest (a seeded shuffle for reproducibility), accumulate to `target`. Three
   tests pin it — `a_mix_gives_each_artist_at_most_three_tracks`,
   `a_mix_draws_from_the_artists_ten_newest_plays`, `a_mix_reads_at_most_fifty_played_rows`.
 * **`app/src/app.rs`** — the For You screen now draws a **"Your mix"** row built by
-  `taste::mix_from_history` (its own heading says it is `Lllc;->b` off `Lllc;->f`'s query), and the
+  `resonance_taste::mix_from_history` (its own heading says it is `Lllc;->b` off `Lllc;->f`'s query), and the
   scoring panel names the rule and its three numbers.
 * **`app/mechanics.json`** — three sourced entries added (`tracks per artist in a generated list` = 3,
   `artist pool for a generated list` = 10, `played rows a list is built from` = 50), 83 → **86 values
   / 70 sourced**.
 * **A correction, made rather than left standing.** The sheet's `max tracks per artist = 2` was
   *estimated* and read as though it were the original's cap. It is the rebuild's own
-  maximal-marginal-relevance cap (`taste::MAX_PER_ARTIST`) — a design choice — while the original's
+  maximal-marginal-relevance cap (`resonance_taste::MAX_PER_ARTIST`) — a design choice — while the original's
   own per-artist cap is **3** (`Lllc;->b`). The estimated entry is now named
   `diversity pass per-artist cap` and carries a note pointing at the sourced 3; `MAX_PER_ARTIST`
   itself is unchanged, because the MMR pass is not the original's mix builder.
@@ -1790,14 +1790,14 @@ covers, so an upstream record streams and saves exactly like one of the account'
 after the library loads and from a **More from Qobuz** button, so no frame is ever blocked on it and
 a failed fetch only records a one-line note.
 
-**A new-to-you term in the ranking.** `taste.rs` gives an upstream candidate a flat
+**A new-to-you term in the ranking.** `taste/src/engine.rs` gives an upstream candidate a flat
 `UPSTREAM_NOVELTY_WEIGHT = 0.60` bonus, so a record the person does *not* own can outrank an
 equally-affine record they do. The fatigue penalty (`ALREADY_PLAYED_PENALTY`) rose 0.35 → 0.50 and
 the familiarity bonus (`NOVELTY_WEIGHT`) 0.25 → 0.35. The stretch slice was rewritten: it now ranks
 candidates by distance from the profile *plus* the upstream bonus, never takes anything played in
 the rolling window, and keeps one track per artist.
 
-**A higher ceiling, and a higher default.** The slider's cap is `taste::MAX_EXPLORATION = 1.0`
+**A higher ceiling, and a higher default.** The slider's cap is `resonance_taste::MAX_EXPLORATION = 1.0`
 (was a hard-coded 0.5) and the default `EXPLORATION_SHARE` is 0.50 (was 0.25), so the whole batch
 may be drawn from outside the profile.
 
@@ -1815,8 +1815,8 @@ per seed` 8, `upstream albums expanded` 4, `upstream candidate cap` 120; `alread
 pass** (was 34). The four new tests are
 `catalog::tests::an_upstream_suggestion_joins_the_catalogue_once`,
 `qobuz::tests::the_album_suggest_reply_is_flattened_and_its_tracks_read`,
-`taste::tests::an_upstream_record_outranks_an_equally_affine_library_one` and
-`taste::tests::a_wider_stretch_yields_more_new_records` — the last two assert the actual behaviour
+`resonance_taste::engine_tests::an_upstream_record_outranks_an_equally_affine_library_one` and
+`resonance_taste::engine_tests::a_wider_stretch_yields_more_new_records` — the last two assert the actual behaviour
 the person asked for (a record they do not own leads; a wider stretch yields more of them).
 
 **Run live against the real account on this machine** (a signed-in session was present). The two
@@ -2417,23 +2417,23 @@ numbers.
 
 ### 32.5 What changed in the build
 
-* **`app/src/taste.rs`** — `RADIO_SEEDS_PER_KIND = 20`, read out of `Lthc;->k` and carrying the two
+* **`taste/src/engine.rs`** — `RADIO_SEEDS_PER_KIND = 20`, read out of `Lthc;->k` and carrying the two
   offsets, plus **`radio_seed_plan(album_ids, artist_ids)`**: the rule above as a pure function — take
   at most twenty of each kind, drop empty ids and repeats. The original shuffles the two kinds together
   before sorting; this keeps album-kind first and artist-kind second, because the rebuild's two sources
   are addressed separately (`album/suggest` takes an album id, `radio/artist` an artist id) and a fetch
   whose seeds reordered between runs would not be reproducible. Both are said in the doc comment.
-* **`app/src/app.rs`** — `start_upstream_fetch` now runs both seed lists through `taste::radio_seed_plan`,
+* **`app/src/app.rs`** — `start_upstream_fetch` now runs both seed lists through `resonance_taste::radio_seed_plan`,
   and `upstream_seeds` / `upstream_artist_seeds` no longer truncate with a number of their own.
 * **`app/src/qobuz.rs`** — `UPSTREAM_SEEDS` and `UPSTREAM_ARTIST_SEEDS` are now
-  `crate::taste::RADIO_SEEDS_PER_KIND`, so the cap cannot drift from the value it came from, and the
+  `crate::resonance_taste::RADIO_SEEDS_PER_KIND`, so the cap cannot drift from the value it came from, and the
   header comment that called every value in that block "a design choice for this rebuild" is corrected:
   the two seed counts are the original's.
 * **`app/mechanics.json`** — `upstream seeds per fetch` and `artist radio seeds per fetch` move from
   *estimated* 6 and 4 to **sourced 20**, with the `Lthc;->k` locator and both evidence ids; two new
   sourced entries (`radio seeds per kind`, `radio seed kinds`). 103 → **105 values / 79 sourced / 26
   estimated**.
-* **Tests** — `taste::tests::a_radio_seed_plan_takes_twenty_of_each_kind_and_drops_repeats` and
+* **Tests** — `resonance_taste::engine_tests::a_radio_seed_plan_takes_twenty_of_each_kind_and_drops_repeats` and
   `a_radio_seed_plan_keeps_the_newest_and_skips_blanks_and_repeats`.
 
 Everything else the original's machine code says in §32.2 — the gain clamp, the ring arithmetic, the
@@ -2663,7 +2663,7 @@ formula and rule §5–§33 recorded was re-derived from the bytes this session 
   `SearchCatalogDtoJsonAdapter;->e`;
 * the endpoint table — 106 endpoints with their two-letter codes, re-read at `Lq7d;-><clinit>`.
 
-`app/src/taste.rs` still carries `LAUNCH_DECAY_DAYS = 7`, `MAX_LAUNCHES = 5`, `MAX_PLAYS = 30`,
+`taste/src/engine.rs` still carries `LAUNCH_DECAY_DAYS = 7`, `MAX_LAUNCHES = 5`, `MAX_PLAYS = 30`,
 `LAST_LAUNCH_WEIGHT = 4`, `LAUNCH_COUNT_WEIGHT = 2`, `PLAY_COUNT_WEIGHT = 3`, `RATING_CEILING = 900.0`,
 `RATING_HISTORY_PAGE = 250`, `SUGGESTION_LIMIT = 50`, `TRACKS_TO_ANALYSE = 5`,
 `LISTENED_WINDOW = 300`, `RADIO_SEEDS_PER_KIND = 20`; `app/src/qobuz.rs` carries the three recovered
@@ -2740,7 +2740,7 @@ counted twice.
 
 The 2000-row cap is this rebuild's own housekeeping, not a recovered number:
 the original's own pages are 250 (rating history) and 300 (listened window),
-per §25 — those stay in `taste.rs` and are still what the engine uses.
+per §25 — those stay in `taste/src/engine.rs` and are still what the engine uses.
 
 ### 35.3 The wait now looks like work
 
@@ -3203,7 +3203,7 @@ method ranges over.
 
 ### 38.5 What changed in the build
 
-* **`app/src/taste.rs`** — `PLAY_HISTORY_PAGE = 24`, and the two counts `w27::a` scores a track on
+* **`taste/src/engine.rs`** — `PLAY_HISTORY_PAGE = 24`, and the two counts `w27::a` scores a track on
   are now built by a named function, `launch_and_play_counts()`, that applies the original's two
   pages: **launches** over the newest `RATING_HISTORY_PAGE` (250) rows, **plays** over the newest
   `PLAY_HISTORY_PAGE` (24) *finished* rows of the same window. `Recommender::suggest()` now calls it
@@ -3296,7 +3296,7 @@ dynamic/suggest   @ code-unit 0162   ->  "ys"
 it is called with an album id and returns **whole releases** — `qobuz::Api::album_suggest` →
 `RemoteAlbum` (§31.2). The rebuild's *track* pass already pulls those releases in through
 `qobuz::upstream_tracks` and then flattens them to their tracks, seeding each call from the played
-albums (`taste::radio_seed_plan`, `UPSTREAM_SEEDS`). The album shelf keeps them **as releases** and
+albums (`resonance_taste::radio_seed_plan`, `UPSTREAM_SEEDS`). The album shelf keeps them **as releases** and
 re-ranks them with the same taste profile, which is exactly the "rather than a top-50 of similar
 artists" the person asked for.
 
@@ -3344,7 +3344,7 @@ endpoint and the reused column, which are sourced:
 
 ### 39.5 What changed in the build
 
-* **`app/src/taste.rs`** — `AlbumSuggestion`, `Recommender::suggest_albums()`, and the helpers
+* **`taste/src/engine.rs`** — `AlbumSuggestion`, `Recommender::suggest_albums()`, and the helpers
   `album_vec()` (strongest-track-per-dimension, else metadata), `album_familiarity()` (the original's
   item rating over the release's best-played track) and `album_is_upstream()`. The new constants are
   listed in §39.4. `Idf` gained the value-keyed accessors (`artist_key`/`genre_key`/`parent_key`/
@@ -3508,7 +3508,7 @@ mechanics: passed — app/mechanics.json has 115 values (83 with a source, 32 es
 ### 40.8 What is still genuinely not in the APK
 
 The original's suggestion and search **ranking** (§38.8) stays server-side; and the original has no
-album shelf of its own to copy a batch size from, so `taste::ALBUM_SUGGESTION_BATCH` and the other
+album shelf of its own to copy a batch size from, so `resonance_taste::ALBUM_SUGGESTION_BATCH` and the other
 album-shelf weights remain designed values, labelled as such in the sheet. The twelve above is the one
 number the original does carry for reading an `album/suggest` reply, and the build now uses it.
 
@@ -3946,7 +3946,7 @@ this pass shows *which* function does it.
 
 ### 44.4 What changed in the build
 
-* **`app/src/taste.rs`** — the doc of `item_rating_terms()` now names `Lt09;->G(D)I` with its `classes.dex`
+* **`taste/src/engine.rs`** — the doc of `item_rating_terms()` now names `Lt09;->G(D)I` with its `classes.dex`
   offsets and the `w27::a` call sites, so the "round" in the formula is tied to the function that performs
   it; and a new test **`the_rating_rounds_like_lt09_g`** pins round-not-truncate at the one-week witness
   (`37×4 = 148`, where truncation would give `36×4 = 144`) and both ratio terms.
@@ -4014,7 +4014,7 @@ not something read out of the DEX.
 
 ### 45.2 The album shelf — ported from the desktop, not re-invented
 
-The desktop build's album suggester (`taste.rs` §39: `AlbumSuggestion` + `suggest_albums`) had no
+The desktop build's album suggester (`taste/src/engine.rs` §39: `AlbumSuggestion` + `suggest_albums`) had no
 Android counterpart at all: `Repository` only ever produced track suggestions, so "suggested albums"
 did not exist on the phone. It is now ported to `taste/Taste.kt` with the same constants and the same
 mechanics:
@@ -4240,9 +4240,9 @@ That last branch is the one this account leans on: its saved albums carry no typ
 `tracks_count` alone decides, and 149 of the 150 stay albums. Pinned by
 `catalog::tests::a_saved_album_without_a_release_type_is_not_a_single` (an 11-track release with one
 loaded track stays an album and reports 11; the same release with `tracks_count = 1` becomes a
-single) and, at the shelf, by `taste::tests::the_album_shelf_leaves_singles_out`.
+single) and, at the shelf, by `resonance_taste::engine_tests::the_album_shelf_leaves_singles_out`.
 
-The album shelf itself (`taste::Recommender::suggest_albums`) filters on that rule before scoring, so
+The album shelf itself (`resonance_taste::Recommender::suggest_albums`) filters on that rule before scoring, so
 a genuine single cannot be offered as an album; the Library's saved-albums header now also says how
 many of the account's releases are one-track releases instead of calling them all albums.
 
@@ -4612,7 +4612,7 @@ back **none**, and fetches in 3.2 s.
 
 Pinned by `catalog::tests::a_one_track_album_qobuz_calls_an_album_is_offered`,
 `catalog::tests::release_kind_follows_qobuz_type_before_the_count` and
-`taste::tests::the_album_shelf_leaves_singles_out` (which now also holds an undescribed release off
+`resonance_taste::engine_tests::the_album_shelf_leaves_singles_out` (which now also holds an undescribed release off
 the shelf).
 
 ### 51.4 The search: one full pass per drawn frame
@@ -4813,10 +4813,10 @@ repository. What this pass did was carry them across, with the same numbers and 
       say more than one)                              (tracks_count > 1)        (albumReleaseTracks > 1)
     the album shelf offers an album always,           Album::offers_on_album_   Catalog.albumOffersOnAlbumShelf
       an EP only when asked, a single never            shelf(include_eps)
-    a new discovery on the track shelf arrives as     taste.rs Recommender::    Taste.kt Recommender.shelfEntries
+    a new discovery on the track shelf arrives as     taste/src/engine.rs Recommender::    Taste.kt Recommender.shelfEntries
       the whole release it came from                   suggest_shelf / Tuning    (ShelfEntry.Release)
       (Tuning::album_level_new_discoveries = true)     .album_level_new_discoveries
-    the engine's knobs, field for field                taste.rs Tuning           taste/Tuning.kt
+    the engine's knobs, field for field                taste/src/engine.rs Tuning           taste/Tuning.kt
     the starter templates and their numbers            settings.rs starter_      taste/Tuning.kt starterTemplates
       (Balanced / Adventurous / Comfortable)           templates()                (Adventurous 0.85 stretch,
                                                                                   Comfortable 0.15)
@@ -5085,8 +5085,8 @@ class, the same.
 Two things this pass read are genuinely new — one a rule the record called unresolved, one a divergence
 it had not noticed — and both are now in the code:
 
-* **The original's ranked list, under its own name.** `taste::RatedItem` and
-  `taste::top_rated_items(history, n)` (`app/src/taste.rs`) build exactly the list `Lw27;->a` returns —
+* **The original's ranked list, under its own name.** `resonance_taste::RatedItem` and
+  `resonance_taste::top_rated_items(history, n)` (`taste/src/engine.rs`) build exactly the list `Lw27;->a` returns —
   every distinct track of the rated history beside its rating and the rating's working — and order it
   **descending by the rating**, the direction §54.4 read off `Lsc6;->compare`'s selector-2 arm. A
   `library_seed` row is not a `played_track` row, so it is not rated. The engine panel
@@ -5108,7 +5108,7 @@ offsets and its evidence id — 185 → **187** values. Version **1.17.0** (`CHA
 A third defect surfaced while the new panel was being checked on the real account, and is fixed with
 it:
 
-* **The rating page was selecting the seeds, not the plays.** `taste::rating_history` took the *tail*
+* **The rating page was selecting the seeds, not the plays.** `resonance_taste::rating_history` took the *tail*
   of the history slice as "the newest 250 rows". But the history the app holds is the saved plays
   **newest first** followed by the library-seed rows (`App::restore_saved_plays` builds
   `restored ++ seeds`, and `play_track` appends later plays), so the tail was the *seeds* — and
@@ -5120,7 +5120,7 @@ it:
   and `PLAY_HISTORY_PAGE`'s 24 finished rows are taken from the newest end of that page rather than its
   oldest. On the live account the panel above now lists real plays (`Song For My Mother  360 (320 + 40
   + 0)`), where before the same build wrote "nothing has been played here yet". Pinned by
-  `taste::tests::the_rating_page_is_the_newest_rows_whatever_order_the_history_is_in`.
+  `resonance_taste::engine_tests::the_rating_page_is_the_newest_rows_whatever_order_the_history_is_in`.
 
 ### 54.7 Verified
 
@@ -5263,8 +5263,8 @@ own design, marked `estimated` in `mechanics.json`:
 
 | value | number | in the code | where it came from |
 |---|---|---|---|
-| waved-away artist penalty | 0.45 | `src/taste.rs` `WAVED_AWAY_ARTIST_PENALTY`, phone `taste/Taste.kt` | this rebuild's design — the gesture teaches the artist, not only the record |
-| waved-away genre penalty | 0.15 | `src/taste.rs` `WAVED_AWAY_GENRE_PENALTY`, phone `taste/Taste.kt` | as above, the softer half |
+| waved-away artist penalty | 0.45 | `taste/src/engine.rs` `WAVED_AWAY_ARTIST_PENALTY`, phone `taste/Taste.kt` | this rebuild's design — the gesture teaches the artist, not only the record |
+| waved-away genre penalty | 0.15 | `taste/src/engine.rs` `WAVED_AWAY_GENRE_PENALTY`, phone `taste/Taste.kt` | as above, the softer half |
 | wave-off drag distance | 0.17 | `src/dial.rs` `DIAL_WAVE_DRAG`, phone `ui/Dial.kt` `WAVE_DRAG_SHARE` | as above — far enough that a mis-tap never throws a record away |
 | features every copy keeps | 19 | `src/features.rs` `REQUIRED_FEATURES` | raised from 18 by the new registry row (the §55.3 row for this value is superseded) |
 
@@ -5571,12 +5571,12 @@ among the tracks it was **seeded with** — a hard filter, not a ranking-down.
 `Lcx8;->f` builds those listened ids off the play queue: it takes
 `List.size() - 5 - 300 … min(size, size - 5)` of the queue
 (`const/4 v6, 5` at `0024`, `add-int/lit16 v8, v2, -0x12c` at `002a`) and makes
-one `Long` per entry — the same window `taste::suggestion_window` already
+one `Long` per entry — the same window `resonance_taste::suggestion_window` already
 models.
 
 ### What the rebuild does with it
 
-`src/taste.rs`:
+`taste/src/engine.rs`:
 
     SUGGESTION_LIMIT_HISTORY = 50    ; Lcx8;->f @00a9 — the Autoplay request
     SUGGESTION_LIMIT_MIX     = 100   ; Ls6g;->c @00a3 — the Mix request
@@ -5728,18 +5728,18 @@ so the app's own item score is
                         + 3·min(plays, 30)/30 ))          ; playCountWeight
     capped at 900 = (4+2+3)·100
 
-which is what `taste::item_rating` already computes (`item_rating(0,5,30) == 900`,
+which is what `resonance_taste::item_rating` already computes (`item_rating(0,5,30) == 900`,
 `item_rating(7d,0,0) == 148`), and `Lw27;->a` reads its two inputs through two
 differently paged queries — 250 launch rows (`const/16 0xfa`, `Lno2;-><init>`)
 and 24 play rows (`const/16 0x18`, `Lq9a;-><init>`) — matched per track id and
-artist, which is what `taste::launch_and_play_counts` models.
+artist, which is what `resonance_taste::launch_and_play_counts` models.
 
 ### What changed in the build
 
 One real gap, now closed. The original drops a suggestion for **two** reasons;
 the rebuild only had the first.
 
-`app/src/taste.rs`:
+`taste/src/engine.rs`:
 
     pub const EXCLUDE_SEED_TRACKS: bool = true;     ; Lfr4;->a @0094..00ca
     pub fn seed_track_ids(history) -> HashSet<usize> ; the TRACKS_TO_ANALYSE
@@ -5748,7 +5748,7 @@ the rebuild only had the first.
 `app/src/app.rs::suggestion_exclusions` now also keeps out the tracks the batch
 was seeded with, so a record whose play is what the taste was read from never
 comes back as a suggestion. The seed count is not invented: it is
-`taste::TRACKS_TO_ANALYSE` = **5**, the `takeLast(5)` of `Lcx8;->f` @`0069`.
+`resonance_taste::TRACKS_TO_ANALYSE` = **5**, the `takeLast(5)` of `Lcx8;->f` @`0069`.
 
 Tests: `the_tracks_a_batch_was_seeded_with_are_never_offered_back` (new) pins
 both the seed set (the five youngest distinct plays, not the sixth) and that
@@ -5802,7 +5802,7 @@ The evidence used instead is the project's own, and it is first-hand:
 * the DEX listings from the previous pass in `checks/deep23/` — `m_s6g_c.json`
   (`Ls6g;->c`), `m_cx8_f.json` (`Lcx8;->f`), `m_fr4_a.json` (`Lfr4;->a`) — and the
   extracted `checks/deep24/classes*.dex` from which they were read;
-* the desktop copy's own `src/taste.rs`, `src/app.rs`, `src/cache.rs` and
+* the desktop copy's own `taste/src/engine.rs`, `src/app.rs`, `src/cache.rs` and
   `src/dial.rs`, which already carry the desktop half of every rule.
 
 ### 60.3 What was re-read out of the original this pass
@@ -5856,7 +5856,7 @@ person reads in the rebuild is the phrasing the original uses.
 
 | Rule, and its number | Phone source | The desktop's twin |
 | --- | --- | --- |
-| the For-you page is 100 tracks | `android/…/taste/Taste.kt` `SUGGESTION_LIMIT_MIX`, `SUGGESTION_BATCH` | `src/taste.rs` `SUGGESTION_LIMIT_MIX` |
+| the For-you page is 100 tracks | `android/…/taste/Taste.kt` `SUGGESTION_LIMIT_MIX`, `SUGGESTION_BATCH` | `taste/src/engine.rs` `SUGGESTION_LIMIT_MIX` |
 | Autoplay queues 50 | `taste/Taste.kt` `AUTOPLAY_LIMIT`, `AppModel.autoplay()` | `src/app.rs` Autoplay button |
 | never offer back a queued or seeded track | `taste/Taste.kt` `EXCLUDE_QUEUED_TRACKS`/`EXCLUDE_SEED_TRACKS`/`seedTrackIds`, `data/Repository.kt` `setQueueExclusions` | `src/app.rs` `suggestion_exclusions`, `Recommender::suggest_skipping` |
 | the For-you pages, kept and stepped through | `data/Repository.kt` `pushPage`/`showPage`/`stepPage`/`SUGGESTION_PAGES_KEPT` | `src/app.rs` `push_page`/`step_page` |
@@ -6170,10 +6170,11 @@ the queue."*.
 
 ### 62.4 What was genuinely new: two of these names were never read
 
-`app/src/taste.rs` carried the original's preferences file name and its six keys as
-`#[allow(dead_code)]` constants, with a comment saying out loud that "nothing reads these at
-run time" — i.e. two things the earlier passes had **read out of the original** were sitting in
-the build as names and nothing more. On the phone they are not names:
+`taste/src/engine.rs` carries the original's preferences file name and its six keys as
+constants, but the filesystem half and the process-wide value now live in
+`app/src/rating_prefs.rs`, so the crate stays pure. Earlier they were names with a comment
+saying out loud that "nothing reads these at run time" — two things the earlier passes had
+**read out of the original** sitting in the build as names and nothing more. On the phone they are not names:
 `Lsu0;->U(Landroid/content/Context;)` (classes.dex, `0003` and `000a`–`0039`) reads six of the
 seven `ItemRatingSettings` fields **out of `ITEM_RATING_SETTINGS_PREFS`** under exactly those
 keys, and `Lw27;->a` is then handed the result. The seventh, `rollingDayCount`, is
@@ -6181,18 +6182,19 @@ keys, and `Lw27;->a` is then handed the result. The seventh, `rollingDayCount`, 
 
 This revision makes the rebuild behave the same way:
 
-* **`taste::RatingSettings`** — the seven fields, in the order the class's own `toString()`
+* **`resonance_taste::RatingSettings`** — the seven fields, in the order the class's own `toString()`
   prints them, defaulting to `<clinit>`'s singleton `(7, 7L, 5, 30, 4, 2, 3)`.
-* **`RatingSettings::load()`** reads `paths::config_dir()/ITEM_RATING_SETTINGS_PREFS` —
-  the original's own file name, in the folder this desktop app keeps its files in.
-  `RatingSettings::parse` accepts both the phone's own form (SharedPreferences XML:
+* **`rating_prefs::load()`** (in `app/src/rating_prefs.rs`) reads
+  `paths::config_dir()/ITEM_RATING_SETTINGS_PREFS` — the original's own file name, in the
+  folder this desktop app keeps its files in. `resonance_taste::RatingSettings::parse` accepts both the phone's own form (SharedPreferences XML:
   `<int name="KEY" value="4"/>`, `<long …/>`, `<string …>…</string>`) and plain `KEY=value`
   lines, which are easier to write by hand on a desktop.
-* **`main()` puts it in force once, at start-up** — `taste::set_rating_settings(taste::RatingSettings::load())`,
-  the desktop counterpart of `Lsu0;->U` running before anything scores. `item_rating_terms`
-  then runs on `rating_settings()`, so the three terms of `Lw27;->a` follow the file.
+* **`main()` puts it in force once, at start-up** — `rating_prefs::set_rating_settings(rating_prefs::load())`,
+  the desktop counterpart of `Lsu0;->U` running before anything scores. The engine no longer
+  holds a global: every scoring call is handed the settings (`Recommender::rating`, or the
+  explicit argument on `item_rating*`), so the three terms of `Lw27;->a` follow the file.
 * **`rollingDayCount` is deliberately not a key** — the original does not read it, so neither
-  does this (`taste::tests::rolling_day_count_is_not_read_from_the_preferences`).
+  does this (`resonance_taste::engine_tests::rolling_day_count_is_not_read_from_the_preferences`).
 * **A damaged file cannot half-apply.** A key the document does not carry, or a value that is
   not a number, keeps the original's default: the engine never scores on a fragment of a
   settings set. This is an addition of this rebuild's, chosen because a half-read file is worse
@@ -6208,7 +6210,8 @@ being recorded for the evidence trail only.
 
 | file | change |
 |---|---|
-| `app/src/taste.rs` | `RatingSettings` (7 fields), `DEFAULT_RATING_SETTINGS`, `value_after_key`, `RatingSettings::{path, parse, load_from, load}`, the `rating_settings()` / `set_rating_settings()` pair, `rating_settings_report()`, `item_rating_terms_with()`; `item_rating_terms()` now runs on the settings in force |
+| `taste/src/engine.rs` | `RatingSettings` (7 fields), `DEFAULT_RATING_SETTINGS`, `value_after_key`, `RatingSettings::parse`, and the settings-explicit `item_rating_terms()` |
+| `app/src/rating_prefs.rs` | `path`, `load_from`, `load`, the `rating_settings()` / `set_rating_settings()` pair, and `rating_settings_report()` |
 | `app/src/main.rs` | `--rating-settings` (alias `--rating-prefs`), `Action::RatingSettings`, and the one start-up `set_rating_settings(load())` |
 | `app/CHANGELOG.md` | the 1.24.0 release entry |
 | `app/Cargo.toml` | `1.23.0` → `1.24.0` |
@@ -6736,7 +6739,7 @@ Every one was looked for before it was written: none is estimated.
 | the original's OAuth/sign-in vocabulary | `android_classes_find --query oauth` (`ev_722f41add5b630ec82d19dd2305658dfd6d1d4106940a442eb87f8e0718ec638`) | nine classes, all DTOs (`OAuthDto`, `OAuthLoginDto`, `DeviceOauth2TokenDto`, `OAuthServiceException`) — **the original does not read a redirect address at all**: it signs in with its own native calls, so there is no original answer to "how should the browser's return be read" |
 | the original's deep-link entry point | `android_method_show QobuzDeepLinkActivity.onCreate` (`ev_d459cd16ebe0e889e5203d78e807e356b28008d98fb62c37e0a493233cfdd0c1`), classes.dex | reads the intent's **extras** (dropping ones it cannot read, with a log line *"Deep link extra dropped, this build cannot read it: "* at code-unit 0046) and then `Intent;->getDataString()` at code-unit **0076** — the **whole URI**, handed to the app's deep-link parser (`com.airbnb.deeplinkdispatch`). The rebuild's phone copy read `Uri;->getQueryParameter("code")` instead, one parameter of it |
 | the rebuild's own phone sign-in | `android/.../ui/App.kt` `SignInScreen`, `ui/AppModel.kt`, `net/Auth.kt` `OAuth.parseRedirect`, `MainActivity.kt` | two blank-screen paths and one single-shape reader (66.3) |
-| the rebuild's own engine | `src/taste.rs` `suggest_skipping` / `suggest_albums`, `Idf::build`, `track_vec` | the rarity weight that turned familiarity upside down (66.3) |
+| the rebuild's own engine | `taste/src/engine.rs` `suggest_skipping` / `suggest_albums`, `Idf::build`, `track_vec` | the rarity weight that turned familiarity upside down (66.3) |
 
 `native_strings_find` / `native_function_pseudocode` were **not** pointed at the APK: it is Dalvik, and both refuse it (§65, `checks/deep27/`). They were pointed at the app's shipped `.so` files before, which is where they belong.
 
@@ -6745,7 +6748,7 @@ Every one was looked for before it was written: none is estimated.
 **(a) Why a record you play most came back as a "stretch".** The exploration slice asked "how far outside the
 person's listening is this record?" and answered it with the search index's rarity weight:
 `near = max(v.artist, v.genre, v.label, v.parent)` where each `v` is `profile.<dimension> × Idf`'s
-`ln(n / (1 + df))`, floored at `0.05` (`Idf::build`, `src/taste.rs`). Rarity is counted over the **catalogue**, so
+`ln(n / (1 + df))`, floored at `0.05` (`Idf::build`, `taste/src/engine.rs`). Rarity is counted over the **catalogue**, so
 an artist whose records all sit in it has the largest `df` and therefore the *smallest* weight: the records of the
 artist somebody plays most scored as the least familiar music in the catalogue. They took the top of the stretch
 ranking, and whenever two candidates tied — which is the common case, since one coarse dimension carries most of
@@ -6767,7 +6770,7 @@ on it:
 
 | change | desktop | phone |
 |---|---|---|
-| a stretch is never a record or an artist the history has touched | `taste::artist_outside_the_listening`, used by `suggest_skipping` and `suggest_albums` for both the label and the slice | `taste/Taste.kt` `artistOutsideListening`, same two uses |
+| a stretch is never a record or an artist the history has touched | `resonance_taste::artist_outside_the_listening`, used by `suggest_skipping` and `suggest_albums` for both the label and the slice | `taste/Taste.kt` `artistOutsideListening`, same two uses |
 | a batch is filled from the near list, unmarked, when the stretch pool runs dry | both suggesters | both suggesters |
 | the wheel's button may go down anywhere, the middle included, and moving brings each suggestion to the middle | `src/dial.rs` (`on_the_ring` has no outer bound; `QuickPick` keeps only `selected`) | `ui/Dial.kt` `onDragStart`/`onDrag` |
 | replacing a suggestion is a button | `DialAction::ReplaceSuggestion` + `"Replace suggestion"` | `PillAction("Replace suggestion")` + the card link |
@@ -6788,7 +6791,7 @@ The three that are this rebuild's own design rather than a value read out of the
 ### 66.6 Verified
 
 * `cargo build` and `cargo build --release` — clean, no warnings.
-* `cargo test` — **144 passed, 0 failed**. New: `taste::tests::a_record_from_an_artist_you_play_most_is_never_a_stretch`
+* `cargo test` — **144 passed, 0 failed**. New: `resonance_taste::engine_tests::a_record_from_an_artist_you_play_most_is_never_a_stretch`
   (the person's report, both shelves, with the batch length pinned),
   `dial::tests::a_held_button_moving_over_a_sleeve_makes_it_the_selected_one`,
   `dial::tests::the_wheel_keeps_no_gesture_that_throws_a_sleeve_away` and
@@ -7284,4 +7287,109 @@ in full this pass:
 * Unchanged from §68.5: the desktop's first-sound figure from a cold cache has still
   not been timed with a stopwatch, and the phone's five-second split still needs a
   real signed-in phone and a capture.
+## 70. One engine, both copies — the shared taste crate (1.29.0)
 
+### 70.1 What was wrong
+
+The engine existed twice. `app/src/taste.rs` was the desktop's copy and
+`android/.../taste/Taste.kt` was the phone's, ported line by line. They had
+already drifted, in ways nobody chose: the Kotlin copy selected its rating page
+from the wrong end of the history (the seeds rather than the plays), the Rust
+copy indexed a track id the catalogue had since lost and panicked, the album
+cold start broke popularity ties differently, and the radio seed filter kept an
+id that was blank after trimming. Two implementations of one formula is two
+answers waiting to disagree.
+
+### 70.2 The shape now
+
+* **`taste/` — the `resonance-taste` crate.** Pure, with one dependency
+  (`serde`, for the fixture and the FFI records). It carries the model
+  (`Track`, `Album`, `Artist`, the `Catalogue` trait), the reasons as an enum,
+  the tuning, the rating settings and the engine. It has no globals, no clock
+  and no IO: ages are pre-computed by the caller, and `RatingSettings` is passed
+  to every scoring call instead of a process-wide value.
+* **`app/src/catalog.rs`** keeps the Qobuz conversion (`Catalog::from_qobuz`,
+  `add_upstream_tracks`, `track_key_of`, `index_of_qobuz_track`) and re-exports
+  the model types, so the rest of the desktop app names them as before.
+* **`app/src/rating_prefs.rs`** keeps the filesystem half of the original's
+  `ITEM_RATING_SETTINGS_PREFS` read (the crate only parses the text), and the
+  process-wide value the desktop sets once at start-up.
+* **`app/src/taste_text.rs`** renders the reason enums into the exact English the
+  desktop cards printed before the move.
+* **`taste-ffi/` — `resonance-taste-ffi`.** UniFFI 0.29.5 records and an `Engine`
+  object; the Kotlin it generates is checked in under
+  `android/.../taste/ffi/resonance_taste_ffi.kt`. The phone's `Taste.kt` keeps its
+  public API (the constants, `TasteProfile`, `Recommender`, `Suggestion`,
+  `AlbumSuggestion`, `ShelfEntry`, the free functions) and converts its catalogue
+  into the engine's records. The mapper keys albums by Qobuz album id (falling
+  back to the phone's title key) and artists by Qobuz artist id, and maps the
+  answers back to the keys the screens already use.
+
+### 70.3 The rules that were merged, and one golden fixture
+
+The merge is the union of both copies' fixes, not either one:
+
+* out-of-range track ids are skipped in the profile, the mix and the rating;
+* every sort uses a total order (`total_cmp`), so a NaN score cannot reorder a batch;
+* the IDF and profile frequency maths run in `f64`, stored as `f32`;
+* the album cold start orders upstream first, then popularity, then the
+  release's own size;
+* a radio seed that is blank after trimming is dropped and the kept id is trimmed;
+* cold start, the track suggester and the album suggester all apply the
+  dismissed-release filter, and the track suggester hides a dismissed release's
+  tracks as well as its card;
+* the exploration share is read from `Tuning` and clamped to 0..1, so there is
+  no separate argument that can disagree with the slider;
+* album identity is Qobuz id + title + artist on the desktop (the model's own
+  builder), and Qobuz album id on the phone's mapper.
+
+`taste/tests/fixtures/taste.json` holds one catalogue, one history, one set of
+settings and the pinned answer for every entry point. `cargo test` compares the
+Rust engine to it; `TasteGoldenTest.kt` replays the same file through Kotlin →
+UniFFI → Rust. A change in either copy that moves an answer fails one of them.
+
+### 70.4 What this pass changed in the build
+
+| file | change |
+|---|---|
+| `taste/src/{lib,engine,model,reasons,test_support,engine_tests}.rs` | the engine, its model, its reasons and its 37 tests, moved with the code |
+| `taste/tests/{golden.rs,fixtures/taste.json}` | the shared golden fixture |
+| `taste-ffi/` | the UniFFI records/exports, the bindgen bin and `uniffi.toml` |
+| `app/src/catalog.rs` | the model definitions became `pub use resonance_taste::model::*`, plus `impl Catalogue for Catalog` |
+| `app/src/app.rs`, `main.rs`, `settings.rs` | call sites point at `resonance_taste`; the separate `exploration` argument is gone; reasons are rendered by `taste_text` |
+| `app/src/rating_prefs.rs` | the preferences file read, the once-per-run settings, and `--rating-settings`' report |
+| `app/src/taste_text.rs` | the desktop wording of every reason |
+| `app/Cargo.toml` | the workspace and the `resonance-taste` dependency |
+| `app/android/.../taste/Taste.kt` | the thin Kotlin wrapper over the FFI |
+| `app/android/.../taste/ffi/resonance_taste_ffi.kt` | generated UniFFI bindings (checked in) |
+| `app/android/app/build.gradle.kts`, `android/build.sh` | JNA, the three ABIs, `cargo ndk`, and the host library the JVM tests load |
+| `app/.cargo/config.toml`, `build-windows.sh` | the stale `/home/thomas/...` linker paths removed/repointed |
+
+### 70.5 The checks run
+
+* `cargo test --workspace` — **169 passed, 0 failed** (131 desktop, 37 engine,
+  1 golden), no warnings.
+* `cargo build --release` — warning-free.
+* `android/build.sh testDebugUnitTest` — **67 passed, 0 failed**, including
+  `TasteGoldenTest` through the FFI and `TasteConstantsTest` (the phone's
+  hand-kept constants beside the crate's).
+* On the Android Automotive emulator (AVD `auto35`, image
+  `system-images;android-35-ext15;android-automotive;x86_64`): the APK installs
+  and runs, the car service registers it as a media player, `EngineOnDeviceTest`
+  loads the packaged `libresonance_taste_ffi.so` and scores through JNA → UniFFI
+  → Rust, and all four `CarBrowseTest` Android Auto browse-tree tests pass
+  (**5 passed, 0 failed**).
+* `android/build.sh assembleDebug` — the APK packages
+  `libresonance_taste_ffi.so` for `arm64-v8a`, `armeabi-v7a` and `x86_64`.
+* `./build-all.sh check` — 33 of 36 features in every copy that should carry
+  them; every copy states 1.29.0 and phone versionCode 12900.
+* `resonance --suggest-check 5` on the saved account prints the same reason
+  wording as before the move; `resonance --screenshot --view for-you` and
+  `--view settings` draw.
+* `./build-windows.sh` builds `dist/resonance.exe` for `x86_64-pc-windows-gnu`.
+  The stale `/home/thomas/...` linker paths are gone, and the script now prefers
+  the system MinGW-w64 (`x86_64-w64-mingw32-gcc`), whose import libraries include
+  the API-set ones (`synchronization` among them) that Zig's bundled mingw omits;
+  Zig stays as the fallback for a machine with no MinGW-w64. `wine
+  dist/resonance.exe --version` prints 1.29.0, and the executable imports only
+  Windows system DLLs (no VC++ runtime, no mingw DLLs).
