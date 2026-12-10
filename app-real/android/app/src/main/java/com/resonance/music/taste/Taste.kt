@@ -378,6 +378,9 @@ private fun engineCatalog(cat: Catalog): EngineCatalog = synchronized(engineCata
     engineCatalogCache[cat] ?: buildEngineCatalog(cat).also { engineCatalogCache[cat] = it }
 }
 
+/** The same catalogue record the taste engine uses, for the shared search index. */
+internal fun searchCatalogData(cat: Catalog): FfiCatalogData = engineCatalog(cat).data
+
 private fun engineFor(cat: Catalog, tuning: Tuning = Tuning()): Pair<FfiEngine, EngineCatalog> {
     val ec = engineCatalog(cat)
     return FfiEngine(ec.data, tuning.toFfi(), DEFAULT_RATING) to ec

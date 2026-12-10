@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun AppRoot(model: AppModel) {
     BackHandler(enabled = model.route != Route.Main || model.menu != null) {
-        if (model.menu != null) model.closeMenu() else model.route = Route.Main
+        if (model.menu != null) model.closeMenu() else model.goBack()
     }
 
     // the seek bar follows the player, one tick every half second
@@ -112,24 +112,25 @@ fun AppRoot(model: AppModel) {
                 Route.Main -> when (model.tab) {
                     Tab.FOR_YOU -> ForYouScreen(
                         model,
-                        onOpenArtist = { model.route = Route.Artist(it) },
-                        onOpenAlbum = { model.route = Route.Album(it) }
+                        onOpenArtist = { model.openArtistKey(it) },
+                        onOpenAlbum = { model.openAlbumKey(it) }
                     )
                     Tab.SEARCH -> SearchScreen(
                         model,
-                        onOpenArtist = { model.route = Route.Artist(it) },
-                        onOpenAlbum = { model.route = Route.Album(it) }
+                        onOpenArtist = { model.openArtistKey(it) },
+                        onOpenAlbum = { model.openAlbumKey(it) }
                     )
                     Tab.PLAYLISTS -> PlaylistsScreen(model)
                     Tab.LIBRARY -> LibraryScreen(
                         model,
-                        onOpenArtist = { model.route = Route.Artist(it) },
-                        onOpenAlbum = { model.route = Route.Album(it) }
+                        onOpenArtist = { model.openArtistKey(it) },
+                        onOpenAlbum = { model.openAlbumKey(it) }
                     )
                     Tab.ACCOUNT -> AccountScreen(model)
                 }
-                is Route.Album -> AlbumScreen(model, route.key) { model.route = Route.Main }
-                is Route.Artist -> ArtistScreen(model, route.key) { model.route = Route.Main }
+                is Route.Album -> AlbumScreen(model, route.key) { model.goBack() }
+                is Route.Artist -> ArtistScreen(model, route.key) { model.goBack() }
+                is Route.ArtistQ -> ArtistQScreen(model, route) { model.goBack() }
                 Route.Player -> PlayerScreen(
                     model,
                     onBack = { model.route = Route.Main },

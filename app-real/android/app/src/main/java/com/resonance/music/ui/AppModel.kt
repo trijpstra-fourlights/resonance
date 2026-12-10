@@ -17,8 +17,15 @@ import com.resonance.music.model.Song
 import com.resonance.music.net.Credentials
 import com.resonance.music.net.OAuth
 import com.resonance.music.net.QobuzApi
+import com.resonance.music.net.RemoteArtistPage
+import com.resonance.music.net.SearchReply
+import com.resonance.music.search.ResultsPage
 import com.resonance.music.search.SearchResults
+import com.resonance.music.search.libraryRows
+import com.resonance.music.search.rankQuery
 import com.resonance.music.taste.AlbumSuggestion
+import com.resonance.music.taste.ffi.SearchThrottle
+import com.resonance.music.taste.ffi.searchConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +38,14 @@ sealed interface Route {
     data object Main : Route
     data class Album(val key: Int) : Route
     data class Artist(val key: Int) : Route
+    /** An artist Qobuz knows but this account does not hold: `artist/get` with
+     *  the releases, one call. */
+    data class ArtistQ(
+        val qid: String,
+        val name: String = "",
+        val genre: String = "",
+        val cover: String? = null
+    ) : Route
     data object Player : Route
     /** The queue, in the open: what is playing, what is coming, and what has
      *  already been played, with every row movable. */
@@ -71,6 +86,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var results by mutableStateOf(SearchResults())
     var kindFilter by mutableStateOf<Kind?>(null)
     var remoteSearching by mutableStateOf(false)
+    /** The one merged results page: the library and every Qobuz group. */
+    var page by mutableStateOf<ResultsPage?>(null)
+    var remoteError by mutableStateOf<String?>(null)
+    private var reply by mutableStateOf<SearchReply?>(null)
+    /** A remote artist's page while it is being read. */
+    var remoteArtist by mutableStateOf<RemoteArtistPage?>(null)
+    var remoteArtistLoading by mutableStateOf(false)
 
     var exploration by mutableStateOf(0.5f)
     var version by mutableIntStateOf(0)
@@ -96,6 +118,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var pendingState: String? = null
     private var pendingCreds: Credentials? = null
     private var remoteJob: Job? = null
+    private var pumpRunning = false
+    private val throttle = SearchThrottle(
+        searchConstants().debounceMs,
+        searchConstants().minQuery
+    )
+    private val backStack = ArrayDeque<Route>()
 
     init {
         playback.connect()
@@ -145,21 +173,78 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun onQueryChange(q: String) {
         query = q
         runLocalSearch()
-        remoteJob?.cancel()
-        if (q.trim().length >= 2 && repo.isSignedIn) {
-            remoteJob = viewModelScope.launch {
-                delay(650)
-                remoteSearching = true
-                val found = withContext(Dispatchers.IO) { repo.searchRemote(q.trim()) }
-                remoteSearching = false
-                if (found.isSuccess && found.getOrDefault(0) > 0) runLocalSearch()
-            }
+        if (q.trim().isEmpty()) {
+            reply = null
+            page = null
         }
+        val now = System.currentTimeMillis().toULong()
+        throttle.edited(now, q)
+        if (repo.isSignedIn) pumpRemote(false)
     }
 
     private fun runLocalSearch() {
         results = repo.search(query, kindFilter)
+        rebuildPage()
+    }
+
+    /** Re-rank the one page from the local hits and the last live reply. It runs
+     *  when an input changes, never once per frame. */
+    private fun rebuildPage() {
+        val q = query.trim()
+        page = if (q.isEmpty()) null else rankQuery(q, libraryRows(results, repo.merged), reply)
         searchRebuilds++
+    }
+
+    /**
+     * The phone's copy of the shared brake: wait after the last edit, send once,
+     * and if another query settles while a call is in flight send only the
+     * latest one afterwards. A cached query is answered from the disk cache and
+     * sends nothing.
+     */
+    private fun pumpRemote(force: Boolean) {
+        val nowMs = { System.currentTimeMillis().toULong() }
+        if (force) throttle.submit(nowMs(), query)
+        if (pumpRunning) return
+        pumpRunning = true
+        remoteJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    val waiting = throttle.waiting() ?: break
+                    val wait = throttle.waitMs(nowMs()) ?: 0uL
+                    if (wait > 0uL) {
+                        delay(wait.toLong())
+                        continue
+                    }
+                    val cached = repo.hasCachedReply(waiting)
+                    if (cached) {
+                        repo.searchRemoteReply(waiting).onSuccess {
+                            reply = it
+                            rebuildPage()
+                        }
+                    }
+                    val due = throttle.poll(nowMs(), cached)
+                    if (due == null) {
+                        if (!throttle.hasPending()) break
+                        delay(20)
+                        continue
+                    }
+                    remoteSearching = true
+                    remoteError = null
+                    val found = repo.searchRemoteReply(due)
+                    throttle.finished()
+                    remoteSearching = false
+                    found.onSuccess {
+                        reply = it
+                        rebuildPage()
+                    }.onFailure {
+                        remoteError = it.message
+                    }
+                    if (!throttle.hasPending()) break
+                }
+            } finally {
+                pumpRunning = false
+            }
+        }
     }
 
     fun chooseKind(k: Kind?) {
@@ -168,7 +253,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun submitSearch() {
-        if (query.trim().length >= 2) repo.store.addRecentSearch(query.trim())
+        if (query.trim().length >= 2) {
+            repo.store.addRecentSearch(query.trim())
+            throttle.submit(System.currentTimeMillis().toULong(), query)
+            pumpRemote(true)
+        }
         refresh()
     }
 
@@ -182,7 +271,75 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    // ── route stack ──────────────────────────────────────────────────────────
+
+    fun push(route: Route) {
+        backStack.addLast(this.route)
+        if (backStack.size > 64) backStack.removeFirst()
+        this.route = route
+    }
+
+    fun goBack() {
+        route = backStack.removeLastOrNull() ?: Route.Main
+    }
+
+    fun openAlbumKey(key: Int) = push(Route.Album(key))
+
+    fun openArtistKey(key: Int) = push(Route.Artist(key))
+
+    /** Open a Qobuz release the catalogue does not hold: fetch its tracks once,
+     *  file them into the session catalogue, then open the normal release page. */
+    fun openAlbumQid(qid: String, title: String = "", artist: String = "") {
+        if (qid.isBlank()) return
+        val known = repo.albumKeyForQid(qid)
+        if (known != null) {
+            openAlbumKey(known)
+            return
+        }
+        viewModelScope.launch {
+            busy = "opening $title from Qobuz…"
+            val found = withContext(Dispatchers.IO) { repo.remoteAlbumTracks(qid) }
+            busy = null
+            found.onSuccess {
+                val key = repo.albumKeyForQid(qid)
+                if (key != null) openAlbumKey(key)
+                else notice = "The release came back without a track this app can open."
+            }.onFailure {
+                notice = "album/get failed: ${it.message}"
+            }
+        }
+    }
+
+    /** Open an artist Qobuz knows but the account does not hold. */
+    fun openArtistQid(qid: String, name: String = "", genre: String = "", cover: String? = null) {
+        if (qid.isBlank()) return
+        val known = repo.artistKeyForQid(qid)
+        if (known != null) {
+            openArtistKey(known)
+            return
+        }
+        push(Route.ArtistQ(qid, name, genre, cover))
+        loadRemoteArtist(qid)
+    }
+
+    fun loadRemoteArtist(qid: String) {
+        if (remoteArtist?.id == qid && !remoteArtistLoading) return
+        remoteArtistLoading = true
+        remoteArtist = null
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { repo.remoteArtistPage(qid) }
+            remoteArtistLoading = false
+            found.onSuccess { remoteArtist = it }
+                .onFailure { notice = "artist/get failed: ${it.message}" }
+        }
+    }
+
     // ── playback ─────────────────────────────────────────────────────────────
+
+    /** Play a row by its catalogue index — the search page's local rows. */
+    fun playSongById(id: Int) {
+        repo.merged.songs.getOrNull(id)?.let { playSong(it) }
+    }
 
     fun playSong(song: Song) {
         if (!canPlay()) return
@@ -448,6 +605,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** "Clear app cache?" — every cached copy, and still not the sign-in: the
      *  token is not in the cache folder at all. */
     fun clearAllCached() {
+        repo.clearSearchCaches()
         val (files, bytes) = com.resonance.music.play.SongCache.clearAll(getApplication())
         notice = "Cleared all cached data: $files files, ${com.resonance.music.play.SongCache.humanBytes(bytes)} freed. You are still signed in."
         version++

@@ -10,8 +10,15 @@ import com.resonance.music.net.NATIVE_APP_ID
 import com.resonance.music.net.NATIVE_OAUTH_SECRET
 import com.resonance.music.net.OAuth
 import com.resonance.music.net.QobuzException
+import com.resonance.music.net.RemoteAlbum
+import com.resonance.music.net.RemoteArtist
+import com.resonance.music.net.RemotePopular
+import com.resonance.music.net.RemoteTrack
+import com.resonance.music.net.SearchReply
 import com.resonance.music.search.Meili
 import com.resonance.music.search.SearchIndex
+import com.resonance.music.search.rankQuery
+import com.resonance.music.taste.ffi.SearchThrottle
 import com.resonance.music.taste.MAX_PER_ARTIST
 import com.resonance.music.taste.MIX_TRACKS_PER_ARTIST
 import com.resonance.music.taste.RATING_CEILING
@@ -454,5 +461,83 @@ class EngineTest {
         // the cap belongs to the caller, never to the original
         assertEquals(2, topRatedItems(catalog(), history, 2).size)
         assertTrue(topRatedItems(catalog(), history, 0).isEmpty())
+    }
+
+    // ── the shared search page ───────────────────────────────────────────────
+
+    private fun pgReply(): SearchReply = SearchReply(
+        tracks = listOf(
+            RemoteTrack(
+                "t1", "Into Orbit Over Ohio", "The O Band", "ob", "Orbit", "al-orbit",
+                "Rock", "Northline", 2004, 214, false, true, null
+            ),
+            RemoteTrack(
+                "t2", "I Owe It All", "Peter Gabriel", "pg", "i/o", "i/o",
+                "Art Rock", "Real World", 2023, 240, true, true, null
+            )
+        ),
+        // Qobuz puts the exact album in `most_popular`, not the albums group.
+        albums = listOf(
+            RemoteAlbum("n-o-i-s-e", "N / O / I / S / E", "Nils Frahm", "nf", "Modern", "Erased", 2024, null, 12, "album", "album")
+        ),
+        artists = listOf(RemoteArtist("pg", "Peter Gabriel", 26, null)),
+        playlists = emptyList(),
+        stories = emptyList(),
+        mostPopular = listOf(
+            RemotePopular("albums", "o\\i", "o\\i", "Peter Gabriel"),
+            RemotePopular("albums", "i/o", "i/o", "Peter Gabriel"),
+            RemotePopular("artists", "pg", "Peter Gabriel", "26 albums")
+        )
+    )
+
+    /** Both spellings of the 2026 album reach the same normal form, and it is
+     *  the top result — not a track full of o/i words. */
+    @Test
+    fun both_spellings_of_the_album_rank_the_backslash_release() {
+        for (q in listOf("o/i", "o\\i", "o i")) {
+            val page = rankQuery(q, emptyList(), pgReply())
+            assertEquals("query $q", "o\\i", page.top?.title)
+        }
+        val page = rankQuery("i/o", emptyList(), pgReply())
+        assertEquals("i/o", page.top?.title)
+        val person = rankQuery("peter gabriel", emptyList(), pgReply())
+        assertEquals(Kind.ARTIST, person.top?.kind)
+    }
+
+    /** The shared throttle sends one settled query, and only the latest one
+     *  after an in-flight call — the phone's own copy of the rule. */
+    @Test
+    fun the_phone_throttle_sends_only_the_latest_settled_query() {
+        val t = SearchThrottle(300u, 2)
+        t.edited(0u, "ne")
+        assertEquals(null, t.poll(100u, false))
+        assertEquals("ne", t.poll(300u, false))
+        t.edited(350u, "neo")
+        t.edited(400u, "neon")
+        assertEquals(null, t.poll(800u, false))
+        t.finished()
+        assertEquals("neon", t.poll(800u, false))
+        t.finished()
+        assertEquals(null, t.poll(900u, false))
+    }
+
+    /** The live parser reads every group, not tracks alone. */
+    @Test
+    fun the_search_parser_reads_all_six_groups() {
+        val raw = org.json.JSONObject(
+            """{"tracks":{"items":[{"id":"t1","title":"One","performer":{"id":"a","name":"A"}}]},
+               "albums":{"items":[{"id":"al","title":"Album","artist":{"id":"a","name":"A"}}]},
+               "artists":{"items":[{"id":"a","name":"A","albums_count":3}]},
+               "playlists":{"items":[{"id":"p","name":"List","tracks_count":4}]},
+               "stories":{"items":[{"id":"s","title":"Story","description_short":"x"}]},
+               "most_popular":{"items":[{"type":"album","content":{"id":"al","title":"Album"}}]}}"""
+        )
+        val r = com.resonance.music.net.QobuzApi("id", null, emptyList()).parseSearch(raw)
+        assertEquals(1, r.tracks.size)
+        assertEquals(1, r.albums.size)
+        assertEquals(1, r.artists.size)
+        assertEquals(1, r.playlists.size)
+        assertEquals(1, r.stories.size)
+        assertEquals(1, r.mostPopular.size)
     }
 }

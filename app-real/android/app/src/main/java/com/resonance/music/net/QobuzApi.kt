@@ -115,6 +115,53 @@ data class RemotePlaylist(
     val cover: String?
 )
 
+/** One artist result: `artist`/`artists` group of `catalog/search`. */
+data class RemoteArtist(
+    val id: String,
+    val name: String,
+    val albumsCount: Int,
+    val cover: String?
+)
+
+/** One Magazine article: the reply's `stories` group (`SearchStoryDto`). */
+data class RemoteStory(
+    val id: String,
+    val title: String,
+    val description: String,
+    val authors: String,
+    val rubrics: String,
+    val image: String?,
+    val displayDate: String
+)
+
+/** One "Top Results" entry: the reply's `most_popular` group (`type`,`content`). */
+data class RemotePopular(
+    val kind: String,
+    val id: String,
+    val title: String,
+    val subtitle: String
+)
+
+/** An artist's own page: one `artist/get?extra=albums` reply. */
+data class RemoteArtistPage(
+    val id: String,
+    val name: String,
+    val genre: String,
+    val cover: String?,
+    val albums: List<RemoteAlbum>
+)
+
+/** Every group a `catalog/search` reply carries. The rebuilt parser reads all
+ *  six the original's `SearchCatalogDtoJsonAdapter` names, not tracks alone. */
+data class SearchReply(
+    val tracks: List<RemoteTrack> = emptyList(),
+    val albums: List<RemoteAlbum> = emptyList(),
+    val artists: List<RemoteArtist> = emptyList(),
+    val playlists: List<RemotePlaylist> = emptyList(),
+    val stories: List<RemoteStory> = emptyList(),
+    val mostPopular: List<RemotePopular> = emptyList()
+)
+
 /**
  * One signed piece of audio, as `track/getFileUrl` answers it — the address plus
  * what Qobuz says it really served.
@@ -253,13 +300,82 @@ class QobuzApi(
 
     // ── catalogue ────────────────────────────────────────────────────────────
 
-    fun searchTracks(query: String, limit: Int = 30, offset: Int = 0): List<RemoteTrack> {
-        val v = get(
-            "catalog/search",
-            listOf("query" to query, "limit" to "$limit", "offset" to "$offset")
+    fun searchTracks(query: String, limit: Int = 30, offset: Int = 0): List<RemoteTrack> =
+        searchCatalog(query, limit, offset).tracks
+
+    /** The whole reply, every group the original's `SearchCatalogDto` carries. */
+    fun searchCatalog(query: String, limit: Int = 30, offset: Int = 0): SearchReply =
+        parseSearch(
+            get(
+                "catalog/search",
+                listOf("query" to query, "limit" to "$limit", "offset" to "$offset")
+            )
         )
-        return tracksIn(v.optJSONObject("tracks"))
+
+    /** Parse one `catalog/search` body. Public so a cached reply is read by the
+     *  same code a live one is. */
+    fun parseSearch(v: JSONObject): SearchReply {
+        return SearchReply(
+            tracks = tracksIn(v.optJSONObject("tracks")),
+            albums = items(v.optJSONObject("albums")).mapNotNull { it?.let(::remoteAlbum) },
+            artists = items(v.optJSONObject("artists")).mapNotNull { a ->
+                a?.let {
+                    RemoteArtist(
+                        id = it.optString("id"),
+                        name = it.optString("name"),
+                        albumsCount = it.optInt("albums_count", 0),
+                        cover = coverUrl(it)
+                    )
+                }
+            },
+            playlists = items(v.optJSONObject("playlists")).mapNotNull { p ->
+                p?.let {
+                    RemotePlaylist(
+                        id = it.optString("id"),
+                        title = it.optString("name").ifBlank { it.optString("title") },
+                        tracksCount = it.optInt("tracks_count", 0),
+                        owner = it.optJSONObject("owner")?.optString("name").orEmpty(),
+                        cover = coverUrl(it)
+                    )
+                }
+            },
+            stories = items(v.optJSONObject("stories")).mapNotNull { st ->
+                st?.let {
+                    RemoteStory(
+                        id = it.optString("id"),
+                        title = it.optString("title"),
+                        description = it.optString("description_short"),
+                        authors = names(it.optJSONArray("authors")),
+                        rubrics = names(it.optJSONArray("section_slugs")),
+                        image = it.optString("image").takeIf { i -> i.startsWith("http") },
+                        displayDate = it.optString("display_date")
+                    )
+                }
+            },
+            mostPopular = items(v.optJSONObject("most_popular")).mapNotNull { m ->
+                m?.let {
+                    val c = it.optJSONObject("content")
+                    val performer = c?.optJSONObject("performer") ?: c?.optJSONObject("artist")
+                    RemotePopular(
+                        kind = it.optString("type"),
+                        id = c?.optString("id").orEmpty(),
+                        title = c?.optString("title").orEmpty()
+                            .ifBlank { c?.optString("name").orEmpty() },
+                        subtitle = performer?.optString("name").orEmpty()
+                            .ifBlank {
+                                c?.optInt("albums_count", 0)?.takeIf { n -> n > 0 }
+                                    ?.let { n -> "$n albums" }.orEmpty()
+                            }
+                    )
+                }
+            }
+        )
     }
+
+    /** `artist/get` with the release list — the one call a remote artist page
+     *  makes. The original's own DTO reads `extra=albums`. */
+    fun artistGet(artistId: String): JSONObject =
+        get("artist/get", listOf("artist_id" to artistId, "extra" to "albums"))
 
     fun albumGet(albumId: String): JSONObject = get("album/get", listOf("album_id" to albumId))
 
@@ -269,8 +385,11 @@ class QobuzApi(
      *  none of them. */
     fun albumInfo(albumId: String): RemoteAlbum = remoteAlbum(albumGet(albumId))
 
-    fun albumTracks(albumId: String): List<RemoteTrack> {
-        val v = albumGet(albumId)
+    fun albumTracks(albumId: String): List<RemoteTrack> = parseAlbumTracks(albumGet(albumId))
+
+    /** Parse one `album/get` body, with the album's own genre/label/year filled
+     *  into each track. Public so a cached release is read by the same code. */
+    fun parseAlbumTracks(v: JSONObject): List<RemoteTrack> {
         val album = remoteAlbum(v)
         return tracksIn(v.optJSONObject("tracks")).map { t ->
             t.copy(
@@ -501,6 +620,19 @@ class QobuzApi(
                 releaseType = a.optString("release_type"),
                 productType = a.optString("product_type")
             )
+        }
+
+        fun items(obj: JSONObject?): List<JSONObject?> {
+            val arr = obj?.optJSONArray("items") ?: return emptyList()
+            return (0 until arr.length()).map { arr.optJSONObject(it) }
+        }
+
+        fun names(arr: JSONArray?): String {
+            if (arr == null) return ""
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i)
+                o?.optString("name")?.takeIf { it.isNotBlank() } ?: arr.optString(i).takeIf { it.isNotBlank() }
+            }.joinToString(", ")
         }
 
         fun tracksIn(obj: JSONObject?): List<RemoteTrack> {

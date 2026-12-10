@@ -15,6 +15,9 @@ import com.resonance.music.net.WEB_APP_ID
 import com.resonance.music.net.QobuzApi
 import com.resonance.music.net.QobuzException
 import com.resonance.music.net.RemotePlaylist
+import com.resonance.music.net.RemoteArtistPage
+import com.resonance.music.net.RemoteAlbum
+import com.resonance.music.net.SearchReply
 import com.resonance.music.net.RemoteTrack
 import com.resonance.music.search.SearchIndex
 import com.resonance.music.search.SearchResults
@@ -225,6 +228,12 @@ class Repository private constructor(private val ctx: Context) {
      *  repeated query is answered from here rather than asked again
      *  (`Brakes.REMOTE_CACHE_QUERIES` of them are kept). */
     private val remoteCache = LinkedHashMap<String, Int>()
+    /** Full replies kept for this session, so a repeated query is answered
+     *  without a call; the disk copy below survives a restart. */
+    private val replyCache = LinkedHashMap<String, SearchReply>()
+    private val searchCache = SearchCache(ctx)
+    private val albumCache = SearchCache(ctx, "album")
+    private val artistCache = SearchCache(ctx, "artist")
 
     // ── session ──────────────────────────────────────────────────────────────
 
@@ -1113,6 +1122,150 @@ class Repository private constructor(private val ctx: Context) {
             Log.e("Resonance", "playlist read failed", e)
             Result.failure(e)
         }
+    }
+
+
+    /** The whole `catalog/search` reply, from the session, the disk cache or the
+     *  service — in that order. Nothing is asked twice inside the TTL. */
+    suspend fun searchRemoteReply(query: String, limit: Int = 30): Result<SearchReply> =
+        withContext(Dispatchers.IO) {
+            val q = query.trim()
+            if (q.length < Brakes.MIN_REMOTE_QUERY) return@withContext Result.success(SearchReply())
+            synchronized(lock) { replyCache[q]?.let { return@withContext Result.success(it) } }
+            searchCache.get(q)?.let { raw ->
+                api()?.let { client ->
+                    val reply = client.parseSearch(raw)
+                    synchronized(lock) {
+                        replyCache[q] = reply
+                        while (replyCache.size > Brakes.REMOTE_CACHE_QUERIES) {
+                            replyCache.remove(replyCache.keys.firstOrNull() ?: break)
+                        }
+                    }
+                    return@withContext Result.success(reply)
+                }
+            }
+            val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+            try {
+                val raw = client.get(
+                    "catalog/search",
+                    listOf("query" to q, "limit" to "$limit", "offset" to "0")
+                )
+                val reply = client.parseSearch(raw)
+                searchCache.put(q, raw)
+                synchronized(lock) {
+                    replyCache[q] = reply
+                    while (replyCache.size > Brakes.REMOTE_CACHE_QUERIES) {
+                        replyCache.remove(replyCache.keys.firstOrNull() ?: break)
+                    }
+                    remoteCache[q] = reply.tracks.size
+                }
+                Result.success(reply)
+            } catch (e: Exception) {
+                Log.e("Resonance", "remote search failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Drop the search and entity caches. Called by "Clear all cached data"
+     *  after the shared cache folder has been emptied, so the in-memory
+     *  replies do not survive the clear either. */
+    fun clearSearchCaches() {
+        searchCache.clear()
+        albumCache.clear()
+        artistCache.clear()
+        synchronized(lock) {
+            replyCache.clear()
+            remoteCache.clear()
+        }
+    }
+
+    /** A session-only probe, so the throttle can tell "cached" from "ask". */
+    fun hasCachedReply(query: String): Boolean {
+        val q = query.trim()
+        synchronized(lock) { if (replyCache.containsKey(q)) return true }
+        return searchCache.get(q) != null
+    }
+
+    /** `album/get` through the disk cache; the tracks are filed into the session
+     *  catalogue only when the release is opened. */
+    suspend fun remoteAlbumTracks(qid: String): Result<List<RemoteTrack>> =
+        withContext(Dispatchers.IO) {
+            val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+            try {
+                val raw = albumCache.get(qid)
+                    ?: client.get("album/get", listOf("album_id" to qid)).also {
+                        albumCache.put(qid, it)
+                    }
+                val tracks = client.parseAlbumTracks(raw)
+                if (tracks.isEmpty()) {
+                    return@withContext Result.failure(QobuzException("Qobuz returned no tracks"))
+                }
+                synchronized(lock) {
+                    val extra = Catalog()
+                    extra.addAll(searchExtra)
+                    for (t in tracks) {
+                        if (extra.byQid(t.id) != null) continue
+                        extra.put(
+                            qid = t.id, title = t.title, artist = t.artist, album = t.album,
+                            label = t.label, genre = t.genre, year = t.year,
+                            durationS = t.durationS, plays = 0, hires = t.hires,
+                            cover = t.cover, inLibrary = false,
+                            artistQid = t.artistId, albumQid = t.albumId,
+                            albumTracksCount = t.albumTracksCount,
+                            albumReleaseType = t.albumReleaseType,
+                            albumProductType = t.albumProductType
+                        )
+                    }
+                    searchExtra = extra
+                    merged = buildMerged()
+                    index = null
+                    indexStamp++
+                }
+                Result.success(tracks)
+            } catch (e: Exception) {
+                Log.e("Resonance", "album read failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** `artist/get?extra=albums`, cached like the rest. */
+    suspend fun remoteArtistPage(qid: String): Result<RemoteArtistPage> =
+        withContext(Dispatchers.IO) {
+            val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
+            try {
+                val raw = artistCache.get(qid)
+                    ?: client.artistGet(qid).also { artistCache.put(qid, it) }
+                val albumsObj = raw.optJSONObject("albums")
+                val items = albumsObj?.optJSONArray("items") ?: JSONArray()
+                val albums = (0 until items.length()).mapNotNull { i ->
+                    items.optJSONObject(i)?.let { QobuzApi.remoteAlbum(it) }
+                }
+                val page = RemoteArtistPage(
+                    id = raw.optString("id").ifBlank { qid },
+                    name = raw.optString("name"),
+                    genre = raw.optJSONObject("genre")?.optString("name").orEmpty(),
+                    cover = QobuzApi.coverUrl(raw),
+                    albums = albums
+                )
+                Result.success(page)
+            } catch (e: Exception) {
+                Log.e("Resonance", "artist read failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** The album key a Qobuz release id maps to, once its tracks are filed. */
+    fun albumKeyForQid(qid: String): Int? {
+        ensureLoaded()
+        return merged.songs.firstOrNull { it.albumQid == qid }?.albumKey
+    }
+
+    fun albumQidFor(key: Int): String =
+        merged.songs.firstOrNull { it.albumKey == key && it.albumQid.isNotBlank() }?.albumQid.orEmpty()
+
+    fun artistKeyForQid(qid: String): Int? {
+        ensureLoaded()
+        return merged.songs.firstOrNull { it.artistQid == qid }?.artistKey
     }
 
     /** Everything the engines can see right now, including remote search hits —
