@@ -62,7 +62,9 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// that plays from its first bytes, and a sign-in that hands itself back.
 /// The registry now holds 35 rows: 32 every copy carries, and 3 carried by one
 /// copy on purpose.
-pub const REQUIRED_FEATURES: usize = 35;
+/// 35 → 36 on 2026-12-10: the shared taste engine, so the two copies can no
+/// longer drift apart in how they score suggestions.
+pub const REQUIRED_FEATURES: usize = 36;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

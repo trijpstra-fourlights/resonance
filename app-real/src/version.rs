@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 /// The release notes, compiled in from the file next to the source.
 pub const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 
-/// How many releases the history holds, as of 1.28.0: 33 entries in
+/// How many releases the history holds, as of 1.29.0: 34 entries in
 /// `CHANGELOG.md`, newest first. A number rather than a sentence, because the
 /// sheet of values kept beside this program states it.
-pub const RELEASES_IN_THE_HISTORY: usize = 33;
+pub const RELEASES_IN_THE_HISTORY: usize = 34;
 
 /// This build's version, from `Cargo.toml`.
 pub const VERSION_TEXT: &str = env!("CARGO_PKG_VERSION");
@@ -58,7 +58,7 @@ pub const CHANGELOG_FILE: &str = "CHANGELOG.md";
 /// builds anything, and `resonance --version-check` reads those files back and
 /// says whether every copy states it. The test at the foot of this file fails
 /// the build if the number here and the version in `Cargo.toml` ever disagree.
-pub const PHONE_VERSION_CODE: u32 = 12800;
+pub const PHONE_VERSION_CODE: u32 = 12900;
 
 /// The whole number Android stores for a version: `major*10000 + minor*100 +
 /// patch`. 1.22.0 → 12200, so the store-style number rises with the version

@@ -14,7 +14,7 @@
 //! back in on another copy. That is what makes a setting *shareable*.
 
 use crate::paths;
-use crate::taste::Tuning;
+use resonance_taste::Tuning;
 use serde::{Deserialize, Serialize};
 
 /// Bumped when the shape of the file changes. An older file is read for the
@@ -351,7 +351,7 @@ mod tests {
         let s = Settings::default();
         assert!(!s.tuning.include_eps_in_albums);
         assert!(s.tuning.album_level_new_discoveries);
-        assert_eq!(s.tuning.exploration_share, crate::taste::EXPLORATION_SHARE);
+        assert_eq!(s.tuning.exploration_share, resonance_taste::EXPLORATION_SHARE);
     }
 
     /// A starter set exists, and every starter is an ordinary template that

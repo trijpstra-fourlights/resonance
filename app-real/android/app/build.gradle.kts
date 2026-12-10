@@ -19,9 +19,16 @@ android {
         // `build-all.sh` writes both numbers from one place before it builds
         // (one version number, major*10000+minor*100+patch), so no copy can be
         // left behind on an older version.
-        versionCode = 12800
-        versionName = "1.28.0"
+        versionCode = 12900
+        versionName = "1.29.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The shared engine is a Rust library loaded through UniFFI's JNA
+        // bindings. The same source produces the phone's `.so` files (cargo ndk,
+        // see ../build.sh) and the host library the JVM unit tests load.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -49,6 +56,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The JVM tests load the host build of the engine (`cargo build -p
+        // resonance_taste_ffi`). Gradle runs from android/, so the workspace's
+        // target/debug is one directory up.
+        unitTests.all {
+            it.systemProperty(
+                "jna.library.path",
+                rootProject.projectDir.parentFile.resolve("target/debug").absolutePath
+            )
+        }
     }
 }
 
@@ -74,9 +90,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+    // UniFFI's Kotlin bindings call into the Rust engine through JNA.
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
+    testImplementation("net.java.dev.jna:jna:5.14.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 
     // The car check: an instrumentation test opens the media service the way
     // Android Auto's launcher does and reads its browse tree.

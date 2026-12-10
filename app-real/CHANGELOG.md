@@ -10,6 +10,41 @@ separately shipped installers: the numbering is applied afterwards, and no
 earlier copy of the program knew its own version. Everything from 1.12.0 on is
 recorded as it happens.
 
+## 1.29.0 — 2026-12-10 — One engine for both copies
+
+The desktop program and the phone carried two copies of the suggestion engine,
+and they had already drifted: one panicked on a track id the catalogue had since
+lost, one read its rating history from the wrong end of the log, and a few
+numbers were simply not the same on both. This release makes the engine one
+crate, `resonance-taste`, and has both copies run it. The phone reaches it
+through UniFFI bindings.
+
+- new: **one shared engine.** The taste profile, the original's item rating, the
+  mix builder, the album shelf and the stretch rule now live in one Rust crate
+  with no IO and no globals. The desktop keeps only its Qobuz conversion and the
+  English wording of the reasons; the phone keeps its screens and wording and
+  calls the same engine over the FFI. The removed `src/taste.rs` is the same
+  code moved, not rewritten.
+- new: **a golden fixture both copies replay.** One catalogue, one listening
+  history and one set of settings produce a pinned answer for every entry point;
+  `cargo test` checks the Rust engine against it and a JVM test checks the same
+  answers through Kotlin → UniFFI → Rust, so the two copies cannot silently
+  disagree.
+- better: **the engine's own smaller faults, fixed once for both.** Every sort
+  now uses a total order, so a NaN score can no longer reorder a batch; the IDF
+  and profile maths run in `f64`; the album cold start breaks a popularity tie
+  by the release's own size; a radio seed that is blank after trimming is
+  dropped; a track of a release the person waved away is hidden from the track
+  shelf as well as the album shelf; and an id the catalogue no longer has is
+  skipped instead of indexing out of bounds.
+- better: **the phone's engine is now the same code, not a port.** It picks up
+  those fixes, the album-level new-discovery shelf and the desktop's rating
+  rules, and the phone's own `Taste.kt` is a thin wrapper that converts its
+  catalogue and renders its own wording.
+- build: the workspace adds `taste/` and `taste-ffi/`; `android/build.sh` builds
+  the phone `.so` files with `cargo ndk` and the host library the JVM tests load,
+  and Gradle packages JNA for the bindings.
+
 ## 1.28.0 — 2026-11-13 — The first sound arrives on the way, and the browser's return finishes the sign-in
 
 The person's own report, in two halves: *"initial play on phone does indeed take

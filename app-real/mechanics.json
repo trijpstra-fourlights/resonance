@@ -62,20 +62,20 @@
    "name": "rating prefs file",
    "group": "recommendations",
    "value": "ITEM_RATING_SETTINGS_PREFS",
-   "source": "Lsu0;->U(Landroid/content/Context;) const-string at classes.dex offset 0003. §62: read at run time now — taste::RatingSettings::load() opens paths::config_dir()/ITEM_RATING_SETTINGS_PREFS and item_rating_terms() runs on it, pinned by taste::tests::a_preferences_file_can_retune_the_rating"
+   "source": "Lsu0;->U(Landroid/content/Context;) const-string at classes.dex offset 0003. §62: read at run time now — resonance_taste::RatingSettings::load() opens paths::config_dir()/ITEM_RATING_SETTINGS_PREFS and item_rating_terms() runs on it, pinned by resonance_taste::engine_tests::a_preferences_file_can_retune_the_rating"
   },
   {
    "name": "rating preference keys",
    "group": "recommendations",
    "value": "ITEM_RATING_SETTINGS_PREF_LAST_LAUNCH_WEIGHT, _LAUNCH_COUNT_WEIGHT, _PLAY_COUNT_WEIGHT, _LAST_LAUNCH_DECAY, _LAUNCH_MAX_COUNT, _PLAY_MAX_COUNT",
-   "source": "Lsu0;->U(Landroid/content/Context;) (classes.dex offsets 000c/0013/001a/0021/0029/0030) — the six keys the seven ItemRatingSettings fields are read from, with defaults 4, 2, 3, 7L, 5, 0x1e. §62: taste::RATING_PREF_KEYS, read by taste::RatingSettings::parse; the seventh field, rollingDayCount, is hard-coded by the original (const/4 v3, 7 at offset 0038) and is deliberately not a key here (taste::tests::rolling_day_count_is_not_read_from_the_preferences)"
+   "source": "Lsu0;->U(Landroid/content/Context;) (classes.dex offsets 000c/0013/001a/0021/0029/0030) — the six keys the seven ItemRatingSettings fields are read from, with defaults 4, 2, 3, 7L, 5, 0x1e. §62: resonance_taste::RATING_PREF_KEYS, read by resonance_taste::RatingSettings::parse; the seventh field, rollingDayCount, is hard-coded by the original (const/4 v3, 7 at offset 0038) and is deliberately not a key here (resonance_taste::engine_tests::rolling_day_count_is_not_read_from_the_preferences)"
   },
   {
    "name": "suggestion request limit, history-seeded (the request the original calls Autoplay)",
    "group": "recommendations",
    "value": 50,
    "unit": "tracks",
-   "source": "Lcx8;->f(Ljava/lang/Object;)Ljava/lang/Object; const/16 v6, 0x32 at classes3.dex code-unit 00a9, passed to Lir4;-><init>(int, ArrayList, List); the same method labels its tracking path 'Autoplay'. Used by taste::SUGGESTION_LIMIT_HISTORY / AUTOPLAY_LIMIT."
+   "source": "Lcx8;->f(Ljava/lang/Object;)Ljava/lang/Object; const/16 v6, 0x32 at classes3.dex code-unit 00a9, passed to Lir4;-><init>(int, ArrayList, List); the same method labels its tracking path 'Autoplay'. Used by resonance_taste::SUGGESTION_LIMIT_HISTORY / AUTOPLAY_LIMIT."
   },
   {
    "name": "tracks analysed per suggestion request",
@@ -178,7 +178,7 @@
    "value": 0.5,
    "unit": "fraction of batch",
    "estimated": true,
-   "note": "taste::EXPLORATION_SHARE — raised from 0.25 this revision; the stretch slider's default"
+   "note": "resonance_taste::EXPLORATION_SHARE — raised from 0.25 this revision; the stretch slider's default"
   },
   {
    "name": "max stretch share",
@@ -186,14 +186,14 @@
    "value": 1.0,
    "unit": "fraction of batch",
    "estimated": true,
-   "note": "taste::MAX_EXPLORATION — the top of the stretch slider, so the whole batch may be drawn from outside the profile"
+   "note": "resonance_taste::MAX_EXPLORATION — the top of the stretch slider, so the whole batch may be drawn from outside the profile"
   },
   {
    "name": "upstream novelty weight",
    "group": "recommendations",
    "value": 0.6,
    "estimated": true,
-   "note": "taste::UPSTREAM_NOVELTY_WEIGHT — the bonus a candidate from an upstream Qobuz source (album/suggest) gets over an equally-affine record the library already holds"
+   "note": "resonance_taste::UPSTREAM_NOVELTY_WEIGHT — the bonus a candidate from an upstream Qobuz source (album/suggest) gets over an equally-affine record the library already holds"
   },
   {
    "name": "upstream seeds per fetch",
@@ -201,7 +201,7 @@
    "value": 20,
    "unit": "albums",
    "note": "qobuz::UPSTREAM_SEEDS - how many of the account's played albums seed one album/suggest fetch; the original's own per-kind cap (was 6, an estimated design value).",
-   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by resonance_taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = resonance_taste::RADIO_SEEDS_PER_KIND)."
   },
   {
    "name": "upstream albums suggested per seed",
@@ -232,7 +232,7 @@
    "value": 20,
    "unit": "artists",
    "note": "qobuz::UPSTREAM_ARTIST_SEEDS - how many of the account's played artists seed one radio/artist fetch; the original's own per-kind cap (was 4, an estimated design value).",
-   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by resonance_taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = resonance_taste::RADIO_SEEDS_PER_KIND)."
   },
   {
    "name": "artist radio station tracks",
@@ -255,13 +255,13 @@
    "group": "recommendations",
    "value": 20,
    "unit": "seeds",
-   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = taste::RADIO_SEEDS_PER_KIND)."
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by resonance_taste::radio_seed_plan (RADIO_SEEDS_PER_KIND). Used by qobuz::UPSTREAM_SEEDS and qobuz::UPSTREAM_ARTIST_SEEDS (each = resonance_taste::RADIO_SEEDS_PER_KIND)."
   },
   {
    "name": "radio seed kinds",
    "group": "recommendations",
    "value": "album (Lcm7;->b, ordinal 0) and artist (Lcm7;->d, ordinal 2); any other kind is dropped",
-   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by taste::radio_seed_plan (RADIO_SEEDS_PER_KIND)."
+   "source": "Lthc;->k(Li63;)Ljava/io/Serializable; classes3.dex (ev_8ce43f796fdea999802d6b7acd6edc5c4d140a6fbb2839214eb30db807f815de): the original's radio-seed builder. It takes the rated play history from Lllc;->g as Ljic; items (Ljic;->a:Lhm7;, Ljic;->b:Lu27;), keeps the entries of the album kind Lcm7;->b and the artist kind Lcm7;->d, and takes the first const/16 v0, 0x14 (20) of each - the first at offset 00a0, the second at 00e8, both the argument of Ljo2;->c1 - then drops duplicates (Ljo2;->m1). Lcm7; is an enum whose constants are b,c,d,e,f (ev_7bc4a6c3e4975a986373be194b9251bf101128d3b0266f2a77de1e1abc53316c), so b is ordinal 0 and d ordinal 2 - exactly the two the final map turns into RadioType$Album / RadioType$Artist and drops anything else. Implemented by resonance_taste::radio_seed_plan (RADIO_SEEDS_PER_KIND)."
   },
   {
    "name": "radio reply wire names",
@@ -288,14 +288,14 @@
    "group": "recommendations",
    "value": 0.5,
    "estimated": true,
-   "note": "taste::ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900; raised from 0.35 this revision"
+   "note": "resonance_taste::ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900; raised from 0.35 this revision"
   },
   {
    "name": "novelty weight",
    "group": "recommendations",
    "value": 0.35,
    "estimated": true,
-   "note": "taste::NOVELTY_WEIGHT — raised from 0.25 this revision"
+   "note": "resonance_taste::NOVELTY_WEIGHT — raised from 0.25 this revision"
   },
   {
    "name": "diversity weight",
@@ -316,7 +316,7 @@
    "value": 2,
    "unit": "per suggestion batch",
    "estimated": true,
-   "note": "the rebuild's own maximal-marginal-relevance cap (taste::MAX_PER_ARTIST) — a design choice, not a value of the original. The original's own per-artist cap on a generated list is 3; see the sourced entry \"tracks per artist in a generated list\"."
+   "note": "the rebuild's own maximal-marginal-relevance cap (resonance_taste::MAX_PER_ARTIST) — a design choice, not a value of the original. The original's own per-artist cap on a generated list is 3; see the sourced entry \"tracks per artist in a generated list\"."
   },
   {
    "name": "genre weight",
@@ -555,7 +555,7 @@
    "name": "suggestion analysed window",
    "group": "recommendations",
    "value": "queue entries max(0, size-5-300) .. min(size, size-5)",
-   "source": "Lcx8;->f(Ljava/lang/Object;) classes3.dex offsets 0020-0040: const/4 v6, 5 at 0024 (the 5-entry tail), add-int/lit16 v8, v2, -0x12c at 002a (the 300-deep window), Math.min at 0039 and List.subList at 003d; implemented by taste::suggestion_window and used on the engine panel"
+   "source": "Lcx8;->f(Ljava/lang/Object;) classes3.dex offsets 0020-0040: const/4 v6, 5 at 0024 (the 5-entry tail), add-int/lit16 v8, v2, -0x12c at 002a (the 300-deep window), Math.min at 0039 and List.subList at 003d; implemented by resonance_taste::suggestion_window and used on the engine panel"
   },
   {
    "name": "relevance ordering markers",
@@ -650,21 +650,21 @@
    "group": "recommendations",
    "value": 3,
    "unit": "tracks",
-   "source": "Lllc;->b(int, java.util.List, java.util.List) classes3.dex: the artist's group is taken (`Ljo2;->c1`), shuffled (`Ljava/util/Collections;->shuffle`), then cut with `const/4 v4, 3` — at most 3 of the artist's tracks enter the list. Implemented by taste::mix_from_history (app/src/taste.rs), used by the For You screen's \"Your mix\" row."
+   "source": "Lllc;->b(int, java.util.List, java.util.List) classes3.dex: the artist's group is taken (`Ljo2;->c1`), shuffled (`Ljava/util/Collections;->shuffle`), then cut with `const/4 v4, 3` — at most 3 of the artist's tracks enter the list. Implemented by resonance_taste::mix_from_history (taste/src/engine.rs), used by the For You screen's \"Your mix\" row."
   },
   {
    "name": "artist pool for a generated list",
    "group": "recommendations",
    "value": 10,
    "unit": "plays",
-   "source": "Lllc;->b classes3.dex: `const/16 v3, 0xa` is the first take over the artist's group (`Ljo2;->c1`), so the three are drawn at random from that artist's 10 newest plays. Implemented by taste::mix_from_history."
+   "source": "Lllc;->b classes3.dex: `const/16 v3, 0xa` is the first take over the artist's group (`Ljo2;->c1`), so the three are drawn at random from that artist's 10 newest plays. Implemented by resonance_taste::mix_from_history."
   },
   {
    "name": "played rows a list is built from",
    "group": "recommendations",
    "value": 50,
    "unit": "rows",
-   "source": "Lllc;->f(long, java.lang.String, java.util.List, int, i63) classes3.dex: its SQL is `SELECT pt.*, COUNT(*) AS play_count FROM played_track AS pt WHERE pt.genre_id IN (…) GROUP BY pt.track_id ORDER BY pt.played_at DESC LIMIT ?`, and the rows are cut with `const/16 v9, 0x32` (50) right before it calls Lllc;->b. Implemented by taste::mix_from_history (PLAYED_TRACK_QUERY_CAP)."
+   "source": "Lllc;->f(long, java.lang.String, java.util.List, int, i63) classes3.dex: its SQL is `SELECT pt.*, COUNT(*) AS play_count FROM played_track AS pt WHERE pt.genre_id IN (…) GROUP BY pt.track_id ORDER BY pt.played_at DESC LIMIT ?`, and the rows are cut with `const/16 v9, 0x32` (50) right before it calls Lllc;->b. Implemented by resonance_taste::mix_from_history (PLAYED_TRACK_QUERY_CAP)."
   },
   {
    "name": "original app id",
@@ -699,7 +699,7 @@
    "value": 30,
    "unit": "releases",
    "estimated": true,
-   "note": "taste::ALBUM_SUGGESTION_BATCH — a release is ~10× the commitment of a track, so the shelf is smaller than the track batch (50, the original's dynamic/suggest limit)"
+   "note": "resonance_taste::ALBUM_SUGGESTION_BATCH — a release is ~10× the commitment of a track, so the shelf is smaller than the track batch (50, the original's dynamic/suggest limit)"
   },
   {
    "name": "releases per artist in an album batch",
@@ -707,42 +707,42 @@
    "value": 1,
    "unit": "releases",
    "estimated": true,
-   "note": "taste::MAX_ALBUMS_PER_ARTIST — one release per artist a batch, so a single prolific artist cannot fill a shelf built for discovery"
+   "note": "resonance_taste::MAX_ALBUMS_PER_ARTIST — one release per artist a batch, so a single prolific artist cannot fill a shelf built for discovery"
   },
   {
    "name": "album already-played penalty",
    "group": "recommendations",
    "value": 0.55,
    "estimated": true,
-   "note": "taste::ALBUM_ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900 taken over the release's most played-through track"
+   "note": "resonance_taste::ALBUM_ALREADY_PLAYED_PENALTY — multiplied by the original's item rating / 900 taken over the release's most played-through track"
   },
   {
    "name": "album diversity weight",
    "group": "recommendations",
    "value": 0.6,
    "estimated": true,
-   "note": "taste::ALBUM_DIVERSITY_WEIGHT — redundancy subtracted between two already-picked releases, on the same cosine measure as the track pass"
+   "note": "resonance_taste::ALBUM_DIVERSITY_WEIGHT — redundancy subtracted between two already-picked releases, on the same cosine measure as the track pass"
   },
   {
    "name": "album upstream bonus",
    "group": "recommendations",
    "value": 0.6,
    "estimated": true,
-   "note": "taste::ALBUM_UPSTREAM_BONUS — a release the account does not hold outranks an equally-affine one it does (matched to UPSTREAM_NOVELTY_WEIGHT)"
+   "note": "resonance_taste::ALBUM_UPSTREAM_BONUS — a release the account does not hold outranks an equally-affine one it does (matched to UPSTREAM_NOVELTY_WEIGHT)"
   },
   {
    "name": "album unplayable penalty",
    "group": "recommendations",
    "value": 0.25,
    "estimated": true,
-   "note": "taste::ALBUM_UNPLAYABLE_PENALTY — a release whose tracks are not in the catalogue is pushed down, since it cannot be played from here"
+   "note": "resonance_taste::ALBUM_UNPLAYABLE_PENALTY — a release whose tracks are not in the catalogue is pushed down, since it cannot be played from here"
   },
   {
    "name": "album fit aggregate",
    "group": "recommendations",
    "value": "strongest track per taste dimension, else the release's own metadata",
    "estimated": true,
-   "note": "taste::ALBUM_FIT_AGGREGATE — a release is offered when its best-fitting track fits, not when its average filler does; a saved album with no tracks expanded scores on its own genre/artist/label/year"
+   "note": "resonance_taste::ALBUM_FIT_AGGREGATE — a release is offered when its best-fitting track fits, not when its average filler does; a saved album with no tracks expanded scores on its own genre/artist/label/year"
   },
   {
    "name": "album ranking column reused by the shelf",
@@ -817,7 +817,7 @@
    "value": 5,
    "unit": "releases",
    "estimated": true,
-   "note": "taste::ALBUM_DIAL_SIZE (Android) — the person asked for the top 5 albums as a circular picker, so the dial shows the five best-scoring releases of the batch; the shelf below it keeps the whole 30-release batch. A design choice, not a value of the original, which has no album dial at all."
+   "note": "resonance_taste::ALBUM_DIAL_SIZE (Android) — the person asked for the top 5 albums as a circular picker, so the dial shows the five best-scoring releases of the batch; the shelf below it keeps the whole 30-release batch. A design choice, not a value of the original, which has no album dial at all."
   },
   {
    "name": "covers kept decoded in memory",
@@ -839,17 +839,17 @@
    "name": "windows build target",
    "group": "platform",
    "value": "x86_64-pc-windows-gnu",
-   "source": "app/.cargo/config.toml [target.x86_64-pc-windows-gnu]; app/build-windows.sh TARGET; printed by app/src/main.rs build_target in --cpu-info",
+   "source": "app/build-windows.sh TARGET=x86_64-pc-windows-gnu; printed by app/src/main.rs build_target in --cpu-info",
    "estimated": true,
    "note": "The original ships one binary per CPU for a single platform (the APK's four ABIs: arm64-v8a, armeabi-v7a, x86, x86_64). It has no Windows counterpart, so this is this rebuild's own choice of Windows target."
   },
   {
    "name": "windows C library and linker",
    "group": "platform",
-   "value": "zig",
-   "source": "app/toolchain-win/cc runs `zig cc -target x86_64-windows-gnu`; app/toolchain-win/ar runs `zig ar`",
+   "value": "the system MinGW-w64, or Zig as a fallback",
+   "source": "app/build-windows.sh: if `x86_64-w64-mingw32-gcc` is on PATH it exports CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER and CC/AR/CXX to it; otherwise it exports the same names to app/toolchain-win/cc (which runs `zig cc -target x86_64-windows-gnu`) and app/toolchain-win/ar (`zig ar`)",
    "estimated": true,
-   "note": "Neither a Microsoft toolchain nor mingw-w64 exists on this computer and neither can be installed here, so Zig supplies the Windows C library, the Windows import libraries and the linker. Its own copy of the program is not shipped in the repository; build-windows.sh downloads it once."
+   "note": "A full MinGW-w64 supplies the Windows import libraries Rust asks for, including the API-set ones Zig's bundled mingw omits (`synchronization` among them). Zig is kept only as the fallback for a machine with no MinGW-w64: build-windows.sh downloads it once into ~/.cache/resonance-toolchain."
   },
   {
    "name": "windows executable",
@@ -917,8 +917,8 @@
   {
    "name": "current version",
    "group": "version tracking",
-   "value": "1.28.0",
-   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.28.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
+   "value": "1.29.0",
+   "source": "app/Cargo.toml `version` (the program prints CARGO_PKG_VERSION) and the newest heading in app/CHANGELOG.md, 1.29.0; the unit test version::tests::the_current_version_is_the_newest_release holds the two together"
   },
   {
    "name": "version scheme",
@@ -1043,7 +1043,7 @@
    "name": "album shelf offers",
    "group": "recommendations",
    "value": "an album always, an EP only when the include-EPs setting is on, a single never — by Qobuz's own kind; a release Qobuz has not described is held back",
-   "source": "src/taste.rs Recommender::suggest_albums filters on catalog::Album::offers_on_album_shelf(include_eps) before scoring; the same rule, the same fields in the Android copy (app/android/.../model/Model.kt Catalog.albumOffersOnAlbumShelf, Catalog.albumIsReleasedAlbum)"
+   "source": "taste/src/engine.rs Recommender::suggest_albums filters on catalog::Album::offers_on_album_shelf(include_eps) before scoring; the same rule, the same fields in the Android copy (app/android/.../model/Model.kt Catalog.albumOffersOnAlbumShelf, Catalog.albumIsReleasedAlbum)"
   },
   {
    "name": "audio gain ceiling",
@@ -1196,7 +1196,7 @@
   {
    "name": "phone build version",
    "group": "version tracking",
-   "value": "1.28.0",
+   "value": "1.29.0",
    "source": "app/android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION and app/android/app/build.gradle.kts versionName/versionCode — the same number as app/Cargo.toml, so every copy states the same version; app/build-all.sh writes both phone numbers from Cargo.toml before it builds and `resonance --version-check` reads them back, which is the person's ask of 2026-11-13",
    "note": "The phone copy is level as of 1.22.0: the ten rows that read 'not carried, on purpose' are all carried by the Kotlin sources now, and resonance --feature-check says so."
   },
@@ -1216,7 +1216,7 @@
    "name": "new discovery on the track shelf arrives as",
    "group": "recommendations",
    "value": "the whole release it came from, unless the setting turns that off",
-   "source": "src/taste.rs Tuning::album_level_new_discoveries (default true) and Recommender::shelf_entries; the same rule in the Android copy (app/android/.../taste/Taste.kt Recommender.shelfEntries, ShelfEntry.Release)"
+   "source": "taste/src/engine.rs Tuning::album_level_new_discoveries (default true) and Recommender::shelf_entries; the same rule in the Android copy (app/android/.../taste/Taste.kt Recommender.shelfEntries, ShelfEntry.Release)"
   },
   {
    "name": "engine settings kept as",
@@ -1241,21 +1241,21 @@
    "group": "recommendations",
    "value": "Top rated items — the rated play history, each item beside its item rating and the rating's working",
    "unit": "list",
-   "source": "the list Lw27;->a returns (a List of Ljic(Lhm7 item, Lu27 rating)); its own name for it is the Lab screen's settings_lab_top_rated_items_title = \"Top rated items\" with settings_lab_top_rated_items_description = \"Display ranked user items\" (res/values strings, android-resources-read --type-name string --locale default, ev_1b79ca4a3a7b61df4b91dbfb81662f8c1682f279a904ff1542e24d01faa5080a). Shown by the desktop engine panel (app.rs scoring_panel, TOP_RATED_SHOWN), and produced by taste::top_rated_items (app/src/taste.rs) and the phone's taste/Taste.kt topRatedItems."
+   "source": "the list Lw27;->a returns (a List of Ljic(Lhm7 item, Lu27 rating)); its own name for it is the Lab screen's settings_lab_top_rated_items_title = \"Top rated items\" with settings_lab_top_rated_items_description = \"Display ranked user items\" (res/values strings, android-resources-read --type-name string --locale default, ev_1b79ca4a3a7b61df4b91dbfb81662f8c1682f279a904ff1542e24d01faa5080a). Shown by the desktop engine panel (app.rs scoring_panel, TOP_RATED_SHOWN), and produced by resonance_taste::top_rated_items (taste/src/engine.rs) and the phone's taste/Taste.kt topRatedItems."
   },
   {
    "name": "rated list order",
    "group": "recommendations",
    "value": "descending by the item rating (highest first)",
    "unit": "order",
-   "source": "Lw27;->a sorts the list with Ljo2;->a1(List, Comparator) at classes3.dex code-unit 0170, the comparator being a Lsc6; made at 016b and built at 016d with selector id 2 (const/4 v5, 2 at 0021); selector 2's arm of Lsc6;->compare (classes3.dex code units 0218-0234) reads each element's Lu27;->a (the rating int) and calls Lng5;->v (Kotlin compareValues, i.e. a.compareTo(b)) as compareValues(rating(second), rating(first)) — the two ratings in reverse, which is a compareByDescending selector. Evidence: Lsc6;->compare ev_21e1b35a5d47c251c6ffb25496d8c830b673473361ea56c1c3eb6f8cd4128b03 (packed-switch 2 -> :0218), Lsc6; ev_c5099c322e942ad8fb7864874d34ce22e8d508917c40a3eb8a1e00d32399e882, Lw27;->a ev_da90b9dbf0fe382f0a4e1819fb904f91c9ea52997d4a5107663cf83657db31db (checks/deep21/o_w27_a.json). §22.5 recorded this direction as unresolved; it is resolved here. Implemented by taste::top_rated_items and Android Taste.kt topRatedItems, pinned by tests in app/src/taste.rs and android .../EngineTest.kt."
+   "source": "Lw27;->a sorts the list with Ljo2;->a1(List, Comparator) at classes3.dex code-unit 0170, the comparator being a Lsc6; made at 016b and built at 016d with selector id 2 (const/4 v5, 2 at 0021); selector 2's arm of Lsc6;->compare (classes3.dex code units 0218-0234) reads each element's Lu27;->a (the rating int) and calls Lng5;->v (Kotlin compareValues, i.e. a.compareTo(b)) as compareValues(rating(second), rating(first)) — the two ratings in reverse, which is a compareByDescending selector. Evidence: Lsc6;->compare ev_21e1b35a5d47c251c6ffb25496d8c830b673473361ea56c1c3eb6f8cd4128b03 (packed-switch 2 -> :0218), Lsc6; ev_c5099c322e942ad8fb7864874d34ce22e8d508917c40a3eb8a1e00d32399e882, Lw27;->a ev_da90b9dbf0fe382f0a4e1819fb904f91c9ea52997d4a5107663cf83657db31db (checks/deep21/o_w27_a.json). §22.5 recorded this direction as unresolved; it is resolved here. Implemented by resonance_taste::top_rated_items and Android Taste.kt topRatedItems, pinned by tests in taste/src/engine.rs and android .../EngineTest.kt."
   },
   {
    "name": "quick pick sleeves",
    "group": "quick pick",
    "value": 5,
    "unit": "releases on the wheel",
-   "source": "this rebuild's own wheel, from the person's instruction of 2026-11-09 (“the top five suggested albums round a wheel”, CHANGELOG 1.9.0). Not a value read out of the original package: its own suggestions are a list, and its resources name no dial (res/values strings searched for dial/wheel/quick pick — no match). The phone copy states the same number as taste/Tuning.kt ALBUM_DIAL_SIZE, the desktop as src/dial.rs DIAL_SLEEVES.",
+   "source": "this rebuild's own wheel, from the person's instruction of 2026-11-09 (“the top five suggested albums round a wheel”, CHANGELOG 1.9.0). Not a value read out of the original package: its own suggestions are a list, and its resources name no dial (res/values strings searched for dial/wheel/quick pick — no match). Both copies state the shared crate's resonance_taste::ALBUM_DIAL_SIZE (the phone in taste/Taste.kt, the desktop dial kept at five sleeves).",
    "estimated": true
   },
   {
@@ -1417,7 +1417,7 @@
    "value": 8,
    "unit": "batches",
    "estimated": true,
-   "note": "src/app.rs SUGGESTION_PAGES_KEPT — how far back the For you pages can be stepped. The original keeps no such list; it is this rebuild's answer to 'you should be able to go back and forth'."
+   "note": "resonance_taste::SUGGESTION_PAGES_KEPT, re-exported by the app — how far back the For you pages can be stepped. The original keeps no such list; it is this rebuild's answer to 'you should be able to go back and forth'."
   },
   {
    "name": "wheel picking, inner ring",
@@ -1508,19 +1508,19 @@
    "group": "recommendations",
    "value": 100,
    "unit": "tracks",
-   "source": "Ls6g;->c(Ljava/util/ArrayList;Li63;)Ljava/lang/Object; const/16 v6, 0x64 at classes3.dex code-unit 00a3, passed to the same Lir4;-><init>(int, ArrayList, List). Ls6g is the Mix repository: Ls6g;->d steps over MixType$Welcome and calls Lfx9;->a(MixType), and Ley9;->a(MixType) calls Ls6g. Used by taste::SUGGESTION_LIMIT_MIX and SUGGESTION_BATCH (the For you page)."
+   "source": "Ls6g;->c(Ljava/util/ArrayList;Li63;)Ljava/lang/Object; const/16 v6, 0x64 at classes3.dex code-unit 00a3, passed to the same Lir4;-><init>(int, ArrayList, List). Ls6g is the Mix repository: Ls6g;->d steps over MixType$Welcome and calls Lfx9;->a(MixType), and Ley9;->a(MixType) calls Ls6g. Used by resonance_taste::SUGGESTION_LIMIT_MIX and SUGGESTION_BATCH (the For you page)."
   },
   {
    "name": "queued or playing tracks excluded from a suggestion batch",
    "group": "recommendations",
    "value": true,
-   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex code-units 00a1-00e3 keeps a returned track only while its id is not in ir4->b (listenedTracksIds) and not in ir4->c (tracksToAnalyse); Lcx8;->f code-units 0020-003d fills listenedTracksIds from the play queue's last 300 entries. Implemented by taste::EXCLUDE_QUEUED_TRACKS and Recommender::suggest_skipping, fed by app::suggestion_exclusions."
+   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex code-units 00a1-00e3 keeps a returned track only while its id is not in ir4->b (listenedTracksIds) and not in ir4->c (tracksToAnalyse); Lcx8;->f code-units 0020-003d fills listenedTracksIds from the play queue's last 300 entries. Implemented by resonance_taste::EXCLUDE_QUEUED_TRACKS and Recommender::suggest_skipping, fed by app::suggestion_exclusions."
   },
   {
    "name": "seed tracks excluded from a suggestion batch",
    "group": "recommendations",
    "value": true,
-   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex: after the listened-ids pass (code-units 0067-007d) the reply is filtered a second time against ir4->c (tracksToAnalyse) at code-units 0094-00ca - each seed's Lpbf;->a:J track id is collected and List.contains rejects the match, so a track the request was seeded with is never returned. The seeds are built by Ls6g;->c (code-units 0053-009a: track id, artist, GenreDomain, label into Lpbf;-><init>(JJJJ)) and by Lcx8;->f (code-units 0069-00a0, takeLast(5) of the play queue). Implemented by taste::EXCLUDE_SEED_TRACKS + taste::seed_track_ids (the TRACKS_TO_ANALYSE youngest distinct history tracks), fed into app::suggestion_exclusions."
+   "source": "Lfr4;->a(Lir4;Li63;)Ljava/lang/Object; classes3.dex: after the listened-ids pass (code-units 0067-007d) the reply is filtered a second time against ir4->c (tracksToAnalyse) at code-units 0094-00ca - each seed's Lpbf;->a:J track id is collected and List.contains rejects the match, so a track the request was seeded with is never returned. The seeds are built by Ls6g;->c (code-units 0053-009a: track id, artist, GenreDomain, label into Lpbf;-><init>(JJJJ)) and by Lcx8;->f (code-units 0069-00a0, takeLast(5) of the play queue). Implemented by resonance_taste::EXCLUDE_SEED_TRACKS + resonance_taste::seed_track_ids (the TRACKS_TO_ANALYSE youngest distinct history tracks), fed into app::suggestion_exclusions."
   },
   {
    "name": "the mix request's seeds and listened list",
@@ -1537,16 +1537,16 @@
   {
    "name": "version every copy states",
    "group": "feature parity",
-   "value": "1.28.0",
+   "value": "1.29.0",
    "unit": "",
    "source": "app/Cargo.toml (the one place the number is chosen) + android/app/src/main/java/com/resonance/music/Version.kt BUILD_VERSION + android/app/build.gradle.kts versionName + app/src/version.rs PHONE_VERSION_CODE; app/build-all.sh writes all three phone-side numbers from Cargo.toml before it builds, and `resonance --version-check` reads them back and fails while a copy is behind (the person's ask of 2026-11-13)"
   },
   {
-   "name": "phone versionCode for 1.28.0",
+   "name": "phone versionCode for 1.29.0",
    "group": "feature parity",
-   "value": 12800,
+   "value": 12900,
    "unit": "",
-   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 12800` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
+   "source": "derived by the program itself: src/version.rs `pub const PHONE_VERSION_CODE: u32 = 12900` beside `pub const fn version_code()` = major*10000+minor*100+patch, and written into the phone's build.gradle.kts versionCode and its Version.kt by app/build-all.sh before it builds anything. `resonance --version-check` reads those files back and says whether every copy states it; version::tests::the_store_number_follows_the_version fails the build if Cargo.toml moves and this number does not follow (the person's ask of 2026-11-13)"
   },
   {
    "name": "copies whose version is read back",
@@ -1603,7 +1603,7 @@
    "group": "recommendations",
    "value": 8,
    "unit": "pages",
-   "source": "estimated — the desktop copy's own SUGGESTION_PAGES_KEPT, kept identical so the two copies page the same way; the original keeps its batches in the Mix repository and no count was found in the package"
+   "source": "estimated — the shared engine's SUGGESTION_PAGES_KEPT, so the two copies cannot page differently; the original keeps its batches in the Mix repository and no count was found in the package"
   },
   {
    "name": "phone song cache ceiling",
@@ -1686,7 +1686,7 @@
    "name": "rating settings in force",
    "group": "recommendations",
    "value": "the original's defaults (7, 7L, 5, 30, 4, 2, 3) unless ITEM_RATING_SETTINGS_PREFS is present",
-   "source": "§62: taste::DEFAULT_RATING_SETTINGS is ItemRatingSettings;-><clinit>()V's singleton (classes3.dex offsets 000b-0013); main() calls taste::set_rating_settings(taste::RatingSettings::load()) before anything scores, exactly as the original's Lsu0;->U fills the settings the engine is handed. `resonance --rating-settings` prints the seven in force"
+   "source": "§62: resonance_taste::DEFAULT_RATING_SETTINGS is ItemRatingSettings;-><clinit>()V's singleton (classes3.dex offsets 000b-0013); main() calls resonance_taste::set_rating_settings(resonance_taste::RatingSettings::load()) before anything scores, exactly as the original's Lsu0;->U fills the settings the engine is handed. `resonance --rating-settings` prints the seven in force"
   },
   {
    "name": "streams signed while a queue is built",
@@ -1839,14 +1839,14 @@
    "value": "a track the history has never launched, by an artist it has never played",
    "unit": "",
    "estimated": true,
-   "note": "src/taste.rs artist_outside_the_listening, used by both shelves' own 'stretch' label and by both stretch slices; android taste/Taste.kt artistOutsideListening. This rebuild's own rule, not a value read out of the original: the original posts a DynamicSuggestionsRequest to dynamic/suggest and its ranking is server-side (unk_0b25207ccc4c2b8d). It replaces the old test — distance from the profile measured with the search index's rarity weight — which is what made the albums the person plays most come back as stretches (their report of 2026-11-13)."
+   "note": "taste/src/engine.rs artist_outside_the_listening, used by both shelves' own 'stretch' label and by both stretch slices; android taste/Taste.kt artistOutsideListening. This rebuild's own rule, not a value read out of the original: the original posts a DynamicSuggestionsRequest to dynamic/suggest and its ranking is server-side (unk_0b25207ccc4c2b8d). It replaces the old test — distance from the profile measured with the search index's rarity weight — which is what made the albums the person plays most come back as stretches (their report of 2026-11-13)."
   },
   {
    "name": "a stretch is never a record you have played",
    "group": "recommendations",
    "value": "true",
    "unit": "",
-   "source": "the person's own report of 2026-11-13: *\"I'm getting suggestions as 'stretch' that are from albums that I played the most of almost all so not sure what is happening there\"*. libusbaudio-style reading: the old slice ranked the whole catalogue by `1 - near` (near = the profile's affinity × Idf's `ln(n/(1+df))`, max(0.05)) and took the far end; ties fell back to the score order, whose head is the engine's favourites, so the records somebody plays most were handed over as the most unfamiliar music. Pinned by taste::tests::a_record_from_an_artist_you_play_most_is_never_a_stretch."
+   "source": "the person's own report of 2026-11-13: *\"I'm getting suggestions as 'stretch' that are from albums that I played the most of almost all so not sure what is happening there\"*. libusbaudio-style reading: the old slice ranked the whole catalogue by `1 - near` (near = the profile's affinity × Idf's `ln(n/(1+df))`, max(0.05)) and took the far end; ties fell back to the score order, whose head is the engine's favourites, so the records somebody plays most were handed over as the most unfamiliar music. Pinned by resonance_taste::engine_tests::a_record_from_an_artist_you_play_most_is_never_a_stretch."
   },
   {
    "name": "a batch the stretch cannot fill",
@@ -1854,14 +1854,14 @@
    "value": "is filled from the near list, left unmarked",
    "unit": "",
    "estimated": true,
-   "note": "src/taste.rs suggest_skipping / suggest_albums and android taste/Taste.kt: a batch is never handed over short, which is the rule the original's own filter Lfr4;->a follows for the tracks it may not offer (queued ones are replaced rather than dropped, features.json 'a suggestion never repeats what is already queued'). The fill honours the per-artist ceiling and is never called a stretch."
+   "note": "taste/src/engine.rs suggest_skipping / suggest_albums and android taste/Taste.kt: a batch is never handed over short, which is the rule the original's own filter Lfr4;->a follows for the tracks it may not offer (queued ones are replaced rather than dropped, features.json 'a suggestion never repeats what is already queued'). The fill honours the per-artist ceiling and is never called a stretch."
   },
   {
    "name": "familiarity is asked of",
    "group": "recommendations",
    "value": "the person's own play history, never the catalogue's rarity count",
    "unit": "",
-   "source": "Lw27;->a (classes3.dex offsets 00ec-0170) is the count of launches and plays this asks — the same counts the popularity/fatigue term already uses (item_rating 0..900); the rarity weight it replaced is Idf::build's `ln(n/(1+df)).max(0.05)` over the catalogue. Read together in src/taste.rs launch_and_play_counts + artist_outside_the_listening."
+   "source": "Lw27;->a (classes3.dex offsets 00ec-0170) is the count of launches and plays this asks — the same counts the popularity/fatigue term already uses (item_rating 0..900); the rarity weight it replaced is Idf::build's `ln(n/(1+df)).max(0.05)` over the catalogue. Read together in taste/src/engine.rs launch_and_play_counts + artist_outside_the_listening."
   },
   {
    "name": "the wheel's held button may go down",
@@ -2119,6 +2119,62 @@
    "group": "auth",
    "value": "0 occurrences of `private_key` in all four DEX files",
    "source": "byte search over classes.dex / classes2.dex / classes3.dex / classes4.dex of the APK (sha256 ab8db643c674247fc9bb460c57e2f80b2f58482eb1204a0b6b41280b3f6c624f); `user_auth_token` and `request_sig` do occur (classes3.dex) and `oauth2/token` occurs once — which is why this rebuild's native fallback pairs the OAuth secret with the app id rather than inventing a private key"
+  },
+  {
+   "name": "rating page for the item rating",
+   "group": "recommendations",
+   "value": "the newest 250 rows by age, and the first 24 finished rows of them for plays",
+   "source": "Lw27;->a pages launches at 250 rows (Lno2;-><init>(0xfa), classes3.dex 0054) and plays at 24 (Lq9a;-><init>(0x18), 006e), read newest-first; the shared engine sorts by age so a history that appends seeds after the plays still rates the plays (resonance_taste::engine_tests::the_rating_page_is_the_newest_rows_whatever_order_the_history_is_in)"
+  },
+  {
+   "name": "a track id the catalogue no longer has",
+   "group": "recommendations",
+   "value": "skipped",
+   "estimated": true,
+   "source": "the phone's getOrNull rule, adopted by the shared core: the profile, the mix and the top-rated list skip an id that is out of range instead of indexing it (resonance_taste::engine_tests::out_of_range_track_ids_are_skipped_in_profile_mix_and_ratings)"
+  },
+  {
+   "name": "the exploration share's range",
+   "group": "recommendations",
+   "value": "0.0 to 1.0",
+   "estimated": true,
+   "unit": "share of a batch",
+   "source": "resonance_taste::Tuning::exploration clamps exploration_share to 0..MAX_EXPLORATION (1.0), and both suggesters read it from the tuning rather than taking a second argument (resonance_taste::engine_tests::the_exploration_share_is_clamped_to_the_whole_batch)"
+  },
+  {
+   "name": "album cold-start order",
+   "group": "recommendations",
+   "value": "upstream first, then popularity, then the release's own size",
+   "estimated": true,
+   "source": "resonance_taste::Recommender::suggest_albums' empty-profile branch; the track count breaks a popularity tie (resonance_taste::engine_tests::album_cold_start_orders_upstream_then_popularity_then_size). Popularity is the original's album ranking column @0x7f965e."
+  },
+  {
+   "name": "album diversity and artist ceiling in the MMR pass",
+   "group": "recommendations",
+   "value": "score − tuning.diversity_weight × redundancy − ARTIST_REPEAT_PENALTY × min(same artist, 2)",
+   "estimated": true,
+   "source": "the phone's rule, adopted by the shared core: the redundancy term reads Tuning::diversity_weight (the slider) and the artist repeat is capped at 2, on both the track and the album pass (resonance_taste::Recommender::suggest_albums)"
+  },
+  {
+   "name": "the mix's shuffle",
+   "group": "recommendations",
+   "value": "splitmix64, j = next % (i+1), seed 0x5EED_2026 (+ i×1000 per mix on the phone)",
+   "estimated": true,
+   "source": "resonance_taste::mix_from_history's own PRNG (Rust); both apps pass the seed explicitly, and the phone keeps its per-mix offset from Browse.mixes. Pinned by resonance_taste::engine_tests::a_mix_draws_from_the_artists_ten_newest_plays and the golden fixture's mix."
+  },
+  {
+   "name": "a radio seed with nothing in it",
+   "group": "recommendations",
+   "value": "dropped after trimming",
+   "estimated": true,
+   "source": "resonance_taste::radio_seed_plan trims each id and drops one that is blank, and keeps the trimmed id (resonance_taste::engine_tests::a_radio_seed_plan_keeps_the_newest_and_skips_blanks_and_repeats)"
+  },
+  {
+   "name": "the identity of a release",
+   "group": "recommendations",
+   "value": "Qobuz album id + title + artist on the desktop; Qobuz album id on the phone's mapper",
+   "estimated": true,
+   "source": "catalog::Catalog::from_qobuz's album key (Qobuz id, else lowercased title + artist) and engine_catalog's grouping in android taste/Taste.kt. The catalogue tests hold the desktop rule; TasteGoldenTest holds the mapper."
   }
  ]
 }

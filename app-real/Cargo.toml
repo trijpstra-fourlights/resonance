@@ -1,6 +1,10 @@
+[workspace]
+members = [".", "taste", "taste-ffi"]
+resolver = "2"
+
 [package]
 name = "resonance"
-version = "1.28.0"
+version = "1.29.0"
 edition = "2021"
 description = "A desktop music app that talks to the real Qobuz API: Meilisearch-style local search plus a taste-based suggestion engine, and a Qobuz OIDC/OAuth2 sign-in."
 
@@ -11,6 +15,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json", "tls"] }
+resonance-taste = { path = "taste" }
 # Sound. `rodio` is a decoder + output stream on top of cpal, which is the
 # desktop equivalent of the ExoPlayer the original Android app streams through:
 # it takes the signed `track/getFileUrl` bytes and puts them on the sound card.

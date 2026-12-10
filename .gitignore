@@ -4,6 +4,8 @@
 /app-real/dist/
 /app-real/resonance.tar.xz
 /app-real/android/app/build/
+/app-real/android/build/
+/app-real/android/app/src/main/jniLibs/
 /app-real/android/.gradle/
 /app-real/android/local.properties
 /app-real/resonance/
@@ -20,6 +22,7 @@
 /investigation.cany/evidence/
 
 # Generated tool state
+/.kilo/
 /feed.json
 /usage.json
 /build-activity.log

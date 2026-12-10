@@ -5,7 +5,7 @@ use crate::catalog::Catalog;
 use crate::handoff;
 use crate::qobuz;
 use crate::search::{Hit, Kind, SearchIndex, Sort, FACET_DIMENSIONS};
-use crate::taste::{
+use resonance_taste::{
     seed_track_ids, AlbumSuggestion, PlayEvent, PlaySource, Recommender, Suggestion, TasteProfile,
     ALBUM_SUGGESTION_BATCH, AUTOPLAY_LIMIT, EXCLUDE_SEED_TRACKS, SUGGESTION_BATCH,
 };
@@ -58,7 +58,7 @@ pub const LONG_PRESS_S: f64 = 0.5;
 /// How many suggestion batches are kept so the person can go back and forth
 /// between them on For you. Each batch is one page, and its tracks are the
 /// "For you playlist" for that page.
-pub const SUGGESTION_PAGES_KEPT: usize = 8;
+pub const SUGGESTION_PAGES_KEPT: usize = resonance_taste::SUGGESTION_PAGES_KEPT;
 
 /// The shortest gap between two pulls of outside candidates from Qobuz
 /// (`album/suggest` and artist radio — up to twenty seeds each, so one pull is
@@ -553,7 +553,11 @@ impl ResonanceApp {
         // run gets the starters. The engine is built with them, so a saved
         // preference shapes the suggestions from the very first batch.
         let settings = Settings::load();
-        let rec = Recommender::with_tuning(&cat, settings.tuning);
+        let rec = Recommender::with_settings(
+            &cat,
+            settings.tuning,
+            crate::rating_prefs::rating_settings(),
+        );
         let account = qobuz::Session::load();
         // The played_track rows. Empty until the account's library is read (its
         // records seed the profile) and the person plays something.
@@ -690,32 +694,32 @@ impl ResonanceApp {
         // The engine is built with, and kept on, the settings in use: a change
         // to a switch or a weight reaches the next batch through here.
         self.rec.tuning = self.settings.tuning;
+        self.rec.rating = crate::rating_prefs::rating_settings();
         let profile = self.profile();
         // The original's own filter (`Lfr4;->a`, classes3.dex): a track it is
         // told the person has listened to never comes back. Here that is the
         // play queue — what is already queued, current or played — so a fresh
         // batch is other music rather than the same records again.
         let keep_out = self.suggestion_exclusions();
+        // What has been replaced on the wheel, so a release the person asked to
+        // swap out never returns and its artist and genre fall with it. The
+        // gesture covers both shelves: a dismissed release hides its tracks too.
+        let dismissed = self.dismissed_albums();
         let tracks = self.rec.suggest_skipping(
             &self.cat,
             &profile,
             &self.history,
             SUGGESTION_BATCH,
-            self.settings.tuning.exploration_share,
             &keep_out,
+            &dismissed,
         );
         // The album suggester: whole releases, next to the single tracks, from
-        // the same profile and the same stretch setting — and told what has been
-        // replaced on the wheel, so a release the person asked to swap out never
-        // returns
-        // and its artist and genre fall with it.
-        let dismissed = self.dismissed_albums();
+        // the same profile and the same stretch setting.
         let albums = self.rec.suggest_albums(
             &self.cat,
             &profile,
             &self.history,
             ALBUM_SUGGESTION_BATCH,
-            self.settings.tuning.exploration_share,
             &dismissed,
         );
         // A fresh batch is a new page: kept, so the person can step back to the
@@ -2502,7 +2506,11 @@ impl ResonanceApp {
         self.library = lib;
         self.cat = Catalog::from_qobuz(&self.library);
         self.rebuild_index();
-        self.rec = Recommender::with_tuning(&self.cat, self.settings.tuning);
+        self.rec = Recommender::with_settings(
+            &self.cat,
+            self.settings.tuning,
+            crate::rating_prefs::rating_settings(),
+        );
         // Nothing already queued or played survives: those ids belong to the
         // previous catalogue.
         self.favourites.clear();
@@ -2579,7 +2587,7 @@ impl ResonanceApp {
         // The seed lists are built from the account's own plays and then cut to
         // the original's own shape by `taste::radio_seed_plan` (`Lthc;->k`:
         // at most twenty album-kind and twenty artist-kind seeds).
-        let (seeds, artists) = crate::taste::radio_seed_plan(
+        let (seeds, artists) = resonance_taste::radio_seed_plan(
             &self.upstream_seeds(),
             &self.upstream_artist_seeds(),
         );
@@ -2677,7 +2685,11 @@ impl ResonanceApp {
                 if added > 0 {
                     // the catalogue grew, so the index and the idf follow it
                     self.rebuild_index();
-                    self.rec = Recommender::with_tuning(&self.cat, self.settings.tuning);
+                    self.rec = Recommender::with_settings(
+                        &self.cat,
+                        self.settings.tuning,
+                        crate::rating_prefs::rating_settings(),
+                    );
                     self.refresh_suggestions();
                 }
                 let mut s = if added > 0 {
@@ -3092,7 +3104,11 @@ impl ResonanceApp {
             self.library = qobuz::QobuzLibrary::default();
             self.cat = Catalog::empty();
             self.rebuild_index();
-            self.rec = Recommender::with_tuning(&self.cat, self.settings.tuning);
+            self.rec = Recommender::with_settings(
+                &self.cat,
+                self.settings.tuning,
+                crate::rating_prefs::rating_settings(),
+            );
             self.history.clear();
             self.suggestions.clear();
             self.favourites.clear();
@@ -3413,7 +3429,7 @@ impl ResonanceApp {
                     ui.label(
                         egui::RichText::new(format!(
                             "{} played here, {} in the last {} days · the library seeds the rest",
-                            profile.plays, profile.window_plays, crate::taste::ROLLING_WINDOW_DAYS
+                            profile.plays, profile.window_plays, resonance_taste::ROLLING_WINDOW_DAYS
                         ))
                         .size(11.0)
                         .color(TEXT_DIM),
@@ -3820,7 +3836,7 @@ impl ResonanceApp {
                     // already holds stays a track — the shelf is for discovery,
                     // not for re-listing the library. `track_offered_as_release`
                     // is the rule, kept in `taste` so it is tested without a window.
-                    let as_release = crate::taste::track_offered_as_release(
+                    let as_release = resonance_taste::track_offered_as_release(
                         &self.cat,
                         &self.settings.tuning,
                         s.track_id,
@@ -3848,7 +3864,7 @@ impl ResonanceApp {
                         Some(n) => format!("{n} tracks"),
                         None => "whole release".to_string(),
                     };
-                    let why = s.reasons.first().cloned().unwrap_or_default();
+                    let why = crate::taste_text::first_reason(&s.reasons);
                     let why = if s.exploratory {
                         format!("stretch: {why}")
                     } else {
@@ -4073,7 +4089,7 @@ impl ResonanceApp {
                                     TEXT_DIM,
                                 );
                                 if explain {
-                                    let why = s.reasons.first().cloned().unwrap_or_default();
+                                    let why = crate::taste_text::first_reason(&s.reasons);
                                     let text = if s.exploratory {
                                         format!("stretch: {why}")
                                     } else {
@@ -4762,7 +4778,7 @@ impl ResonanceApp {
                         if a.genre.is_empty() { "—" } else { a.genre.as_str() },
                         if kind == "album" { String::new() } else { format!(" · {kind}") },
                     ),
-                    why: s.reasons.first().cloned().unwrap_or_default(),
+                    why: crate::taste_text::first_reason(&s.reasons),
                     stretch: s.exploratory,
                     seed: seed_of(&a.qobuz_id),
                     cover: a.cover.clone(),
@@ -5549,10 +5565,10 @@ impl ResonanceApp {
                 }
                 seen.len()
             };
-            if artists_heard < crate::taste::ARTISTS_TO_UNLOCK {
+            if artists_heard < resonance_taste::ARTISTS_TO_UNLOCK {
                 wrapped(ui,
                     &format!("Follow {} or more artists on Qobuz to unlock your For You section — you have {}. Until then this list is the account's own favourites, not your taste.",
-                        crate::taste::ARTISTS_TO_UNLOCK, artists_heard),
+                        resonance_taste::ARTISTS_TO_UNLOCK, artists_heard),
                     12.0, ACCENT, maxw);
                 ui.add_space(6.0);
             }
@@ -5568,7 +5584,7 @@ impl ResonanceApp {
             // lets each artist contribute at most MIX_TRACKS_PER_ARTIST tracks,
             // drawn at random from that artist's MIX_ARTIST_POOL newest; Lllc;->f
             // is the query that feeds it, cut to PLAYED_TRACK_QUERY_CAP rows.
-            let mix = crate::taste::mix_from_history(&self.cat, &self.history, &[], 12, 0x5EED_2026);
+            let mix = resonance_taste::mix_from_history(&self.cat, &self.history, &[], 12, 0x5EED_2026);
             ui.horizontal(|ui| {
                 ui.label(section("Your mix"));
                 ui.label(
@@ -5578,7 +5594,7 @@ impl ResonanceApp {
                 );
             });
             wrapped(ui,
-                &format!("Newest plays first, at most {} tracks by any one artist, each drawn at random from that artist's {} most recent, off the {} played rows the original's genre query reads before it builds a list.", crate::taste::MIX_TRACKS_PER_ARTIST, crate::taste::MIX_ARTIST_POOL, crate::taste::PLAYED_TRACK_QUERY_CAP),
+                &format!("Newest plays first, at most {} tracks by any one artist, each drawn at random from that artist's {} most recent, off the {} played rows the original's genre query reads before it builds a list.", resonance_taste::MIX_TRACKS_PER_ARTIST, resonance_taste::MIX_ARTIST_POOL, resonance_taste::PLAYED_TRACK_QUERY_CAP),
                 12.0, TEXT_DIM, maxw);
             ui.add_space(6.0);
             if mix.is_empty() {
@@ -5619,7 +5635,7 @@ impl ResonanceApp {
                             "{} plays · {} in the rolling {} day window",
                             profile.plays,
                             profile.window_plays,
-                            crate::taste::ROLLING_WINDOW_DAYS
+                            resonance_taste::ROLLING_WINDOW_DAYS
                         ))
                         .size(11.0)
                         .color(TEXT_DIM),
@@ -5678,18 +5694,28 @@ impl ResonanceApp {
                     wrapped(ui,
                         &format!(
                             "Already-played penalty: a track's rating is 4×recency + 2×launches/{} + 3×plays/{} out of {:.0}, with recency decaying over {} days. The −{:.2} penalty is multiplied by that share, so a record you wore out is pushed down and one you played once is barely touched.",
-                            crate::taste::MAX_LAUNCHES,
-                            crate::taste::MAX_PLAYS,
-                            crate::taste::RATING_CEILING,
-                            crate::taste::LAUNCH_DECAY_DAYS,
-                            crate::taste::ALREADY_PLAYED_PENALTY
+                            resonance_taste::MAX_LAUNCHES,
+                            resonance_taste::MAX_PLAYS,
+                            resonance_taste::RATING_CEILING,
+                            resonance_taste::LAUNCH_DECAY_DAYS,
+                            resonance_taste::ALREADY_PLAYED_PENALTY
                         ),
                         11.0, TEXT_DIM, 396.0);
                     wrapped(ui,
                         &format!(
                             "For example: a track played once a week ago scores {}; five launches and thirty plays today score {}.",
-                            crate::taste::item_rating_breakdown(7 * 86_400, 0, 0),
-                            crate::taste::item_rating_breakdown(0, 5, 30)
+                            resonance_taste::item_rating_breakdown(
+                                crate::rating_prefs::rating_settings(),
+                                7 * 86_400,
+                                0,
+                                0,
+                            ),
+                            resonance_taste::item_rating_breakdown(
+                                crate::rating_prefs::rating_settings(),
+                                0,
+                                5,
+                                30,
+                            )
                         ),
                         11.0, TEXT_DIM, 396.0);
                     // The original's own ranked list, under its own name for it.
@@ -5701,7 +5727,12 @@ impl ResonanceApp {
                             TOP_RATED_SHOWN
                         ),
                         11.0, TEXT_DIM, 396.0);
-                    let top = crate::taste::top_rated_items(&self.history, TOP_RATED_SHOWN);
+                    let top = resonance_taste::top_rated_items(
+                        &self.cat,
+                        &self.history,
+                        TOP_RATED_SHOWN,
+                        crate::rating_prefs::rating_settings(),
+                    );
                     if top.is_empty() {
                         wrapped(ui, "Nothing has been played here yet, so nothing is rated.", 11.0, TEXT_DIM, 396.0);
                     }
@@ -5724,31 +5755,31 @@ impl ResonanceApp {
                         });
                     }
                     wrapped(ui,
-                        &format!("Novelty bonus: +{:.2} × how unfamiliar the artist or genre is.", crate::taste::NOVELTY_WEIGHT),
+                        &format!("Novelty bonus: +{:.2} × how unfamiliar the artist or genre is.", resonance_taste::NOVELTY_WEIGHT),
                         11.0, TEXT_DIM, 396.0);
                     wrapped(ui,
-                        &format!("New-to-you bonus: +{:.2} for a record Qobuz suggested that your library does not hold, so music you do not own can outrank music you do.", crate::taste::UPSTREAM_NOVELTY_WEIGHT),
+                        &format!("New-to-you bonus: +{:.2} for a record Qobuz suggested that your library does not hold, so music you do not own can outrank music you do.", resonance_taste::UPSTREAM_NOVELTY_WEIGHT),
                         11.0, TEXT_DIM, 396.0);
                     wrapped(ui,
-                        &format!("Diversity pass: −{:.2} × the closest match to something already picked, and −{:.2} for every earlier pick by the same artist (at most {} per artist in a batch).", crate::taste::DIVERSITY_WEIGHT, crate::taste::ARTIST_REPEAT_PENALTY, crate::taste::MAX_PER_ARTIST),
+                        &format!("Diversity pass: −{:.2} × the closest match to something already picked, and −{:.2} for every earlier pick by the same artist (at most {} per artist in a batch).", resonance_taste::DIVERSITY_WEIGHT, resonance_taste::ARTIST_REPEAT_PENALTY, resonance_taste::MAX_PER_ARTIST),
                         11.0, TEXT_DIM, 396.0);
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("THE ALBUM SUGGESTER").size(11.5).strong().color(TEXT));
                     wrapped(ui,
                         &format!(
                             "Same profile, whole releases. A record is scored on {} — so a release with one track that fits is offered even when its filler does not; a saved album with no tracks expanded still scores from its own genre, artist, label and year. One release per artist per batch (a batch holds {}), a −{:.2} penalty for one whose tracks you have worn out, and +{:.2} for a release the account does not hold, so music you do not already have can lead the shelf.",
-                            crate::taste::ALBUM_FIT_AGGREGATE,
-                            crate::taste::ALBUM_SUGGESTION_BATCH,
-                            crate::taste::ALBUM_ALREADY_PLAYED_PENALTY,
-                            crate::taste::ALBUM_UPSTREAM_BONUS
+                            resonance_taste::ALBUM_FIT_AGGREGATE,
+                            resonance_taste::ALBUM_SUGGESTION_BATCH,
+                            resonance_taste::ALBUM_ALREADY_PLAYED_PENALTY,
+                            resonance_taste::ALBUM_UPSTREAM_BONUS
                         ),
                         11.0, TEXT_DIM, 396.0);
-                    let window = crate::taste::suggestion_window(self.queue.len());
+                    let window = resonance_taste::suggestion_window(self.queue.len());
                     ui.label(egui::RichText::new(format!(
                         "Each batch holds {} tracks · up to {} queue tracks are analysed (yours: entries {}..{}) · the last {} listened rows and a {} day window feed the profile · Autoplay queues the first {} of a batch",
-                        SUGGESTION_BATCH, crate::taste::TRACKS_TO_ANALYSE, window.start, window.end, crate::taste::LISTENED_WINDOW, crate::taste::ROLLING_WINDOW_DAYS, AUTOPLAY_LIMIT
+                        SUGGESTION_BATCH, resonance_taste::TRACKS_TO_ANALYSE, window.start, window.end, resonance_taste::LISTENED_WINDOW, resonance_taste::ROLLING_WINDOW_DAYS, AUTOPLAY_LIMIT
                     )).size(11.0).color(TEXT_DIM));
-                    if crate::taste::EXCLUDE_QUEUED_TRACKS {
+                    if resonance_taste::EXCLUDE_QUEUED_TRACKS {
                         ui.label(egui::RichText::new(
                             "A track that is already in the play queue, or playing, is never offered back as a suggestion — the original's own filter on the list it gets back (Lfr4;->a).",
                         ).size(11.0).color(TEXT_DIM));
@@ -5759,7 +5790,7 @@ impl ResonanceApp {
                         .add(
                             egui::Slider::new(
                                 &mut self.settings.tuning.exploration_share,
-                                0.0..=crate::taste::MAX_EXPLORATION,
+                                0.0..=resonance_taste::MAX_EXPLORATION,
                             )
                             .show_value(true),
                         )
@@ -5905,7 +5936,7 @@ impl ResonanceApp {
             .show(ui, |ui| {
                 ui.set_max_width(maxw);
                 let mut c = false;
-                c |= tuning_slider(ui, "stretch share", &mut self.settings.tuning.exploration_share, 0.0..=crate::taste::MAX_EXPLORATION,
+                c |= tuning_slider(ui, "stretch share", &mut self.settings.tuning.exploration_share, 0.0..=resonance_taste::MAX_EXPLORATION,
                     "How much of each batch is drawn from outside your profile, up to all of it.");
                 c |= tuning_slider(ui, "novelty bonus", &mut self.settings.tuning.novelty_weight, 0.0..=1.0,
                     "How strongly an unfamiliar artist or genre is rewarded.");
