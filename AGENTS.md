@@ -15,7 +15,7 @@ Run from the repo root:
 - `cargo test --workspace` — 169 tests, ~1 s; no network, account, or sound card needed. Upstreams are stubbed in `src/stub.rs`, following the red-green TDD rule under Conventions.
 - `cargo test -p resonance-taste` — the shared engine alone (37 unit tests and the golden fixture); it has no eframe, network or IO.
 - `cargo test <substring>` — a single test or module.
-- `./build-all.sh check` — release build plus the version/feature parity gate (it may rewrite phone version files) and `taste-ffi/bindgen.sh --check` (stale Kotlin bindings fail it). `./build-all.sh linux|portable|windows|android` builds copies; `./build-windows.sh` downloads Zig on first use.
+- `./build-all.sh check` — release build plus the version/feature parity gate (it may rewrite phone version files) and `taste-ffi/bindgen.sh --check` (stale Kotlin bindings fail it). `./build-all.sh linux|portable|windows|android` builds copies; `./build-all.sh sync` writes the one version into the phone files and stops (CI stamps `RESONANCE_VERSION` there); `./build-windows.sh` downloads Zig on first use.
 - `dist/` and `resonance.tar.xz` are build products; the parity gate reads source, not these binaries. Refresh them with `./build-all.sh portable|windows` (they can lag the version in `Cargo.toml`).
 - Linker quirks: the Linux build uses the system `cc` (`.cargo/config.toml` no longer hard-codes an external absolute path, and the old Linux `toolchain/` shim is gone). The Windows build (`./build-windows.sh`, target `x86_64-pc-windows-gnu`) prefers the system MinGW-w64 (`x86_64-w64-mingw32-gcc`) and falls back to the `toolchain-win/cc` Zig wrappers when there is no MinGW-w64; `build-windows.sh` exports the target's linker and CC/AR/CXX itself, and puts `toolchain-win/bin` on PATH only on the Zig route.
 
@@ -27,6 +27,24 @@ Run from the repo root:
 - A new `## x.y.z` heading in `CHANGELOG.md` and the matching `RELEASES_IN_THE_HISTORY` in `src/version.rs` (a unit test holds them together).
 - The version rows in `mechanics.json` (`current version`, `phone build version`, `version every copy states`, `phone versionCode for x.y.z`); otherwise Craft Anything's external `rebuild-check` (no longer run from this repo) mechanics stage fails.
 - Finish with `cargo test` and `./build-all.sh check`.
+
+## CI/CD and releases
+
+- `.github/workflows/ci.yml` runs on every PR (and is called by the release workflow): `cargo test --workspace`, `./build-all.sh check`, `git diff --exit-code` (the phone version files must already be committed in sync), `scripts/test-dev-version.sh`, a version guard, and the Android JVM tests. A PR that changes the root `Cargo.toml` version must go **forward** from main's current dev version.
+- Every push to `main` publishes one rolling prerelease tagged `dev` (assets: three Linux builds, Windows `.exe`, debug APK, AAR, `SHA256SUMS`). It is deleted and recreated on each merge, never marked latest. Nothing is committed back. Its version is `X.Y.(Z+n)`: `X.Y.Z` is the root `Cargo.toml` version and `n` is the number of first-parent commits after the commit that set it (`scripts/dev-version.sh`). The number exists only in the CI workspace, stamped with `RESONANCE_VERSION=… ./build-all.sh sync`; `--version` shows the stand-in "not dated — this build". `Z+n` may not exceed 99 (Android's `versionCode` has two patch digits) — the script fails and asks for a release instead.
+- To cut an archived release, use the normal release PR (bump `Cargo.toml`, add the `CHANGELOG.md` heading, raise `RELEASES_IN_THE_HISTORY`, update the `mechanics.json` version rows), merge it, then push the tag from `main`:
+
+  ```fish
+  git tag v1.32.0
+  git push origin v1.32.0
+  ```
+
+  A `vX.Y.Z` tag must equal the `Cargo.toml` version at that commit and must be on `main`; it becomes a permanent non-prerelease release whose notes are that version's `CHANGELOG.md` section (`scripts/release-notes.sh`). Only tagged releases publish the AAR to GitHub Packages; dev AARs are release assets only.
+- The debug APK is signed with a fixed keystore restored from `ANDROID_DEBUG_KEYSTORE_B64`, so CI and local APKs upgrade each other:
+
+  ```fish
+  base64 -w0 ~/.android/debug.keystore | gh secret set ANDROID_DEBUG_KEYSTORE_B64 -R trijpstra-fourlights/resonance
+  ```
 
 ## Feature parity is enforced, not optional
 

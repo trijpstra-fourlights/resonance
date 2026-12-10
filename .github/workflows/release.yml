@@ -1,0 +1,329 @@
+name: Release
+
+# Two kinds of build share this workflow:
+#
+#   * every push to main → one rolling `dev` prerelease, replaced each time;
+#   * a pushed `vX.Y.Z` tag → a permanent, archived release with that version's
+#     CHANGELOG section as its notes.
+#
+# Nothing is ever committed back. A dev version is computed from history and
+# stamped into the CI workspace only (`RESONANCE_VERSION=… ./build-all.sh sync`),
+# so merges never conflict on version files.
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  actions: write
+  packages: write
+
+# Rapid merges: the newest one wins. A tag push is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: Resolve the version
+    needs: ci
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      kind: ${{ steps.resolve.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve
+        id: resolve
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            v="${REF_NAME#v}"
+            have=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+            if [ "$v" != "$have" ]; then
+              echo "::error::tag $REF_NAME does not match Cargo.toml version $have; bump Cargo.toml in a release PR and re-tag" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::tag $REF_NAME is not on main" >&2
+              exit 1
+            fi
+            kind=tagged
+          else
+            v=$(sh scripts/dev-version.sh)
+            kind=dev
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "Resolved $kind release $v"
+
+  linux:
+    name: Linux ${{ matrix.cpu }}
+    needs: version
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [baseline, v3, v4]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install native libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+
+      - name: Stamp this build's version (not committed)
+        run: env RESONANCE_VERSION="$VERSION" ./build-all.sh sync
+
+      - name: Build
+        run: ./build-portable.sh "$CPU"
+
+      # v4 needs AVX-512, which the hosted runners do not guarantee, so that
+      # binary is built but not run here.
+      - name: Smoke test
+        if: ${{ matrix.cpu != 'v4' }}
+        run: ./dist/resonance-"$CPU" --version | grep -F "$VERSION"
+
+      - name: Rename for the release
+        run: |
+          set -euo pipefail
+          if [ "$CPU" = baseline ]; then
+            out="resonance-$VERSION-linux-x86_64"
+          else
+            out="resonance-$VERSION-linux-x86_64-$CPU"
+          fi
+          mv "dist/resonance-$CPU" "dist/$out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: dist/resonance-*
+          retention-days: 1
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # build-windows.sh prefers a system MinGW-w64 over its Zig fallback.
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+
+      - name: Stamp this build's version (not committed)
+        run: env RESONANCE_VERSION="$VERSION" ./build-all.sh sync
+
+      - name: Build
+        run: ./build-windows.sh
+
+      - name: Rename for the release
+        run: mv dist/resonance.exe "dist/resonance-$VERSION-windows-x86_64.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/resonance-*.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ANDROID_NDK_VERSION: "30.0.16248370"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The hosted runner ships the Android SDK (and cmdline-tools) but not on
+      # PATH. Point `build.sh`'s ANDROID_HOME at it and put its sdkmanager/bin
+      # on PATH; the NDK is installed below. ANDROID_SDK_ROOT is left unset on
+      # purpose: build.sh clears it so AGP cannot see two SDK trees.
+      - name: Locate the preinstalled Android SDK
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          tools=$(ls -d "$sdk"/cmdline-tools/*/bin 2>/dev/null | sort -V | tail -1)
+          echo "PATH=$tools:$sdk/platform-tools:$PATH" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Install the NDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      # A fixed debug keystore makes successive dev and tagged APKs upgrade each
+      # other (and a local build, when the same keystore was uploaded). Without
+      # the secret the APK still builds, but over an existing install it will not.
+      - name: Restore the debug keystore
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "${ANDROID_DEBUG_KEYSTORE_B64:-}" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          else
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set; this APK will not upgrade an existing install."
+          fi
+
+      - name: Stamp this build's version (not committed)
+        run: env RESONANCE_VERSION="$VERSION" ./build-all.sh sync
+
+      - name: Build the APK and the AAR
+        working-directory: android
+        run: |
+          ./build.sh assembleDebug
+          ./build.sh :taste:assembleRelease
+
+      # The engine is published to GitHub Packages only for an archived release.
+      # Dev AARs are release assets only; this keeps the 500 MB package quota for
+      # versions people can point a dependency at.
+      - name: Publish the AAR to GitHub Packages
+        if: ${{ needs.version.outputs.kind == 'tagged' }}
+        working-directory: android
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: ./build.sh :taste:publishReleasePublicationToGitHubPackagesRepository
+
+      - name: Collect the release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/resonance-$VERSION-android.apk"
+          cp android/taste/build/outputs/aar/taste-release.aar "dist/resonance-taste-android-$VERSION.aar"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            dist/resonance-*-android.apk
+            dist/resonance-taste-android-*.aar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [version, linux, windows, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd assets
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish the rolling dev release
+        if: ${{ needs.version.outputs.kind == 'dev' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release delete dev --cleanup-tag --yes || true
+          gh release create dev \
+            --prerelease --latest=false \
+            --target "$GITHUB_SHA" \
+            --title "Dev build $VERSION (${GITHUB_SHA:0:7})" \
+            --notes "Rolling dev build from main at ${GITHUB_SHA}. Replaced on every merge; not archived." \
+            assets/*
+
+      - name: Publish the tagged release
+        if: ${{ needs.version.outputs.kind == 'tagged' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sh scripts/release-notes.sh "$VERSION" > release-notes.md
+          gh release create "v$VERSION" \
+            --verify-tag --latest \
+            --title "Resonance $VERSION" \
+            --notes-file release-notes.md \
+            assets/*
+
+      # Artifacts are only a hand-off between jobs; the release holds the files.
+      # Deleting them here keeps the 500 MB Actions storage from filling up.
+      - name: Delete this run's intermediate artifacts
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[].id' | while read -r id; do
+              [ -n "$id" ] || continue
+              gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+            done

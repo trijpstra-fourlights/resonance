@@ -37,12 +37,50 @@
 #                               every copy is level and how much of the list each
 #                               one carries, and whether the phone's generated
 #                               Kotlin bindings still match the engine
+#   ./build-all.sh sync         write the one number into the phone copy and stop
+#                               (no build, no parity gate). CI stamps a version
+#                               that is never committed:
+#                                 RESONANCE_VERSION=1.31.7 ./build-all.sh sync
+#                               With RESONANCE_VERSION set, only the root
+#                               [package] version in Cargo.toml is replaced; the
+#                               three library crates keep their own numbers.
 #
 # It is a convenience, not a replacement: `cargo build`, `./build-portable.sh`,
 # `./build-windows.sh` and `android/build.sh` are what it calls, and each can be
 # run on its own exactly as before.
 set -e
 cd "$(dirname "$0")"
+
+# A dev build's version exists only in the CI workspace: the release workflow
+# computes it with scripts/dev-version.sh and passes it here. Rewrite just the
+# root package's line, before `want` is read below, so every phone file written
+# from `want` carries it too. Nothing is committed, and a plain run is unchanged.
+if [ -n "${RESONANCE_VERSION:-}" ]; then
+    # Exactly three dot-separated runs of digits, so a typo cannot be stamped
+    # and then read back as a shorter version by the arithmetic below.
+    valid_version() (
+        IFS=.
+        set -- $1
+        [ $# -eq 3 ] || exit 1
+        for part in "$@"; do
+            case "$part" in
+                ''|*[!0-9]*) exit 1 ;;
+            esac
+        done
+    )
+    if ! valid_version "$RESONANCE_VERSION"; then
+        echo "RESONANCE_VERSION must look like X.Y.Z (got '$RESONANCE_VERSION')" >&2
+        exit 2
+    fi
+    tmp="Cargo.toml.tmp"
+    awk -v v="$RESONANCE_VERSION" '
+        /^\[/ { in_package = ($0 == "[package]") }
+        !done && in_package && /^version *=/ { sub(/"[^"]*"/, "\"" v "\""); done = 1 }
+        { print }
+    ' Cargo.toml > "$tmp"
+    mv "$tmp" Cargo.toml
+    echo "stamping the root package version for this build only: $RESONANCE_VERSION"
+fi
 
 what="${1:-all}"
 here="$(pwd)"
@@ -220,6 +258,16 @@ bindings_check() {
 }
 
 sync_phone_version
+
+# `sync` is the CI path: stamp the one number, then stop. The parity gate and the
+# bindings check build the desktop program, which a dev build only needs once the
+# version is written — the release workflow runs them in its own `checks` job.
+if [ "$what" = sync ]; then
+    echo
+    echo "the one version is written everywhere; nothing was built — ./build-all.sh sync stops here"
+    exit 0
+fi
+
 parity_check
 bindings_check
 
@@ -231,7 +279,7 @@ case "$what" in
     android)  build_android ;;
     check)    echo; echo "nothing was built or changed — ./build-all.sh check only looks" ;;
     *)
-        echo "unknown choice '$what' — use all, linux, portable, windows, android or check" >&2
+        echo "unknown choice '$what' — use all, linux, portable, windows, android, sync or check" >&2
         exit 2
         ;;
 esac
