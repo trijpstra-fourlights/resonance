@@ -6,6 +6,8 @@
 /app-real/android/app/build/
 /app-real/android/build/
 /app-real/android/app/src/main/jniLibs/
+/app-real/android/taste/build/
+/app-real/android/taste/src/main/jniLibs/
 /app-real/android/.gradle/
 /app-real/android/local.properties
 /app-real/resonance/

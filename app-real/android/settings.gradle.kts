@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Resonance"
 include(":app")
+include(":taste")

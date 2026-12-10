@@ -25,7 +25,8 @@ android {
 
         // The shared engine is a Rust library loaded through UniFFI's JNA
         // bindings. The same source produces the phone's `.so` files (cargo ndk,
-        // see ../build.sh) and the host library the JVM unit tests load.
+        // see ../build.sh, into the `:taste` module's jniLibs) and the host
+        // library the JVM unit tests load.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -92,8 +93,12 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // UniFFI's Kotlin bindings call into the Rust engine through JNA.
-    implementation("net.java.dev.jna:jna:5.14.0@aar")
+    // The shared engine: the `:taste` library module (UniFFI bindings, the
+    // engine's `.so` files and JNA, which it exposes as `api`). The same module
+    // is published as the AAR other apps take (taste/README.md).
+    implementation(project(":taste"))
+    // The JVM tests run on the desktop JVM, where JNA's plain jar carries the
+    // host libjnidispatch.
     testImplementation("net.java.dev.jna:jna:5.14.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

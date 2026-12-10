@@ -32,14 +32,15 @@ APP_REAL=$(cd "$ANDROID_DIR/.." && pwd)
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/30.0.16248370}
 
 # The shared taste engine. The JVM unit tests load the host build; the phone
-# packages the NDK build (cargo ndk writes the four ABIs' `.so` files straight
-# into the app's jniLibs folder).
+# packages the NDK build (cargo ndk writes the three ABIs' `.so` files straight
+# into the `:taste` library module's jniLibs folder, so they ship in its AAR and,
+# through it, in the app).
 cargo build --manifest-path "$APP_REAL/Cargo.toml" -p resonance_taste_ffi
 (
     cd "$APP_REAL"
     cargo ndk --platform 23 \
         -t arm64-v8a -t armeabi-v7a -t x86_64 \
-        -o "$ANDROID_DIR/app/src/main/jniLibs" \
+        -o "$ANDROID_DIR/taste/src/main/jniLibs" \
         build --release -p resonance_taste_ffi
 )
 
