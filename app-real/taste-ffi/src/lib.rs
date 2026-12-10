@@ -288,7 +288,12 @@ fn to_album(a: Album) -> rt::Album {
         label: a.label,
         year: a.year.clamp(0, u16::MAX as i32) as u16,
         hires: a.hires,
-        track_ids: a.track_ids.iter().filter(|i| **i >= 0).map(|i| *i as usize).collect(),
+        track_ids: a
+            .track_ids
+            .iter()
+            .filter(|i| **i >= 0)
+            .map(|i| *i as usize)
+            .collect(),
         plays: a.plays.max(0) as u32,
         popularity: a.popularity,
         cover: a.cover,
@@ -360,11 +365,17 @@ fn to_tuning(t: Tuning) -> rt::Tuning {
 }
 
 fn id_set(ids: &[i32]) -> HashSet<usize> {
-    ids.iter().filter(|i| **i >= 0).map(|i| *i as usize).collect()
+    ids.iter()
+        .filter(|i| **i >= 0)
+        .map(|i| *i as usize)
+        .collect()
 }
 
 fn id_list(ids: &[i32]) -> Vec<usize> {
-    ids.iter().filter(|i| **i >= 0).map(|i| *i as usize).collect()
+    ids.iter()
+        .filter(|i| **i >= 0)
+        .map(|i| *i as usize)
+        .collect()
 }
 
 // ── conversions back to the phone ──────────────────────────────────────────
@@ -372,31 +383,41 @@ fn id_list(ids: &[i32]) -> Vec<usize> {
 fn from_reason(r: &rt::Reason) -> Reason {
     match r {
         rt::Reason::UpstreamTrack => Reason::UpstreamTrack,
-        rt::Reason::LabelReturning { label } => Reason::LabelReturning { label: label.clone() },
-        rt::Reason::ArtistPlayed { artist } => Reason::ArtistPlayed { artist: artist.clone() },
-        rt::Reason::Era { decade } => Reason::Era { decade: *decade as i32 },
-        rt::Reason::GenreAffinity { genre, affinity } => {
-            Reason::GenreAffinity { genre: genre.clone(), affinity: *affinity }
-        }
+        rt::Reason::LabelReturning { label } => Reason::LabelReturning {
+            label: label.clone(),
+        },
+        rt::Reason::ArtistPlayed { artist } => Reason::ArtistPlayed {
+            artist: artist.clone(),
+        },
+        rt::Reason::Era { decade } => Reason::Era {
+            decade: *decade as i32,
+        },
+        rt::Reason::GenreAffinity { genre, affinity } => Reason::GenreAffinity {
+            genre: genre.clone(),
+            affinity: *affinity,
+        },
         rt::Reason::OutsideUsual => Reason::OutsideUsual,
         rt::Reason::PopularInCatalogue => Reason::PopularInCatalogue,
         rt::Reason::CatalogueRelease => Reason::CatalogueRelease,
         rt::Reason::StretchOutside => Reason::StretchOutside,
         rt::Reason::StretchFromQobuzTrack => Reason::StretchFromQobuzTrack,
         rt::Reason::UpstreamRelease => Reason::UpstreamRelease,
-        rt::Reason::ReleaseLabelReturning { label } => {
-            Reason::ReleaseLabelReturning { label: label.clone() }
-        }
-        rt::Reason::ReleaseArtistPlayed { artist } => {
-            Reason::ReleaseArtistPlayed { artist: artist.clone() }
-        }
-        rt::Reason::ReleaseEra { decade } => Reason::ReleaseEra { decade: *decade as i32 },
-        rt::Reason::ReleaseGenreAffinity { genre, affinity } => {
-            Reason::ReleaseGenreAffinity { genre: genre.clone(), affinity: *affinity }
-        }
-        rt::Reason::ReleaseTracksToExplore { count } => {
-            Reason::ReleaseTracksToExplore { count: *count as i32 }
-        }
+        rt::Reason::ReleaseLabelReturning { label } => Reason::ReleaseLabelReturning {
+            label: label.clone(),
+        },
+        rt::Reason::ReleaseArtistPlayed { artist } => Reason::ReleaseArtistPlayed {
+            artist: artist.clone(),
+        },
+        rt::Reason::ReleaseEra { decade } => Reason::ReleaseEra {
+            decade: *decade as i32,
+        },
+        rt::Reason::ReleaseGenreAffinity { genre, affinity } => Reason::ReleaseGenreAffinity {
+            genre: genre.clone(),
+            affinity: *affinity,
+        },
+        rt::Reason::ReleaseTracksToExplore { count } => Reason::ReleaseTracksToExplore {
+            count: *count as i32,
+        },
         rt::Reason::LessLikeWavedAway => Reason::LessLikeWavedAway,
         rt::Reason::StretchFromQobuzRelease => Reason::StretchFromQobuzRelease,
         rt::Reason::WholeReleaseOfTrack => Reason::WholeReleaseOfTrack,
@@ -423,7 +444,10 @@ fn from_album_suggestion(s: rt::AlbumSuggestion) -> AlbumSuggestion {
 
 fn from_shelf(e: rt::ShelfEntry) -> ShelfEntry {
     match e {
-        rt::ShelfEntry::Track { track_id, suggestion } => ShelfEntry::Track {
+        rt::ShelfEntry::Track {
+            track_id,
+            suggestion,
+        } => ShelfEntry::Track {
             track_id: track_id as i32,
             suggestion: from_suggestion(suggestion),
         },
@@ -444,25 +468,40 @@ fn from_shelf(e: rt::ShelfEntry) -> ShelfEntry {
 }
 
 fn from_profile(p: rt::TasteProfile) -> Profile {
-    let mut genre: Vec<Weight> =
-        p.genre.into_iter().map(|(key, value)| Weight { key, value }).collect();
+    let mut genre: Vec<Weight> = p
+        .genre
+        .into_iter()
+        .map(|(key, value)| Weight { key, value })
+        .collect();
     genre.sort_by(|a, b| a.key.cmp(&b.key));
-    let mut parent: Vec<Weight> =
-        p.parent.into_iter().map(|(key, value)| Weight { key, value }).collect();
+    let mut parent: Vec<Weight> = p
+        .parent
+        .into_iter()
+        .map(|(key, value)| Weight { key, value })
+        .collect();
     parent.sort_by(|a, b| a.key.cmp(&b.key));
-    let mut label: Vec<Weight> =
-        p.label.into_iter().map(|(key, value)| Weight { key, value }).collect();
+    let mut label: Vec<Weight> = p
+        .label
+        .into_iter()
+        .map(|(key, value)| Weight { key, value })
+        .collect();
     label.sort_by(|a, b| a.key.cmp(&b.key));
     let mut artist: Vec<ArtistWeight> = p
         .artist
         .into_iter()
-        .map(|(artist_id, value)| ArtistWeight { artist_id: artist_id as i32, value })
+        .map(|(artist_id, value)| ArtistWeight {
+            artist_id: artist_id as i32,
+            value,
+        })
         .collect();
     artist.sort_by_key(|a| a.artist_id);
     let mut era: Vec<EraWeight> = p
         .era
         .into_iter()
-        .map(|(decade, value)| EraWeight { decade: decade as i32, value })
+        .map(|(decade, value)| EraWeight {
+            decade: decade as i32,
+            value,
+        })
         .collect();
     era.sort_by_key(|e| e.decade);
     Profile {
@@ -688,14 +727,19 @@ pub fn item_rating_breakdown(
 #[uniffi::export]
 pub fn suggestion_window(queue_len: i32) -> Window {
     let w = rt::suggestion_window(queue_len.max(0) as usize);
-    Window { start: w.start as i32, end: w.end as i32 }
+    Window {
+        start: w.start as i32,
+        end: w.end as i32,
+    }
 }
 
 #[uniffi::export]
 pub fn seed_track_ids(history: Vec<PlayEvent>) -> Vec<i32> {
     let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-    let mut ids: Vec<i32> =
-        rt::seed_track_ids(&history).into_iter().map(|t| t as i32).collect();
+    let mut ids: Vec<i32> = rt::seed_track_ids(&history)
+        .into_iter()
+        .map(|t| t as i32)
+        .collect();
     ids.sort_unstable();
     ids
 }
@@ -748,5 +792,406 @@ pub fn constants() -> Constants {
         album_unplayable_penalty: rt::ALBUM_UNPLAYABLE_PENALTY,
         waved_away_artist_penalty: rt::WAVED_AWAY_ARTIST_PENALTY,
         waved_away_genre_penalty: rt::WAVED_AWAY_GENRE_PENALTY,
+    }
+}
+
+// ── shared search engine ─────────────────────────────────────────────────────
+//
+// The desktop and the phone run the same `resonance-search` code. These records
+// and objects are the phone's face of it: the index over the catalogue the
+// phone already sends to the taste engine, the merge/ranker for a live reply,
+// and the API-brake state machines.
+
+use resonance_search as rs;
+
+#[derive(Clone, Copy, Debug, uniffi::Enum)]
+pub enum SearchKind {
+    Track,
+    Album,
+    Artist,
+    Playlist,
+}
+
+fn to_search_kind(k: SearchKind) -> rs::Kind {
+    match k {
+        SearchKind::Track => rs::Kind::Track,
+        SearchKind::Album => rs::Kind::Album,
+        SearchKind::Artist => rs::Kind::Artist,
+        SearchKind::Playlist => rs::Kind::Playlist,
+    }
+}
+
+fn from_search_kind(k: rs::Kind) -> SearchKind {
+    match k {
+        rs::Kind::Track => SearchKind::Track,
+        rs::Kind::Album => SearchKind::Album,
+        rs::Kind::Artist => SearchKind::Artist,
+        rs::Kind::Playlist => SearchKind::Playlist,
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchHit {
+    pub kind: SearchKind,
+    pub id: i32,
+    pub score: f32,
+    pub matched_fields: Vec<String>,
+    pub exact_phrase: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchFacet {
+    pub value: String,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchResults {
+    pub hits: Vec<SearchHit>,
+    pub by_kind: Vec<SearchFacet>,
+    pub by_genre: Vec<SearchFacet>,
+    pub by_author: Vec<SearchFacet>,
+    pub took_query: String,
+}
+
+fn from_results(res: rs::Results) -> SearchResults {
+    SearchResults {
+        hits: res
+            .hits
+            .into_iter()
+            .map(|h| SearchHit {
+                kind: from_search_kind(h.kind),
+                id: h.id as i32,
+                score: h.score,
+                matched_fields: h.matched_fields.iter().map(|s| (*s).to_string()).collect(),
+                exact_phrase: h.exact_phrase,
+            })
+            .collect(),
+        by_kind: res
+            .by_kind
+            .into_iter()
+            .map(|(value, count)| SearchFacet {
+                value: value.to_string(),
+                count: count as i32,
+            })
+            .collect(),
+        by_genre: res
+            .by_genre
+            .into_iter()
+            .map(|(value, count)| SearchFacet {
+                value,
+                count: count as i32,
+            })
+            .collect(),
+        by_author: res
+            .by_author
+            .into_iter()
+            .map(|(value, count)| SearchFacet {
+                value,
+                count: count as i32,
+            })
+            .collect(),
+        took_query: res.took_query,
+    }
+}
+
+/// The phone's local index. Built once per catalogue change, exactly like the
+/// desktop's `SearchIndex`, so the two copies match the same query the same way.
+#[derive(uniffi::Object)]
+pub struct SearchEngine {
+    index: Mutex<rs::SearchIndex>,
+}
+
+#[uniffi::export]
+impl SearchEngine {
+    #[uniffi::constructor]
+    pub fn new(catalog: CatalogData) -> Arc<Self> {
+        let cat = to_catalog(catalog);
+        Arc::new(SearchEngine {
+            index: Mutex::new(rs::SearchIndex::build(&cat)),
+        })
+    }
+
+    pub fn update_catalog(&self, catalog: CatalogData) {
+        let cat = to_catalog(catalog);
+        *self.index.lock().expect("search lock") = rs::SearchIndex::build(&cat);
+    }
+
+    pub fn search(
+        &self,
+        catalog: CatalogData,
+        query: String,
+        kind: Option<SearchKind>,
+        genre: Option<String>,
+    ) -> SearchResults {
+        let cat = to_catalog(catalog);
+        let index = self.index.lock().expect("search lock");
+        from_results(index.search(&cat, &query, kind.map(to_search_kind), genre.as_deref()))
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchCandidate {
+    pub kind: SearchKind,
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_id: String,
+    pub artist_id: String,
+    pub label: String,
+    pub genre: String,
+    pub year: i32,
+    pub duration_s: i32,
+    pub hires: bool,
+    pub cover: Option<String>,
+    pub in_library: bool,
+    pub library_id: Option<i32>,
+    pub plays: i32,
+    pub group_pos: Option<i32>,
+    pub top_pos: Option<i32>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchStory {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub authors: String,
+    pub rubrics: String,
+    pub image: Option<String>,
+    pub display_date: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchRemoteGroups {
+    pub tracks: Vec<SearchCandidate>,
+    pub albums: Vec<SearchCandidate>,
+    pub artists: Vec<SearchCandidate>,
+    pub playlists: Vec<SearchCandidate>,
+    pub stories: Vec<SearchStory>,
+    pub top: Vec<SearchCandidate>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchRanked {
+    pub candidate: SearchCandidate,
+    pub quality: f32,
+    pub score: f32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SearchPage {
+    pub top: Option<SearchRanked>,
+    pub tracks: Vec<SearchRanked>,
+    pub albums: Vec<SearchRanked>,
+    pub artists: Vec<SearchRanked>,
+    pub playlists: Vec<SearchRanked>,
+    pub stories: Vec<SearchStory>,
+}
+
+fn to_candidate(c: SearchCandidate) -> rs::Candidate {
+    rs::Candidate {
+        kind: to_search_kind(c.kind),
+        id: c.id,
+        title: c.title,
+        artist: c.artist,
+        album: c.album,
+        album_id: c.album_id,
+        artist_id: c.artist_id,
+        label: c.label,
+        genre: c.genre,
+        year: c.year.clamp(0, u16::MAX as i32) as u16,
+        duration_s: c.duration_s.max(0) as u32,
+        hires: c.hires,
+        cover: c.cover,
+        in_library: c.in_library,
+        library_id: c.library_id.filter(|i| *i >= 0).map(|i| i as usize),
+        plays: c.plays.max(0) as u32,
+        group_pos: c.group_pos.filter(|i| *i >= 0).map(|i| i as usize),
+        top_pos: c.top_pos.filter(|i| *i >= 0).map(|i| i as usize),
+    }
+}
+
+fn from_candidate(c: rs::Candidate) -> SearchCandidate {
+    SearchCandidate {
+        kind: from_search_kind(c.kind),
+        id: c.id,
+        title: c.title,
+        artist: c.artist,
+        album: c.album,
+        album_id: c.album_id,
+        artist_id: c.artist_id,
+        label: c.label,
+        genre: c.genre,
+        year: c.year as i32,
+        duration_s: c.duration_s as i32,
+        hires: c.hires,
+        cover: c.cover,
+        in_library: c.in_library,
+        library_id: c.library_id.map(|i| i as i32),
+        plays: c.plays as i32,
+        group_pos: c.group_pos.map(|i| i as i32),
+        top_pos: c.top_pos.map(|i| i as i32),
+    }
+}
+
+fn from_story(s: rs::Story) -> SearchStory {
+    SearchStory {
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        authors: s.authors,
+        rubrics: s.rubrics,
+        image: s.image,
+        display_date: s.display_date,
+    }
+}
+
+fn to_story(s: SearchStory) -> rs::Story {
+    rs::Story {
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        authors: s.authors,
+        rubrics: s.rubrics,
+        image: s.image,
+        display_date: s.display_date,
+    }
+}
+
+fn from_ranked(r: rs::Ranked) -> SearchRanked {
+    SearchRanked {
+        candidate: from_candidate(r.candidate),
+        quality: r.quality,
+        score: r.score,
+    }
+}
+
+#[uniffi::export]
+pub fn rank_search(
+    query: String,
+    library: Vec<SearchCandidate>,
+    remote: SearchRemoteGroups,
+) -> SearchPage {
+    let library: Vec<rs::Candidate> = library.into_iter().map(to_candidate).collect();
+    let remote = rs::RemoteGroups {
+        tracks: remote.tracks.into_iter().map(to_candidate).collect(),
+        albums: remote.albums.into_iter().map(to_candidate).collect(),
+        artists: remote.artists.into_iter().map(to_candidate).collect(),
+        playlists: remote.playlists.into_iter().map(to_candidate).collect(),
+        stories: remote.stories.into_iter().map(to_story).collect(),
+        top: remote.top.into_iter().map(to_candidate).collect(),
+    };
+    let page = rs::rank(&query, &library, &remote);
+    SearchPage {
+        top: page.top.map(from_ranked),
+        tracks: page.tracks.into_iter().map(from_ranked).collect(),
+        albums: page.albums.into_iter().map(from_ranked).collect(),
+        artists: page.artists.into_iter().map(from_ranked).collect(),
+        playlists: page.playlists.into_iter().map(from_ranked).collect(),
+        stories: page.stories.into_iter().map(from_story).collect(),
+    }
+}
+
+#[uniffi::export]
+pub fn search_quality(query: String, candidate: SearchCandidate) -> f32 {
+    rs::quality_of(&query, &to_candidate(candidate))
+}
+
+#[uniffi::export]
+pub fn search_cache_key(query: String) -> String {
+    rs::cache_key(&query)
+}
+
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct SearchConstants {
+    pub debounce_ms: u64,
+    pub min_query: i32,
+    pub ttl_s: u64,
+    pub search_cache_entries: i32,
+    pub entity_cache_entries: i32,
+}
+
+#[uniffi::export]
+pub fn search_constants() -> SearchConstants {
+    SearchConstants {
+        debounce_ms: rs::DEFAULT_DEBOUNCE_MS,
+        min_query: rs::DEFAULT_MIN_QUERY as i32,
+        ttl_s: rs::TTL_S,
+        search_cache_entries: rs::SEARCH_CACHE_ENTRIES as i32,
+        entity_cache_entries: rs::ENTITY_CACHE_ENTRIES as i32,
+    }
+}
+
+/// The phone's copy of the shared throttle. The timer job is the app's; the rule
+/// is here, so "one request in flight" and "only the latest settled query" mean
+/// the same thing on both copies.
+#[derive(uniffi::Object)]
+pub struct SearchThrottle {
+    inner: Mutex<rs::Throttle>,
+}
+
+#[uniffi::export]
+impl SearchThrottle {
+    #[uniffi::constructor]
+    pub fn new(debounce_ms: u64, min_query: i32) -> Arc<Self> {
+        Arc::new(SearchThrottle {
+            inner: Mutex::new(rs::Throttle::new(debounce_ms, min_query.max(1) as usize)),
+        })
+    }
+
+    pub fn edited(&self, now_ms: u64, query: String) {
+        self.inner
+            .lock()
+            .expect("throttle lock")
+            .edited(now_ms, &query);
+    }
+
+    pub fn submit(&self, now_ms: u64, query: String) {
+        self.inner
+            .lock()
+            .expect("throttle lock")
+            .submit(now_ms, &query);
+    }
+
+    /// The next query to send, or `None`. `cached` is the caller's cache check.
+    pub fn poll(&self, now_ms: u64, cached: bool) -> Option<String> {
+        self.inner
+            .lock()
+            .expect("throttle lock")
+            .poll(now_ms, |_| cached)
+    }
+
+    pub fn finished(&self) {
+        self.inner.lock().expect("throttle lock").finished();
+    }
+
+    pub fn in_flight(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .expect("throttle lock")
+            .in_flight()
+            .map(|s| s.to_string())
+    }
+
+    pub fn waiting(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .expect("throttle lock")
+            .waiting()
+            .map(|s| s.to_string())
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.inner.lock().expect("throttle lock").has_pending()
+    }
+
+    pub fn wait_ms(&self, now_ms: u64) -> Option<u64> {
+        self.inner.lock().expect("throttle lock").wait_ms(now_ms)
+    }
+
+    pub fn forget(&self) {
+        self.inner.lock().expect("throttle lock").forget();
     }
 }
