@@ -275,13 +275,15 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          path: assets
+          # Not `assets/`: that is a tracked directory (fonts) in the checkout,
+          # and its subfolders would end up in the release file list.
+          path: release-assets
           merge-multiple: true
 
       - name: Write SHA256SUMS
         run: |
           set -euo pipefail
-          cd assets
+          cd release-assets
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
@@ -298,7 +300,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Dev build $VERSION (${GITHUB_SHA:0:7})" \
             --notes "Rolling dev build from main at ${GITHUB_SHA}. Replaced on every merge; not archived." \
-            assets/*
+            release-assets/*
 
       - name: Publish the tagged release
         if: ${{ needs.version.outputs.kind == 'tagged' }}
@@ -312,7 +314,7 @@ jobs:
             --verify-tag --latest \
             --title "Resonance $VERSION" \
             --notes-file release-notes.md \
-            assets/*
+            release-assets/*
 
       # Artifacts are only a hand-off between jobs; the release holds the files.
       # Deleting them here keeps the 500 MB Actions storage from filling up.
