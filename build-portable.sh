@@ -39,13 +39,20 @@ case "$which" in
         ;;
 esac
 
+# An explicit --target (the host triple) keeps RUSTFLAGS off build scripts and
+# proc-macros: without it, cargo compiles those with target-cpu too, and a v4
+# build script then dies with SIGILL on a build machine without AVX-512 (CI
+# run 48657840738, zerocopy's build script). With --target, only the shipped
+# binary gets the CPU level, so any x86-64 machine can build any copy.
+host=$(rustc -vV | sed -n 's/^host: //p')
+
 echo "building for $cpu (this takes a few minutes)"
 RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=$cpu" \
     CARGO_TARGET_DIR="target-$which" \
-    cargo build --release "$@"
+    cargo build --release --target "$host" "$@"
 
 mkdir -p dist
-cp "target-$which/release/resonance" "dist/resonance-$which"
+cp "target-$which/$host/release/resonance" "dist/resonance-$which"
 chmod +x "dist/resonance-$which"
 echo
 echo "done: dist/resonance-$which  (copy this file to the other computer; it needs $cpu)"
