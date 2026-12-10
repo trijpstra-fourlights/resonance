@@ -1,3 +1,0 @@
-/* GNU ld script: librt is part of libc since glibc 2.34 */
-OUTPUT_FORMAT(elf64-x86-64)
-INPUT ( /usr/lib/x86_64-linux-gnu/libc.so.6 )

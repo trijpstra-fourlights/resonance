@@ -1,3 +1,0 @@
-/* GNU ld script: libm is a separate shared library */
-OUTPUT_FORMAT(elf64-x86-64)
-GROUP ( /usr/lib/x86_64-linux-gnu/libm.so.6 )
