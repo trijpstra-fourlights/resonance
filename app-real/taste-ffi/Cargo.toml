@@ -1,0 +1,21 @@
+[package]
+name = "resonance_taste_ffi"
+version = "1.29.0"
+edition = "2021"
+description = "UniFFI bindings for the shared Resonance taste engine (Kotlin/Android)."
+
+[lib]
+name = "resonance_taste_ffi"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+uniffi = { version = "=0.29.5" }
+resonance-taste = { path = "../taste" }
+
+[features]
+cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
