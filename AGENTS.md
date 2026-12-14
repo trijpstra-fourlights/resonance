@@ -76,6 +76,7 @@ From the repo root, `target/release/resonance`:
 ## Conventions
 
 - Use red-green test driven development.
+- Finish every change by pushing its branch and opening a pull request against `main` (the person's standing instruction of 2026-12-14: "always open a PR in the future"); do not stop at a pushed branch.
 - When writing tests, stub upstream services out of our control; the test is about our program, not about services out of our control.
 - Source docs and comments are deliberately long and provenance-heavy; preserve them, and cite evidence ids when extending `MECHANICS.md` or `FEATURES.md`.
 - Tests never hit live Qobuz; use or extend `StubUpstream`.
