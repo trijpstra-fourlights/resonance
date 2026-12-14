@@ -8572,9 +8572,6 @@ impl ResonanceApp {
         );
     }
 
-    /// The account's own library, straight from Qobuz: what it saved and the
-    /// artists it follows (`favorite/getUserFavorites`), its playlists
-    /// (`playlist/getUserPlaylists`), and the `played_track` rows recorded here.
     /// A section title on the Library screen, with its count, and a quieter note
     /// beside it when there is one. The same type as the artist page's
     /// "RELEASES" and "TRACKS", so a section reads as a section on every screen.
@@ -8617,6 +8614,9 @@ impl ResonanceApp {
         }
     }
 
+    /// The account's own library, straight from Qobuz: what it saved and the
+    /// artists it follows (`favorite/getUserFavorites`), its playlists
+    /// (`playlist/getUserPlaylists`), and the `played_track` rows recorded here.
     fn library(&mut self, ui: &mut egui::Ui) {
         // The whole screen scrolls: its sections (saved tracks, albums,
         // followed artists, playlists, what was played here) are taller than the
