@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -220,4 +222,13 @@ internal fun ForYouEmptyState(content: @Composable ColumnScope.() -> Unit) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content
     )
+}
+
+/** A row of controls that carries on onto a second line when the phone is too
+ *  narrow for all of them, instead of squeezing the last one (the For you
+ *  playlist's arrows and pills: "Queue it" broke into two lines at 360dp). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ForYouWrappingRow(content: @Composable () -> Unit) {
+    FlowRow { content() }
 }

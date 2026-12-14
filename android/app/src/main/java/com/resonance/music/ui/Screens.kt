@@ -406,7 +406,9 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 // too, not only the dimmer colour.
                 val hasEarlier = model.repo.pageIndex > 0
                 val hasLater = model.repo.pageIndex < model.repo.pageCount - 1
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // wraps "Queue it" onto a line of its own on a narrow phone
+                // (360dp) rather than squeezing it into two lines (ForYouParts.kt)
+                ForYouWrappingRow {
                     IconButton(
                         onClick = { model.stepPage(-1) },
                         modifier = Modifier

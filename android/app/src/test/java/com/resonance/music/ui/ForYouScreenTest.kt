@@ -192,4 +192,18 @@ class ForYouScreenTest {
         val b = getBoundsInRoot()
         assertTrue("${b.bottom - b.top} tall", b.bottom - b.top >= MinTouchTarget - 0.5.dp)
     }
+
+    // a 360dp phone (a common width, narrower than the Pixel 5 above): the
+    // playlist's arrows and two pills do not fit on one line there, and the
+    // last pill must move to a line of its own rather than break its label
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi")
+    fun playlistPillsKeepTheirLabelsOnOneLineOnANarrowPhone() {
+        val play = compose.onNodeWithText("Play playlist", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        val queue = compose.onNodeWithText("Queue it", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+        assertEquals(
+            "\"Queue it\" is drawn on one line, as tall as \"Play playlist\"",
+            (play.bottom - play.top).value, (queue.bottom - queue.top).value, 0.5f
+        )
+    }
 }
