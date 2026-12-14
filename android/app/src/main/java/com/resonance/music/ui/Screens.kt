@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -477,12 +478,14 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
-                        "service for when it builds the mix behind this screen. Autoplay queues the first " +
-                        "$AUTOPLAY_LIMIT of a page, the size of its other request.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-                )
+                TechnicalDetails {
+                    Text(
+                        "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
+                            "service for when it builds the mix behind this screen. Autoplay queues the first " +
+                            "$AUTOPLAY_LIMIT of a page, the size of its other request.",
+                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 // The arrows still answer at either end (the model says why
                 // there is no page there); a screen reader hears that state
@@ -746,9 +749,12 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("How it scores", Modifier.asHeading())
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { showHow = !showHow }) {
-                        Text(if (showHow) "Hide" else "Details", color = Palette.accentSoft, fontSize = 13.sp)
-                    }
+                    DetailsToggle(
+                        expanded = showHow,
+                        onToggle = { showHow = !showHow },
+                        hideLabel = "Hide",
+                        contentPadding = ButtonDefaults.TextButtonContentPadding
+                    )
                 }
                 Text(
                     TASTE_WEIGHTS.joinToString("  ·  ") { "${it.first} ${(it.second * 100).toInt()}%" },
@@ -814,11 +820,13 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     }
                 }
                 if (EXCLUDE_QUEUED_TRACKS) {
-                    Text(
-                        "A track already in the play queue, or playing, is never offered back as a " +
-                            "suggestion — the original's own filter on the list it gets back (Lfr4;->a).",
-                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-                    )
+                    TechnicalDetails {
+                        Text(
+                            "A track already in the play queue, or playing, is never offered back as a " +
+                                "suggestion — the original's own filter on the list it gets back (Lfr4;->a).",
+                            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
@@ -1789,11 +1797,13 @@ fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
                 Text(volume, color = Palette.text, fontSize = 12.sp)
             }
             Spacer(Modifier.height(4.dp))
-            Text(
-                "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
-                    "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4).",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
-            )
+            TechnicalDetails(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
+                        "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4).",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+                )
+            }
             if (p.error != null) {
                 Spacer(Modifier.height(18.dp))
                 Text(p.error!!, color = Palette.warning, fontSize = 12.sp, lineHeight = 16.sp)

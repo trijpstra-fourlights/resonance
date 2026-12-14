@@ -434,10 +434,12 @@ fun AccountScreen(model: AppModel) {
                 model.repo.store.formatId = it
             }
             Spacer(Modifier.height(4.dp))
-            Text(
-                "The format id is the one the original asks for: 5, 6 and 7.",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-            )
+            TechnicalDetails {
+                Text(
+                    "The format id is the one the original asks for: 5, 6 and 7.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -467,7 +469,9 @@ fun AccountScreen(model: AppModel) {
                     ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
                     UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
                 )
-            Text(scoring, color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp)
+            TechnicalDetails {
+                Text(scoring, color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp)
+            }
             Spacer(Modifier.height(4.dp))
             // Discovery's own action: ask Qobuz for new records now, rather than
             // wait for the next automatic pull.
@@ -512,12 +516,14 @@ fun AccountScreen(model: AppModel) {
                 color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
-                    "we'll automatically clear older files when you reach this limit. It is the player's own " +
-                    "figure from the original package (defaultMaxSpace=5000000000).",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-            )
+            TechnicalDetails {
+                Text(
+                    "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
+                        "we'll automatically clear older files when you reach this limit. It is the player's own " +
+                        "figure from the original package (defaultMaxSpace=5000000000).",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { model.clearSongCache() }) {
@@ -535,14 +541,16 @@ fun AccountScreen(model: AppModel) {
                 color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
-                    "after the typing stops, asks at most once per query, keeps the last " +
-                    "${com.resonance.music.data.Brakes.REMOTE_CACHE_QUERIES} replies " +
-                    "(using ${model.repo.remoteCacheSize}) and will not pull new music twice inside " +
-                    "${com.resonance.music.data.Brakes.UPSTREAM_MIN_GAP_S}s.",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-            )
+            TechnicalDetails {
+                Text(
+                    "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
+                        "after the typing stops, asks at most once per query, keeps the last " +
+                        "${com.resonance.music.data.Brakes.REMOTE_CACHE_QUERIES} replies " +
+                        "(using ${model.repo.remoteCacheSize}) and will not pull new music twice inside " +
+                        "${com.resonance.music.data.Brakes.UPSTREAM_MIN_GAP_S}s.",
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
