@@ -22,6 +22,7 @@ import com.resonance.music.ui.ResonanceTheme
 import com.resonance.music.ui.Route
 import com.resonance.music.ui.Tab
 import com.resonance.music.ui.screenshots.ScreenshotHarness.shoot
+import com.resonance.music.ui.screenshots.ScreenshotHarness.shootScreen
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -234,6 +235,14 @@ class PhoneScreenshotTest {
         compose.shoot("10_player")
         compose.runOnUiThread { model.route = Route.Queue }
         compose.shoot("11_queue_items")
+    }
+
+    @Test
+    fun queueClearQuestion() {
+        queueSampleTracks()
+        show(route = Route.Queue)
+        compose.onNodeWithText("Clear play queue").performClick()
+        compose.shootScreen("11_queue_clear_ask")
     }
 
     @Test

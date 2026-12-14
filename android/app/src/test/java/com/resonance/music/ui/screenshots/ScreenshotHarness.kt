@@ -11,6 +11,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.resonance.music.R
 import com.resonance.music.data.Repository
 import com.resonance.music.play.PlaybackService
@@ -57,6 +58,16 @@ object ScreenshotHarness {
     ) {
         waitForIdle()
         onRoot().captureRoboImage("$shotsDir/$name.png", if (showsClock) clockOptions else options)
+    }
+
+    /** Write the whole screen as `<shotsDir>/<name>.png`, every window on it:
+     *  for a dialog, which Compose draws in a window of its own above the
+     *  activity's root. */
+    fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>.shootScreen(
+        name: String
+    ) {
+        waitForIdle()
+        captureScreenRoboImage("$shotsDir/$name.png", options)
     }
 
     /**

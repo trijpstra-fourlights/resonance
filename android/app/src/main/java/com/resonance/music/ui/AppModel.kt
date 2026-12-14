@@ -590,7 +590,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Clear queue?" — `player_queue_clear_title`, whose own warning reads
-     *  "This will empty your queue, stop playback, and close the player." */
+     *  "This will empty your queue, stop playback, and close the player."
+     *  The queue page calls this once that question is answered "Clear queue"
+     *  ([ClearQueueDialog]). */
     fun queueClear() {
         playback.clearQueue()
         notice = "Queue emptied — nothing else is queued up."

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.ui.screenshots.ScreenshotHarness
 import org.junit.After
@@ -92,6 +94,14 @@ class PlayerQueueA11yTest {
         .assertHeightIsAtLeast(MinTouchTarget)
 
     private fun title(i: Int) = model.playback.rowAt(i)!!.title
+
+    private companion object {
+        /** `player_queue_clear_title`. */
+        const val CLEAR_TITLE = "Clear queue?"
+        /** `player_queue_clear_desc`, with what it empties counted. */
+        const val CLEAR_BODY_7 =
+            "This will empty your queue — all 7 tracks, the playing one too — stop playback, and close the player."
+    }
 
     // ── the player ───────────────────────────────────────────────────────────
 
@@ -228,7 +238,76 @@ class PlayerQueueA11yTest {
             .assertHasClickAction()
             .assertHeightIsAtLeast(MinTouchTarget)
             .performClick()
+        // It asks first, in the original's words, and clears nothing yet.
+        compose.onNodeWithText(CLEAR_TITLE).assertIsDisplayed()
+        compose.onNodeWithText(CLEAR_BODY_7).assertIsDisplayed()
+        assertEquals(7, model.playback.queue.size)
+
+        compose.onNodeWithText("Clear queue")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHeightIsAtLeast(MinTouchTarget)
+            .performClick()
         ScreenshotHarness.idleUntil("the queue to empty") { model.playback.queue.isEmpty() }
+        // What the question says happens: the playing track goes too, so the
+        // player has nothing left to show.
+        ScreenshotHarness.idleUntil("the player to close") { model.playback.currentTitle == null }
+        compose.onNodeWithText(CLEAR_TITLE).assertDoesNotExist()
+    }
+
+    @Test
+    fun cancelOnTheClearQuestionKeepsTheQueue() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+        val playing = model.playback.currentTitle
+
+        compose.onNodeWithText("Clear play queue").performClick()
+        compose.onNodeWithText("Cancel")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHeightIsAtLeast(MinTouchTarget)
+            .performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(CLEAR_TITLE).assertDoesNotExist()
+        assertEquals(7, model.playback.queue.size)
+        assertEquals(playing, model.playback.currentTitle)
+    }
+
+    @Test
+    fun backOnTheClearQuestionCancelsIt() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        compose.onNodeWithText("Clear play queue").performClick()
+        compose.onNodeWithText(CLEAR_TITLE).assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText(CLEAR_TITLE).assertDoesNotExist()
+        assertEquals(7, model.playback.queue.size)
+
+        // Asked again, it opens again: a dismissal is not remembered.
+        compose.onNodeWithText("Clear play queue").performClick()
+        compose.onNodeWithText(CLEAR_TITLE).assertIsDisplayed()
+    }
+
+    @Test
+    fun anEmptyQueueKeepsItsClearButtonButItIsDisabledAndAsksNothing() {
+        compose.runOnUiThread { model.playback.clearQueue() }
+        ScreenshotHarness.idleUntil("the queue to empty") { model.playback.queue.isEmpty() }
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        compose.onNodeWithText("Clear play queue")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertIsNotEnabled()
+            .performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(CLEAR_TITLE).assertDoesNotExist()
+    }
+
+    @Test
+    fun queueingTheForYouPlaylistDoesNotAsk() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        compose.onNodeWithText("Queue the For you playlist", substring = true).performClick()
+        ScreenshotHarness.idleUntil("the page to be queued") { model.playback.queue.size > 7 }
+        compose.onNodeWithText(CLEAR_TITLE).assertDoesNotExist()
     }
 
     @Test
