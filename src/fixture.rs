@@ -839,11 +839,30 @@ pub enum Scene {
     RowMenu,
     /// No account signed in: the sign-in gate.
     SignedOut,
+    /// Search with a query nothing in the library or the catalogue matches.
+    SearchNoResults,
+    /// The `search-results` query with the kind filter on Artists, a group the
+    /// query has no rows in.
+    SearchFilteredOut,
+    /// An artist page whose `artist/get` failed (an id the sample does not
+    /// hold, so the sample upstream answers 404).
+    RemoteArtistError,
+    /// A record page whose `album/get` failed (an id the sample does not hold).
+    RemoteAlbumError,
 }
+
+/// The query of the `search-no-results` scene: matches nothing in the sample.
+pub const NO_RESULTS_QUERY: &str = "xqzv";
+
+/// The artist id of the `remote-artist-error` scene: not in the sample.
+pub const MISSING_ARTIST_ID: &str = "999999";
+
+/// The album id of the `remote-album-error` scene: not in the sample.
+pub const MISSING_ALBUM_ID: &str = "sa999";
 
 /// Every scene name `--scene` takes, in the order the screenshot script
 /// records them.
-pub const SCENE_NAMES: [&str; 18] = [
+pub const SCENE_NAMES: [&str; 22] = [
     "discover",
     "discover-idle",
     "search",
@@ -862,6 +881,10 @@ pub const SCENE_NAMES: [&str; 18] = [
     "settings",
     "about",
     "signed-out",
+    "search-no-results",
+    "search-filtered-out",
+    "remote-artist-error",
+    "remote-album-error",
 ];
 
 impl Scene {
@@ -885,6 +908,10 @@ impl Scene {
             "remote-artist" => Scene::RemoteArtist,
             "row-menu" => Scene::RowMenu,
             "signed-out" => Scene::SignedOut,
+            "search-no-results" => Scene::SearchNoResults,
+            "search-filtered-out" => Scene::SearchFilteredOut,
+            "remote-artist-error" => Scene::RemoteArtistError,
+            "remote-album-error" => Scene::RemoteAlbumError,
             _ => return None,
         })
     }
@@ -1172,6 +1199,29 @@ fn apply_scene(app: &mut ResonanceApp, ctx: &egui::Context, world: &World, scene
             } else {
                 app.open_artist_qid(&s.remote_artist, None);
             }
+        }
+        Scene::SearchNoResults => {
+            app.view = View::Search;
+            app.query = NO_RESULTS_QUERY.to_string();
+            app.search_throttle.submit(now_ms, NO_RESULTS_QUERY);
+        }
+        Scene::SearchFilteredOut => {
+            app.view = View::Search;
+            app.query = s.search_query.clone();
+            app.kind_filter = Some(crate::search::Kind::Artist);
+            app.search_throttle.submit(now_ms, &s.search_query);
+        }
+        Scene::RemoteArtistError => {
+            app.view = View::Search;
+            app.query = s.search_query.clone();
+            app.search_throttle.submit(now_ms, &s.search_query);
+            app.open_artist_qid(MISSING_ARTIST_ID, None);
+        }
+        Scene::RemoteAlbumError => {
+            app.view = View::Search;
+            app.query = s.search_query.clone();
+            app.search_throttle.submit(now_ms, &s.search_query);
+            app.open_album_qid(MISSING_ALBUM_ID, None);
         }
         Scene::RowMenu => {
             app.view = View::Library;
