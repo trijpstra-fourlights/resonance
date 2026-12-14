@@ -7,12 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,21 +22,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,9 +65,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1379,11 +1395,45 @@ fun ArtistScreen(model: AppModel, key: Int, onBack: () -> Unit) {
 
 // ── full player ──────────────────────────────────────────────────────────────
 
+/** The player's sleeve, found by tests that check it fits the screen. */
+internal const val PLAYER_COVER_TAG = "player-cover"
+
+/** What a screen reader says the seek bar stands at: "1:02 of 3:45". Before a
+ *  track has loaded its length is not known (Media3 reports none), and the bar
+ *  says so rather than "of 0:00". */
+internal fun positionStateText(positionMs: Long, durationMs: Long): String =
+    if (durationMs > 0) "${fmtMs(positionMs)} of ${fmtMs(durationMs)}"
+    else "${fmtMs(positionMs)} of an unknown length"
+
+/** The height the player needs besides its sleeve to show everything down to
+ *  the play button: the top bar, the title on two lines, the artist, the seek
+ *  bar with its times, the controls, and the spaces and padding between them. */
+private val PLAYER_ABOVE_THE_FOLD = 440.dp
+
+/** The sleeve's side: 260dp on an ordinary phone, smaller on a narrow or short
+ *  one so the title and the controls still share the first screen with it,
+ *  but never under 120dp (a very short screen scrolls instead). */
+internal fun playerCoverSize(maxWidth: Dp, maxHeight: Dp): Dp =
+    minOf(260.dp, maxWidth - 40.dp, maxOf(maxHeight - PLAYER_ABOVE_THE_FOLD, 120.dp))
+        .coerceAtLeast(0.dp)
+
+/**
+ * What is playing, with its controls. Every control is announced by what it
+ * does ("Previous", "Play"/"Pause", "Next", "Queue", "Back") and is at least
+ * [MinTouchTarget] square; the seek bar reads as "1:02 of 3:45". On a short
+ * screen the sleeve shrinks and the page scrolls, so the volume and the line
+ * under it are never cut off.
+ */
 @Composable
 fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
     val p = model.playback
     val title = p.currentTitle ?: "Nothing playing"
-    Column(
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Palette.accent,
+        activeTrackColor = Palette.accent,
+        inactiveTrackColor = Palette.line
+    )
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(
@@ -1391,121 +1441,146 @@ fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
                     listOf(Palette.surfaceHigh, Palette.background)
                 )
             )
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text) }
-            Spacer(Modifier.weight(1f))
-            SectionLabel("Now playing")
-            Spacer(Modifier.weight(1f))
-            // The queue is one press away from what is playing, the way the
-            // original's own player reaches it.
-            IconButton(onClick = onOpenQueue) {
-                Icon(Icons.AutoMirrored.Filled.PlaylistPlay, "Queue", tint = Palette.text)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        CoverArt(
-            currentAlbumSeed(p.currentAlbum, title), 260.dp, radius = 20.dp,
-            cover = p.currentCover
-        )
-        Spacer(Modifier.height(28.dp))
-        Text(
-            title,
-            style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
-            color = Palette.text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            listOf(p.currentArtist, p.currentAlbum).filter { it.isNotBlank() }.joinToString(" — "),
-            color = Palette.textDim, fontSize = 14.sp
-        )
-        Spacer(Modifier.height(26.dp))
-        Slider(
-            value = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f,
-            onValueChange = { frac -> p.seekTo((frac * p.durationMs).toLong()) },
-            colors = SliderDefaults.colors(
-                thumbColor = Palette.accent,
-                activeTrackColor = Palette.accent,
-                inactiveTrackColor = Palette.line
-            )
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(fmtMs(p.positionMs), color = Palette.textDim, fontSize = 11.sp)
-            Text(fmtMs(p.durationMs), color = Palette.textDim, fontSize = 11.sp)
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        val coverSize = playerCoverSize(maxWidth, maxHeight)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(onClick = { p.previous() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Filled.SkipPrevious, null, tint = Palette.text, modifier = Modifier.size(32.dp))
-            }
-            Spacer(Modifier.width(26.dp))
-            Box(
-                Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Palette.accent)
-                    .clickable { p.toggle() },
-                contentAlignment = Alignment.Center
-            ) {
-                if (p.buffering) {
-                    BufferingArc(34.dp)
-                } else {
-                    Icon(
-                        if (p.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        null, tint = Color.White, modifier = Modifier.size(38.dp)
-                    )
+            BackTopBar("Now playing", onBack = onBack) {
+                // The queue is one press away from what is playing, the way the
+                // original's own player reaches it.
+                IconButton(onClick = onOpenQueue, modifier = Modifier.size(MinTouchTarget)) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, "Queue", tint = Palette.text)
                 }
             }
-            Spacer(Modifier.width(26.dp))
-            IconButton(onClick = { p.next() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Filled.SkipNext, null, tint = Palette.text, modifier = Modifier.size(32.dp))
-            }
-        }
-        if (p.buffering) {
-            Spacer(Modifier.height(8.dp))
-            Text("buffering…", color = Palette.accentSoft, fontSize = 11.sp)
-        }
-        // The reason a track did not play: Qobuz's own words when it would not
-        // sign an address, or the original's stalled line when the output
-        // stopped making progress. Shown on the player, not swallowed.
-        if (p.fault != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(p.fault!!, color = Color(0xFFE0A458), fontSize = 11.sp, lineHeight = 15.sp)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Volume", color = Palette.textDim, fontSize = 11.sp)
-            Spacer(Modifier.width(10.dp))
-            Slider(
-                value = p.gain,
-                onValueChange = { p.setVolume(it) },
-                valueRange = 0f..1f,
-                modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(
-                    thumbColor = Palette.accent,
-                    activeTrackColor = Palette.accent,
-                    inactiveTrackColor = Palette.line
-                )
+            Spacer(Modifier.height(20.dp))
+            CoverArt(
+                currentAlbumSeed(p.currentAlbum, title), coverSize, radius = 20.dp,
+                modifier = Modifier.testTag(PLAYER_COVER_TAG),
+                cover = p.currentCover
             )
-            Spacer(Modifier.width(8.dp))
-            Text("%.0f%%".format(p.gain * 100), color = Palette.text, fontSize = 12.sp)
-        }
-        Text(
-            "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
-                "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4).",
-            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
-        )
-        if (p.error != null) {
+            Spacer(Modifier.height(28.dp))
+            Text(
+                title,
+                style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+                color = Palette.text,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                listOf(p.currentArtist, p.currentAlbum).filter { it.isNotBlank() }.joinToString(" — "),
+                color = Palette.textDim, fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(26.dp))
+            val position = positionStateText(p.positionMs, p.durationMs)
+            Slider(
+                value = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f,
+                onValueChange = { frac -> p.seekTo((frac * p.durationMs).toLong()) },
+                modifier = Modifier.semantics {
+                    contentDescription = "Playback position"
+                    stateDescription = position
+                },
+                colors = sliderColors
+            )
+            // the two times say what the bar's own description already says
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics { },
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(fmtMs(p.positionMs), color = Palette.textDim, fontSize = 12.sp)
+                Text(fmtMs(p.durationMs), color = Palette.textDim, fontSize = 12.sp)
+            }
             Spacer(Modifier.height(18.dp))
-            Text(p.error!!, color = Color(0xFFE0A458), fontSize = 11.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { p.previous() }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.SkipPrevious, "Previous", tint = Palette.text, modifier = Modifier.size(32.dp))
+                }
+                Spacer(Modifier.width(26.dp))
+                Box(
+                    Modifier
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.accent)
+                        .clickable(role = Role.Button) { p.toggle() }
+                        .semantics {
+                            contentDescription = if (p.isPlaying) "Pause" else "Play"
+                            if (p.buffering) stateDescription = "Buffering"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (p.buffering) {
+                        BufferingArc(34.dp)
+                    } else {
+                        Icon(
+                            if (p.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            null, tint = Color.White, modifier = Modifier.size(38.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(26.dp))
+                IconButton(onClick = { p.next() }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.SkipNext, "Next", tint = Palette.text, modifier = Modifier.size(32.dp))
+                }
+            }
+            if (p.buffering) {
+                Spacer(Modifier.height(8.dp))
+                Text("buffering…", color = Palette.accentSoft, fontSize = 12.sp)
+            }
+            // The reason a track did not play: Qobuz's own words when it would not
+            // sign an address, or the original's stalled line when the output
+            // stopped making progress. Shown on the player, not swallowed.
+            if (p.fault != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    p.fault!!, color = Palette.warning, fontSize = 12.sp, lineHeight = 16.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            val volume = "%.0f%%".format(p.gain * 100)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Volume", color = Palette.textDim, fontSize = 12.sp)
+                Spacer(Modifier.width(10.dp))
+                Slider(
+                    value = p.gain,
+                    onValueChange = { p.setVolume(it) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics {
+                            contentDescription = "Volume"
+                            stateDescription = volume
+                        },
+                    colors = sliderColors
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(volume, color = Palette.text, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
+                    "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4).",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+            )
+            if (p.error != null) {
+                Spacer(Modifier.height(18.dp))
+                Text(p.error!!, color = Palette.warning, fontSize = 12.sp, lineHeight = 16.sp)
+            }
         }
     }
 }
@@ -1663,20 +1738,12 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
-                }
-                Text(
-                    "Queue",
-                    style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
-                    color = Palette.text
-                )
-                Spacer(Modifier.weight(1f))
+            BackTopBar("Queue", onBack = onBack) {
                 Text(
                     if (current != null) "item ${current + 1} of ${rows.size}"
                     else "${rows.size} item${if (rows.size == 1) "" else "s"}",
-                    color = Palette.textDim, fontSize = 11.sp
+                    color = Palette.textDim, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -1684,7 +1751,7 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                 "These actions apply to all tracks in your queue: previous, current, and upcoming. " +
                     "A row can be jumped into, moved, or taken out; a play from For you queues its " +
                     "whole page here, so something always follows.",
-                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1702,20 +1769,33 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                     model.queuePage()
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+            // Throws the whole queue away, so it is drawn apart from the pills
+            // above: outlined in red, with a bin, and its warning beside it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Clear play queue",
-                    color = Color(0xFFE0716B), fontSize = 12.sp,
-                    modifier = Modifier
+                Row(
+                    Modifier
+                        .heightIn(min = MinTouchTarget)
                         .clip(RoundedCornerShape(50))
-                        .clickable { model.queueClear() }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-                Spacer(Modifier.width(8.dp))
+                        .border(1.dp, Palette.danger.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .clickable(role = Role.Button) { model.queueClear() }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.DeleteSweep, null,
+                        tint = Palette.danger, modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Clear play queue",
+                        color = Palette.danger, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
                 Text(
                     "Clear queue? This will empty your queue and stop playback.",
-                    color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -1733,7 +1813,7 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Try adding new tracks to your queue.",
-                    color = Palette.textDim, fontSize = 11.sp
+                    color = Palette.textDim, fontSize = 12.sp
                 )
             }
             return@LazyColumn
@@ -1801,10 +1881,16 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                 )
             }
         }
+        // A played row can be jumped back into from anywhere along it.
         items(before) { i ->
             val row = p.rowAt(i) ?: return@items
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = MinTouchTarget)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { model.queueJump(i) }
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -1815,11 +1901,10 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                 Text(
                     row.title, color = Palette.textDim, fontSize = 13.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { model.queueJump(i) }
+                    modifier = Modifier.weight(1f)
                 )
-                Text(row.artist, color = Palette.textDim, fontSize = 11.sp, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                Text(row.artist, color = Palette.textDim, fontSize = 12.sp, maxLines = 1)
             }
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -1874,13 +1959,27 @@ private fun QueueRowCard(
             Text(
                 listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
                 color = if (busy) Palette.accentSoft else Palette.textDim,
-                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onUp) { Text("▲", color = Palette.textDim, fontSize = 13.sp) }
-        IconButton(onClick = onDown) { Text("▼", color = Palette.textDim, fontSize = 13.sp) }
-        IconButton(onClick = onRemove) { Text("✕", color = Palette.textDim, fontSize = 13.sp) }
-        IconButton(onClick = onMenu) { Text("⋯", color = Palette.accentSoft, fontSize = 15.sp) }
+        QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
+        QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
+        QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
+        QueueRowButton(Icons.Filled.MoreVert, "More options", onMenu, tint = Palette.accentSoft)
+    }
+}
+
+/** One of a queue row's buttons: a real icon, named for a screen reader, on a
+ *  full [MinTouchTarget]. */
+@Composable
+private fun QueueRowButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    tint: Color = Palette.textDim
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(MinTouchTarget)) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
