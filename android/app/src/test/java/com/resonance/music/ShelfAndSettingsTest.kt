@@ -1,5 +1,6 @@
 package com.resonance.music
 
+import com.resonance.music.data.SettingsStore
 import com.resonance.music.model.Catalog
 import com.resonance.music.model.PlayEvent
 import com.resonance.music.model.PlaySource
@@ -9,6 +10,8 @@ import com.resonance.music.taste.ALBUM_DIAL_SIZE
 import com.resonance.music.taste.ALBUM_UPSTREAM_BONUS
 import com.resonance.music.taste.DIVERSITY_WEIGHT
 import com.resonance.music.taste.EXPLORATION_SHARE
+import com.resonance.music.taste.FLOW_WEIGHT
+import com.resonance.music.taste.LIBRARY_SHARE
 import com.resonance.music.taste.FOR_YOU_SECTIONS
 import com.resonance.music.taste.MAX_ALBUMS_PER_ARTIST
 import com.resonance.music.taste.MAX_PER_ARTIST
@@ -21,6 +24,7 @@ import com.resonance.music.taste.summarize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 /**
@@ -344,6 +348,100 @@ class ShelfAndSettingsTest {
         assertEquals(ALBUM_UPSTREAM_BONUS, d.albumUpstreamBonus, 0f)
         assertFalse("EPs are off by default", d.includeEpsInAlbums)
         assertTrue("whole-release discoveries are on by default", d.albumLevelNewDiscoveries)
+        assertEquals(LIBRARY_SHARE, d.libraryShare, 0f)
+        assertEquals(FLOW_WEIGHT, d.flow, 0f)
+    }
+
+    /** The two knobs of 2026-12-14 — the library share and the flow — are
+     *  sliders, kept in a template under the desktop's own field names, and a
+     *  file written before them reads with the defaults. */
+    @Test
+    fun the_library_share_and_the_flow_are_knobs_a_template_keeps() {
+        val labels = Tuning.KNOBS.map { it.label }
+        assertTrue(labels.contains("Library share"))
+        assertTrue(labels.contains("Flow"))
+        val share = Tuning.KNOBS.first { it.label == "Library share" }
+        assertEquals(0.4f, share.get(share.set(Tuning(), 0.4f)), 0f)
+
+        val t = Tuning(libraryShare = 0.1f, flow = 0.9f)
+        val json = SettingsStore.tuningToJson(t)
+        assertEquals(0.1, json.getDouble("library_share"), 1e-6)
+        assertEquals(0.9, json.getDouble("flow"), 1e-6)
+        val back = SettingsStore.tuningFromJson(json)
+        assertEquals(0.1f, back.libraryShare, 1e-6f)
+        assertEquals(0.9f, back.flow, 1e-6f)
+
+        val old = SettingsStore.tuningFromJson(JSONObject().put("exploration_share", 0.3))
+        assertEquals(LIBRARY_SHARE, old.libraryShare, 0f)
+        assertEquals(FLOW_WEIGHT, old.flow, 0f)
+        // out of range is clamped, like every other share
+        assertEquals(1f, SettingsStore.tuningFromJson(JSONObject().put("library_share", 3.0)).libraryShare, 0f)
+    }
+
+    /** At most a quarter of a batch is the account's own library when the
+     *  catalogue has music it does not hold — the report of 2026-12-14: "still
+     *  suggests a lot from my saved albums/tracks". */
+    @Test
+    fun a_batch_is_mostly_music_the_account_does_not_hold() {
+        val c = Catalog()
+        for (i in 0 until 20) {
+            c.put("l$i", "Lib $i", "Lib Artist $i", "Lib Album $i", "Northline", "Neo-Soul", 2001, 240, 0, false, null, true)
+        }
+        for (i in 0 until 20) {
+            c.put("u$i", "New $i", "New Artist $i", "New Album $i", "Northline", "Neo-Soul", 2001, 240, 0, false, null, false)
+        }
+        val history = listOf(PlayEvent(0, 3600, true, PlaySource.LIBRARY))
+        val rec = Recommender(c) { null }
+        val picks = rec.suggest(TasteProfile.build(c, history, null), history, 10, Tuning(explorationShare = 0f))
+        assertEquals(10, picks.size)
+        val held = picks.count { c.songs[it.songId].inLibrary }
+        assertTrue("library tracks in the batch: $held", held <= 3)
+    }
+
+    /** A skip sent from the phone pushes the skipped artist down the next
+     *  batch: the play row's `skipped` reaches the engine. */
+    @Test
+    fun a_skipped_artist_falls_down_the_phone_batch() {
+        val c = Catalog()
+        for (i in 0 until 10) {
+            c.put("t$i", "Track $i", "Artist $i", "Album $i", "Northline", "Neo-Soul", 2001, 240, 0, false, null, true)
+        }
+        // a second track by artist 1, never played
+        c.put("t10", "Track 10", "Artist 1", "Album 10", "Northline", "Neo-Soul", 2001, 240, 0, false, null, true)
+        val rec = Recommender(c) { null }
+        fun rankOf10(history: List<PlayEvent>): Int {
+            val picks = rec.suggest(
+                TasteProfile.build(c, history, null), history, 5, Tuning(), emptySet(), setOf(0, 1)
+            )
+            val i = picks.indexOfFirst { it.songId == 10 }
+            return if (i < 0) Int.MAX_VALUE else i
+        }
+        val played = listOf(
+            PlayEvent(0, 3600, true, PlaySource.LIBRARY),
+            PlayEvent(1, 3600, true, PlaySource.LIBRARY)
+        )
+        val before = rankOf10(played)
+        val skipped = played + List(3) { PlayEvent(1, 3600, false, PlaySource.LIBRARY, skipped = true) }
+        val after = rankOf10(skipped)
+        assertTrue("rank of the skipped artist's other track: $before -> $after", after > before)
+    }
+
+    /** The profile leans towards what is played around the current hour. */
+    @Test
+    fun plays_around_the_current_hour_weigh_more() {
+        val c = Catalog()
+        c.put("m", "Morning", "Ada Larkin", "Slow Light", "Northline", "Neo-Soul", 1998, 240, 0, false, null, true)
+        c.put("e", "Evening", "The Quiet Hours", "Harbour Static", "Kestrel", "Trip-Hop", 2001, 240, 0, false, null, true)
+        val history = listOf(
+            PlayEvent(0, 3600, true, PlaySource.LIBRARY, localHour = 8),
+            PlayEvent(1, 3600, true, PlaySource.LIBRARY, localHour = 20)
+        )
+        val morning = TasteProfile.build(c, history, nowHour = 8)
+        assertEquals("Neo-Soul", morning.topGenres(1).first().first)
+        val evening = TasteProfile.build(c, history, nowHour = 20)
+        assertEquals("Trip-Hop", evening.topGenres(1).first().first)
+        val noClock = TasteProfile.build(c, history, nowHour = null)
+        assertEquals(noClock.genre["Neo-Soul"]!!, noClock.genre["Trip-Hop"]!!, 1e-6f)
     }
 
     @Test

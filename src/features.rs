@@ -64,7 +64,19 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// copy on purpose.
 /// 35 → 36 on 2026-12-10: the shared taste engine, so the two copies can no
 /// longer drift apart in how they score suggestions.
-pub const REQUIRED_FEATURES: usize = 39;
+/// 36 → 39: three rows added by passes that raised the count without logging
+/// themselves here (found missing on 2026-12-14); the rows are in
+/// `features.json` and carry their own `since` and notes.
+/// 39 → 40 on 2026-12-14: "the taste playlist learns from skips, flows, and
+/// knows the hour" — the person's report that day (Dutch, translated): *"the
+/// taste recommender still seems to suggest a lot from my saved albums/tracks.
+/// I want it to have a better 'flow' and adapt better to the time of day. All
+/// in all, the goal is to get as few skips etc. from the user as possible, and
+/// to have the taste playlists played as often as possible"*. Carried by both
+/// copies through the shared engine (`classify_listen`, `build_for`,
+/// `LIBRARY_SHARE`); see `MECHANICS.md` §71. The registry now holds 40 rows: 37
+/// every copy carries, and 3 carried by one copy on purpose.
+pub const REQUIRED_FEATURES: usize = 40;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

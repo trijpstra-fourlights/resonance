@@ -2,6 +2,8 @@ package com.resonance.music.play
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -53,6 +55,66 @@ class PlaybackService : MediaLibraryService() {
 
     private var lastMediaId: String? = null
 
+    // ── what was heard of the item that is playing ──────────────────────────
+    //
+    // A play's outcome (completed / partial / skipped, the shared engine's
+    // `classifyListen`) needs how far the person got into the track *that just
+    // ended*. `onMediaItemTransition` arrives after the player has already
+    // moved on, so `player.currentPosition` there is the **new** item's — the
+    // old code read it, and nearly every row said `completed = false`; a skip
+    // could not be seen at all (found 2026-12-14, for the person's report:
+    // "as few skips as possible"). So the furthest position and the duration
+    // of [lastMediaId] are kept here: refreshed every [SNAPSHOT_MS] by
+    // [snapshotTick], and taken exactly from `onPositionDiscontinuity`'s old
+    // position on a skip, a seek or an automatic move to the next track.
+
+    /** The furthest point reached in [lastMediaId], in ms. */
+    private var heardMs = 0L
+
+    /** [lastMediaId]'s duration as the player knows it, in ms; 0 = unknown. */
+    private var durationMs = 0L
+
+    /** Where [lastMediaId]'s play came from, asked of the repository when the
+     *  item **started** (`Repository.sourceOf`) and kept for its outcome. Read
+     *  at the outcome instead, a new queue started in the meantime — which ends
+     *  the taste queue before the player moves on — filed the taste-playlist
+     *  play that was running as a library play (review of 2026-12-14). */
+    private var lastSource: PlaySource = PlaySource.LIBRARY
+
+    /** [lastMediaId]'s outcome is already written (the queue ended on it), so
+     *  the next transition must not write it again. */
+    private var outcomeWritten = false
+
+    private val ticker = Handler(Looper.getMainLooper())
+
+    private val snapshotTick = object : Runnable {
+        override fun run() {
+            snapshot()
+            ticker.postDelayed(this, SNAPSHOT_MS)
+        }
+    }
+
+    /** Read the player's position and duration into the snapshot, while the
+     *  item playing is still [lastMediaId]. */
+    private fun snapshot() {
+        if (player.currentMediaItem?.mediaId != lastMediaId) return
+        val pos = player.currentPosition
+        if (pos > heardMs) heardMs = pos
+        val d = player.duration
+        if (d != C.TIME_UNSET && d > 0) durationMs = d
+    }
+
+    /** Write [lastMediaId]'s outcome (once). The duration is the player's own
+     *  when it knew one, else the catalogue's. */
+    private fun writeOutcome() {
+        val previous = lastMediaId ?: return
+        if (outcomeWritten || !previous.startsWith(TRACK_PREFIX)) return
+        outcomeWritten = true
+        val qid = previous.removePrefix(TRACK_PREFIX)
+        val durationS = if (durationMs > 0) (durationMs / 1000).toInt() else (repo.songByQid(qid)?.durationS ?: 0)
+        repo.recordListen(qid, (heardMs / 1000).toInt(), durationS, lastSource)
+    }
+
     override fun onCreate() {
         super.onCreate()
         repo = Repository.get(this)
@@ -98,16 +160,53 @@ class PlaybackService : MediaLibraryService() {
         player.volume = Gain.apply(Store(this).gain)
 
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val previous = lastMediaId
-                if (previous != null && previous.startsWith(TRACK_PREFIX)) {
-                    val qid = previous.removePrefix(TRACK_PREFIX)
-                    val completed = player.currentPosition > 0 &&
-                        player.duration > 0 &&
-                        player.currentPosition >= player.duration - 10_000
-                    repo.recordPlay(qid, PlaySource.LIBRARY, completed)
+            /** The exact point the old item was left at — a skip to the next
+             *  track, a seek, or the automatic move at its end (where the old
+             *  position is the end of the track). */
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                // the queue had ended on this item and it is played again from
+                // the top: a new play of it begins
+                if (outcomeWritten && newPosition.mediaItem?.mediaId == lastMediaId &&
+                    newPosition.positionMs < SNAPSHOT_MS
+                ) {
+                    outcomeWritten = false
+                    heardMs = 0L
+                    return
                 }
+                if (oldPosition.mediaItem?.mediaId == lastMediaId && oldPosition.positionMs > heardMs) {
+                    heardMs = oldPosition.positionMs
+                }
+            }
+
+            /** The player moved on: what was heard of the item it left is its
+             *  outcome, classified by the shared engine and written onto the
+             *  play log (`Repository.recordListen`). The source is the taste
+             *  surface's when the item was queued from one. */
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                writeOutcome()
                 lastMediaId = mediaItem?.mediaId
+                lastSource = mediaItem?.mediaId
+                    ?.takeIf { it.startsWith(TRACK_PREFIX) }
+                    ?.let { repo.sourceOf(it.removePrefix(TRACK_PREFIX)) }
+                    ?: PlaySource.LIBRARY
+                heardMs = 0L
+                durationMs = 0L
+                outcomeWritten = false
+                snapshot()
+            }
+
+            /** The queue ran out on its last item: no transition follows, so
+             *  that item's play is written here — heard to its end. */
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    snapshot()
+                    if (durationMs > heardMs) heardMs = durationMs
+                    writeOutcome()
+                }
             }
 
             /** A track the player could not start is **said**, not swallowed.
@@ -132,6 +231,8 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(sessionActivity)
             .build()
+
+        ticker.post(snapshotTick)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -142,6 +243,12 @@ class PlaybackService : MediaLibraryService() {
     private fun <T> bg(block: () -> T): ListenableFuture<T> = Futures.submit(Callable { block() }, io)
 
     override fun onDestroy() {
+        ticker.removeCallbacks(snapshotTick)
+        // the service is going away with a track loaded: that play ends here
+        runCatching {
+            snapshot()
+            writeOutcome()
+        }
         session.release()
         player.release()
         io.shutdownNow()
@@ -241,8 +348,16 @@ class PlaybackService : MediaLibraryService() {
                     out.add(queued(item, item.mediaId))
                 } else {
                     // a shelf was asked to play: queue what it holds
-                    for (child in childrenOf(item.mediaId)) {
-                        if (child.mediaId.startsWith(TRACK_PREFIX)) out.add(queued(child, child.mediaId))
+                    val tracks = childrenOf(item.mediaId).filter { it.mediaId.startsWith(TRACK_PREFIX) }
+                    for (child in tracks) out.add(queued(child, child.mediaId))
+                    // the car's "For You" is the taste playlist: its plays are
+                    // logged as SUGGESTION plays, like the phone's For you page
+                    if (item.mediaId == FOR_YOU) {
+                        repo.noteTasteQueue(tracks.map { it.mediaId.removePrefix(TRACK_PREFIX) })
+                    } else {
+                        // any other shelf is not the taste playlist: its plays
+                        // are library plays (review of 2026-12-14)
+                        repo.endTasteQueue()
                     }
                 }
             }
@@ -439,5 +554,9 @@ class PlaybackService : MediaLibraryService() {
         /** The same prefix the queue plan writes (`QueuePlan.TRACK_PREFIX`), so
          *  a row is recognisably a track on both sides of the session. */
         const val TRACK_PREFIX = QueuePlan.TRACK_PREFIX
+
+        /** How often the heard position of the playing item is read (ms). A
+         *  second is finer than any outcome boundary (`SKIP_EARLY_S` is 30). */
+        const val SNAPSHOT_MS = 1_000L
     }
 }

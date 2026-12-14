@@ -343,6 +343,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun playSong(song: Song) {
         if (!canPlay()) return
+        // a library queue: the taste queue ends here (review of 2026-12-14)
+        repo.endTasteQueue()
         val list = resolvedSongsFor(song)
         val index = list.indexOfFirst { it.qid == song.qid }.coerceAtLeast(0)
         playback.play(list, index)
@@ -366,6 +368,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         val index = list.indexOfFirst { it.qid == startQid }.coerceIn(0, list.lastIndex)
         playback.play(list, index)
+        repo.noteTasteQueue(list.map { it.qid })
         repo.recordPlay(list[index].qid, PlaySource.SUGGESTION, false)
         if (list.size > 1) {
             notice = "${list.size} tracks queued from this For you page (the whole batch, from #${index + 1} on)"
@@ -381,6 +384,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         playback.play(list, 0)
+        repo.noteTasteQueue(list.map { it.qid })
         repo.recordPlay(list.first().qid, PlaySource.SUGGESTION, false)
     }
 
@@ -393,6 +397,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         playback.enqueue(list)
+        repo.noteTasteQueue(list.map { it.qid })
         notice = "${list.size} tracks added to the queue (this For you page)"
     }
 
@@ -410,6 +415,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         playback.play(list, 0)
+        repo.noteTasteQueue(list.map { it.qid })
         repo.recordPlay(list.first().qid, PlaySource.SUGGESTION, false)
         notice = "Autoplay: ${list.size} tracks queued — similar content at the end of the queue."
     }
@@ -427,6 +433,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         playback.play(songs, 0)
+        repo.noteTasteQueue(songs.map { it.qid })
         repo.recordPlay(songs.first().qid, PlaySource.SUGGESTION, false)
         val behind = (shelf.size - start - 1).coerceAtLeast(0)
         notice = "${songs.size} tracks queued: this release and the $behind behind it on the album shelf"
@@ -443,8 +450,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A list that is not a taste surface (a release, an artist, a station, a
+     *  mix): playing it ends the taste queue first (review of 2026-12-14). */
     fun playList(songs: List<Song>, index: Int = 0) {
-        if (canPlay()) playback.play(songs, index)
+        if (!canPlay()) return
+        repo.endTasteQueue()
+        playback.play(songs, index)
     }
 
     // ── a row's own menu ─────────────────────────────────────────────────────
@@ -652,6 +663,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         val start = entry.songs.indexOfFirst { it.qid == entry.firstQid }.coerceAtLeast(0)
         playback.play(entry.songs, start)
+        repo.noteTasteQueue(entry.songs.map { it.qid })
         repo.recordPlay(entry.songs[start].qid, PlaySource.SUGGESTION, false)
     }
 

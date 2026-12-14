@@ -2199,6 +2199,221 @@
    "value": "Qobuz album id + title + artist on the desktop; Qobuz album id on the phone's mapper",
    "estimated": true,
    "source": "catalog::Catalog::from_qobuz's album key (Qobuz id, else lowercased title + artist) and engine_catalog's grouping in android taste/Taste.kt. The catalogue tests hold the desktop rule; TasteGoldenTest holds the mapper."
+  },
+  {
+   "name": "library seed weight",
+   "group": "recommendations",
+   "value": 0.7,
+   "estimated": true,
+   "note": "resonance_taste::LIBRARY_SEED_WEIGHT — the weight of one record that arrived with the account's library rather than being played, before the fade (resonance_taste::library_seed_weight). A rebuild choice since the seeds were introduced; it had no row until 2026-12-14, when it was found outweighing a taste-playlist play (0.60) — the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "library seed fade",
+   "group": "recommendations",
+   "value": 40,
+   "unit": "real plays",
+   "estimated": true,
+   "note": "resonance_taste::SEED_FADE_PLAYS — a seed weighs LIBRARY_SEED_WEIGHT × 40 / (40 + real plays): 0.70 with none, 0.35 after 40, 0.175 after 120 (resonance_taste::engine_tests::library_seeds_fade_as_real_listening_grows). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "skip: moved on within",
+   "group": "recommendations",
+   "value": 30,
+   "unit": "s",
+   "estimated": true,
+   "note": "resonance_taste::SKIP_EARLY_S — a play shorter than this is a skip whatever the track's length (resonance_taste::classify_listen; phone classifyListen through the FFI). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "skip: moved on before this share",
+   "group": "recommendations",
+   "value": 0.5,
+   "unit": "fraction of track",
+   "estimated": true,
+   "note": "resonance_taste::SKIP_FRACTION — a play ending before half the track is a skip. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "completed: reached this share",
+   "group": "recommendations",
+   "value": 0.85,
+   "unit": "fraction of track",
+   "estimated": true,
+   "note": "resonance_taste::COMPLETED_FRACTION — checked before the skip rules, so a short track heard to its end is never a skip (engine_tests::classify_listen_at_its_boundaries). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "completed: ended this close to the end",
+   "group": "recommendations",
+   "value": 10,
+   "unit": "s",
+   "estimated": true,
+   "note": "resonance_taste::COMPLETED_TAIL_S — a play within ten seconds of the end is completed whatever its share. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "completed with no duration known",
+   "group": "recommendations",
+   "value": 240,
+   "unit": "s",
+   "estimated": true,
+   "note": "resonance_taste::UNKNOWN_DURATION_COMPLETED_S — with duration 0, at least four minutes is completed, under SKIP_EARLY_S a skip, otherwise partial (engine_tests::classify_listen_with_an_unknown_duration). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "time-of-day weight",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true,
+   "note": "resonance_taste::TIME_OF_DAY_WEIGHT — a play's weight × (1 − 0.6) + 0.6 × (cos(π·d/12)/2 + 1/2), d the circular hour distance to now (resonance_taste::time_of_day_factor): 1 at the same hour, 0.4 twelve hours away, 1 when either hour is unknown. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "source weight: library play",
+   "group": "recommendations",
+   "value": 1.0,
+   "estimated": true,
+   "note": "resonance_taste::SOURCE_WEIGHT_LIBRARY — a play started from the account's own library. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "source weight: search play",
+   "group": "recommendations",
+   "value": 0.85,
+   "estimated": true,
+   "note": "resonance_taste::SOURCE_WEIGHT_SEARCH — the inline 0.85 the engine always used, now named. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "source weight: taste-surface play",
+   "group": "recommendations",
+   "value": 1.0,
+   "estimated": true,
+   "note": "resonance_taste::SOURCE_WEIGHT_SUGGESTION — raised from the inline 0.60 on 2026-12-14: a taste-playlist track let play is the outcome the person named as the goal (engine_tests::a_finished_taste_playlist_play_counts_as_much_as_a_library_play). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "partial play weight",
+   "group": "recommendations",
+   "value": 0.55,
+   "estimated": true,
+   "note": "resonance_taste::PARTIAL_PLAY_WEIGHT — the inline 0.55 the engine always gave a not-completed play, now named and no longer given to a skip, which weighs zero (engine_tests::a_skip_adds_no_positive_weight_and_a_partial_play_keeps_its_share). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "skipped track penalty",
+   "group": "recommendations",
+   "value": 1.0,
+   "estimated": true,
+   "note": "resonance_taste::SKIPPED_TRACK_PENALTY — × the track's skip aversion (1 − e^−s)·s/(s + c), s the recency- and hour-weighted skips, c the same over completed plays (engine_tests::skip_aversion_saturates_and_is_cancelled_by_completed_plays). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "skipped artist penalty",
+   "group": "recommendations",
+   "value": 0.45,
+   "estimated": true,
+   "note": "resonance_taste::SKIPPED_ARTIST_PENALTY — × the artist's skip aversion; the same number as WAVED_AWAY_ARTIST_PENALTY so a skip and a wave teach alike (engine_tests::the_skip_penalties_are_subtracted_from_the_score). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "skipped genre penalty",
+   "group": "recommendations",
+   "value": 0.15,
+   "estimated": true,
+   "note": "resonance_taste::SKIPPED_GENRE_PENALTY — × the genre's skip aversion; mirrors WAVED_AWAY_GENRE_PENALTY. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "album share of a skipped track's penalty",
+   "group": "recommendations",
+   "value": 0.5,
+   "estimated": true,
+   "note": "resonance_taste::ALBUM_SKIPPED_TRACK_SHARE — on the album shelf a release carries its worst track aversion × SKIPPED_TRACK_PENALTY × 0.5: one skipped song does not condemn a record (engine_tests::a_skipped_artist_falls_down_the_album_shelf). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "library share of a batch",
+   "group": "recommendations",
+   "value": 0.25,
+   "unit": "fraction of batch",
+   "estimated": true,
+   "note": "resonance_taste::LIBRARY_SHARE, Tuning::library_share (desktop and phone slider \"library share\") — at most ceil(n × 0.25) of a track or album batch may be music the account holds; the stretch never picks a library track; the cap is lifted only rather than hand over a short batch (engine_tests::at_most_a_quarter_of_a_batch_is_the_library, the_library_cap_never_leaves_a_batch_short). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "flow weight",
+   "group": "recommendations",
+   "value": 0.6,
+   "estimated": true,
+   "note": "resonance_taste::FLOW_WEIGHT, Tuning::flow (slider \"flow\") — the next track of a batch is the argmax, over the first FLOW_WINDOW remaining picks, of 0.6 × transition_similarity(previous, c) − (1 − 0.6) × (rank(c) − rank(first remaining)) / FLOW_WINDOW, never the same artist twice in a row when the window allows (resonance_taste::sequence_for_flow); 0 leaves the score order (engine_tests::flow_zero_leaves_the_order_alone). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "flow look-ahead window",
+   "group": "recommendations",
+   "value": 8,
+   "unit": "picks",
+   "estimated": true,
+   "note": "resonance_taste::FLOW_WINDOW — the flow pass chooses among the first eight remaining picks, and no pick lands more than seven places after its rank (engine_tests::flow_keeps_every_pick_within_a_window_of_its_rank). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: same genre",
+   "group": "recommendations",
+   "value": 0.35,
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_SAME_GENRE — one of five transition parts summing to 1, read from the two records' own metadata only (resonance_taste::transition_similarity). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: same parent genre",
+   "group": "recommendations",
+   "value": 0.2,
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_SAME_PARENT. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: era",
+   "group": "recommendations",
+   "value": 0.2,
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_ERA — × (1 − year gap / TRANSITION_ERA_SPAN_YEARS), floored at 0. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: era span",
+   "group": "recommendations",
+   "value": 20,
+   "unit": "years",
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_ERA_SPAN_YEARS — two records this many years apart share no era. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: same label",
+   "group": "recommendations",
+   "value": 0.1,
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_SAME_LABEL. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "transition: length",
+   "group": "recommendations",
+   "value": 0.15,
+   "estimated": true,
+   "note": "resonance_taste::TRANSITION_DURATION — closeness of the two tracks' lengths. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "upstream rows kept across a library refresh",
+   "group": "recommendations",
+   "value": 4000,
+   "unit": "tracks",
+   "estimated": true,
+   "note": "src/app.rs UPSTREAM_ROWS_KEPT — the merged upstream rows the desktop keeps so apply_library can merge them back (they were dropped on every library rebuild, and UPSTREAM_MIN_GAP_S then blocked a refetch); a memory bound of this rebuild's own. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "a skip's outcome on the saved play log",
+   "group": "recommendations",
+   "value": "an outcome row {track, at: the start row's at, outcome, listened_s, hour}, merged into its start row on read",
+   "estimated": true,
+   "note": "src/plays.rs outcome_line / parse_rows (desktop, append-only); android data/PlayLog.kt recordOutcome writes the outcome onto the newest open start row of that track (no older than the time heard + 30 min, START_ROW_SLACK_MS), else appends a row dated when the play began. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "taste-queued track ids remembered (phone)",
+   "group": "recommendations",
+   "value": 500,
+   "unit": "tracks",
+   "estimated": true,
+   "note": "android data/Repository.kt TASTE_QUEUE_CAP — the Qobuz ids most recently queued from a taste surface (For you page, Autoplay, the album shelf, a release offered as a pick, the car's For You); a play of one of them is logged as SUGGESTION. Two For you pages (SUGGESTION_LIMIT_MIX) with room for an album-shelf queue behind them; this rebuild's own choice. The set ends when a library queue starts (endTasteQueue) and the service reads it when an item starts (sourceOf). the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "heard-position snapshot interval (phone)",
+   "group": "recommendations",
+   "value": 1000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android play/PlaybackService.kt SNAPSHOT_MS — how often the playing item's furthest heard position and duration are read, so the outcome of the item the player leaves is known (onMediaItemTransition arrives after the player moved on); a second is finer than any classify_listen boundary (SKIP_EARLY_S = 30). This rebuild's own choice. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
   }
  ]
 }

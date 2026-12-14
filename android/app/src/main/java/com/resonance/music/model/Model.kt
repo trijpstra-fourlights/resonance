@@ -56,7 +56,20 @@ data class PlayEvent(
     /** seconds before "now"; the original stores `played_at` as a timestamp */
     val ageS: Long,
     val completed: Boolean,
-    val source: PlaySource
+    val source: PlaySource,
+    /** The person moved on early — the shared engine's `classifyListen` said
+     *  `SKIPPED` for this play (`PlaybackService`, through
+     *  `Repository.recordListen`). A skipped row is never also `completed`. It
+     *  adds nothing to the taste and teaches the engine an aversion against the
+     *  track, its artist and its genre. Added 2026-12-14 for the person's
+     *  report ("as few skips as possible"); defaulted, so every row and test
+     *  written before it means "not skipped". */
+    val skipped: Boolean = false,
+    /** The local hour of day (0..23) the play started at, from the row's
+     *  wall-clock `at` and this phone's time zone (`Repository.loadHistory`);
+     *  `null` when unknown (a library seed, whose `at` is made up). Plays made
+     *  around the current hour weigh more (the engine's `TIME_OF_DAY_WEIGHT`). */
+    val localHour: Int? = null
 ) {
     val isLibrarySeed: Boolean get() = source == PlaySource.LIBRARY_SEED
 }

@@ -23,7 +23,11 @@ fun defaultTuning(): Tuning {
         albumUpstreamBonus = c.albumUpstreamBonus,
         maxAlbumsPerArtist = c.maxAlbumsPerArtist,
         includeEpsInAlbums = false,
-        albumLevelNewDiscoveries = true
+        albumLevelNewDiscoveries = true,
+        // 2026-12-14: at most a quarter of a batch from the listener's own
+        // library, and the batch ordered for flow
+        libraryShare = c.libraryShare,
+        flow = c.flowWeight
     )
 }
 

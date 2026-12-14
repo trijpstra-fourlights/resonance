@@ -19,6 +19,14 @@ use serde::{Deserialize, Serialize};
 struct Input {
     catalog: Catalog,
     history: Vec<PlayEvent>,
+    /// The local hour the profile is built for (`TasteProfile::build_for`),
+    /// added 2026-12-14 so the fixture pins the time-of-day weighting; the
+    /// history carries `local_hour` on most rows and two `skipped` rows, so the
+    /// skip aversion and the FFI mapping of both `PlayEvent` fields are pinned
+    /// too. The Kotlin replay passes the same hour (`nowHour`). Absent = no
+    /// clock, as before.
+    #[serde(default)]
+    now_hour: Option<u8>,
     tuning: Tuning,
     rating: RatingSettings,
     skip: Vec<usize>,
@@ -61,7 +69,7 @@ struct Expected {
 fn compute(input: &Input) -> Expected {
     let cat = &input.catalog;
     let history = &input.history;
-    let profile = TasteProfile::build(cat, history);
+    let profile = TasteProfile::build_for(cat, history, input.now_hour);
     let rec = Recommender::with_settings(cat, input.tuning, input.rating);
     let skip: HashSet<usize> = input.skip.iter().copied().collect();
     let dismissed: HashSet<usize> = input.dismissed.iter().copied().collect();

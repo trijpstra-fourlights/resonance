@@ -320,6 +320,11 @@ pub fn report(settings: &Settings) -> String {
     out.push_str(&format!("  upstream bonus (album)            {:.2}\n", t.album_upstream_bonus));
     out.push_str(&format!("  album already-played penalty      {:.2}\n", t.album_already_played_penalty));
     out.push_str(&format!("  diversity weight                  {:.2}\n", t.diversity_weight));
+    // The report of 2026-12-14: at most this share of a track batch (and of
+    // the album shelf) is music the account already holds, and how strongly a
+    // batch is put in a listening order (`resonance_taste::sequence_for_flow`).
+    out.push_str(&format!("  library share                     {:.0}%\n", (t.library_share() * 100.0).round()));
+    out.push_str(&format!("  flow                              {:.2}\n", t.flow()));
     out.push_str(&format!("  max tracks per artist             {}\n", t.max_per_artist));
     out.push_str(&format!("  max albums per artist             {}\n", t.max_albums_per_artist));
     out.push_str(&format!("\n  {} template(s) kept here:\n", settings.templates.len()));
@@ -385,6 +390,26 @@ mod tests {
         std::fs::write(&bad, "{\"hello\":1}").unwrap();
         assert!(Settings::read_bundle(&bad).is_err(), "a non-bundle file must be refused");
         let _ = std::fs::remove_file(&bad);
+    }
+
+    /// The two knobs the report of 2026-12-14 brought (how much of a batch may
+    /// be music the account already holds, and how strongly a batch is put in
+    /// a listening order) start at the engine's own defaults, survive an older
+    /// settings file that does not name them, and are printed by `--settings`.
+    #[test]
+    fn the_library_share_and_flow_knobs_default_parse_and_print() {
+        let s = Settings::default();
+        assert_eq!(s.tuning.library_share, resonance_taste::LIBRARY_SHARE);
+        assert_eq!(s.tuning.flow, resonance_taste::FLOW_WEIGHT);
+        let old: Tuning = serde_json::from_str("{\"exploration_share\":0.3}").unwrap();
+        assert_eq!(old.library_share, resonance_taste::LIBRARY_SHARE);
+        assert_eq!(old.flow, resonance_taste::FLOW_WEIGHT);
+        let mut s = Settings::default();
+        s.tuning.library_share = 0.4;
+        s.tuning.flow = 0.15;
+        let text = report(&s);
+        assert!(text.contains("library share                     40%"), "{text}");
+        assert!(text.contains("flow                              0.15"), "{text}");
     }
 
     /// Saving the current settings under a name and applying another template,

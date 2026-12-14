@@ -118,16 +118,16 @@ class Store(context: Context) {
     /** Rows are stored with an absolute timestamp, so "how long ago" survives a
      *  restart; the engines want seconds before now. */
     fun saveHistory(rows: List<Triple<String, Long, Pair<Boolean, PlaySource>>>) {
+        saveHistoryRows(rows.map { (qid, at, rest) -> PlayLog.row(qid, at, rest.first, rest.second) })
+    }
+
+    /** Writes the play log row by row, **every key kept** — `skipped` and
+     *  `outcome` (2026-12-14) included. A rewrite of the log (a new play, the
+     *  library seeds) goes through here, so an outcome written once is never
+     *  dropped by the next rewrite. */
+    fun saveHistoryRows(rows: List<JSONObject>) {
         val arr = JSONArray()
-        for ((qid, at, rest) in rows) {
-            arr.put(
-                JSONObject()
-                    .put("qid", qid)
-                    .put("at", at)
-                    .put("completed", rest.first)
-                    .put("source", rest.second.name)
-            )
-        }
+        for (o in rows) arr.put(o)
         prefs.edit().putString("history", arr.toString()).apply()
     }
 

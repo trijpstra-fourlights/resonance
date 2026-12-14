@@ -10,6 +10,7 @@ import com.resonance.music.taste.ffi.Artist as FfiArtist
 import com.resonance.music.taste.ffi.CatalogData as FfiCatalogData
 import com.resonance.music.taste.ffi.Constants as FfiConstants
 import com.resonance.music.taste.ffi.Engine as FfiEngine
+import com.resonance.music.taste.ffi.ListenOutcome
 import com.resonance.music.taste.ffi.PlayEvent as FfiPlayEvent
 import com.resonance.music.taste.ffi.PlaySource as FfiPlaySource
 import com.resonance.music.taste.ffi.RatingSettings as FfiRatingSettings
@@ -18,12 +19,16 @@ import com.resonance.music.taste.ffi.ShelfEntry as FfiShelfEntry
 import com.resonance.music.taste.ffi.Suggestion as FfiSuggestion
 import com.resonance.music.taste.ffi.Track as FfiTrack
 import com.resonance.music.taste.ffi.Tuning as FfiTuning
+import com.resonance.music.taste.ffi.classifyListen as ffiClassifyListen
 import com.resonance.music.taste.ffi.constants as ffiConstants
 import com.resonance.music.taste.ffi.itemRating as ffiItemRating
 import com.resonance.music.taste.ffi.itemRatingBreakdown as ffiItemRatingBreakdown
 import com.resonance.music.taste.ffi.radioSeedPlan as ffiRadioSeedPlan
 import com.resonance.music.taste.ffi.seedTrackIds as ffiSeedTrackIds
 import com.resonance.music.taste.ffi.suggestionWindow as ffiSuggestionWindow
+import com.resonance.music.taste.ffi.timeOfDayFactor as ffiTimeOfDayFactor
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * The suggestion engine — the reason this rebuild exists.
@@ -183,6 +188,70 @@ const val WAVED_AWAY_GENRE_PENALTY = 0.15f
  *  unlock your For You section". */
 const val ARTISTS_TO_UNLOCK = 3
 
+// ── skips, flow, the time of day and the library share (2026-12-14) ─────────
+//
+// The person's report of 2026-12-14 (translated from Dutch): "the taste
+// recommender still seems to suggest a lot from my saved albums/tracks. I want
+// it to have a better 'flow' and adapt better to the time of day. All in all,
+// the goal is to get as few skips etc. from the user as possible, and to have
+// the taste playlists played as often as possible." None of these numbers is
+// read out of the original APK (its ranking is remote, `dynamic/suggest`, and
+// it has no skip, flow or clock rule this rebuild could copy): every one is
+// **this rebuild's own choice, estimated**, carried by the shared engine
+// (`taste/src/engine.rs`) and pinned here, number for number, by
+// `TasteConstantsTest`.
+
+/** The most of a batch that may be music the account already holds: a quarter.
+ *  The rest is music the person does not hold. `Tuning.libraryShare` carries
+ *  it; the cap is lifted only when the catalogue has too little else. */
+const val LIBRARY_SHARE = 0.25f
+
+/** How much a batch's order follows smooth transitions (same genre, era,
+ *  label, length) against the raw score rank. `Tuning.flow` carries it. */
+const val FLOW_WEIGHT = 0.6f
+
+/** The flow pass picks the next track among the next eight in rank order, and
+ *  never moves a pick more than seven places after its rank. */
+const val FLOW_WINDOW = 8
+
+/** A play made twelve hours away from now counts `1 − 0.6 = 0.4` of one made
+ *  at this hour; the curve is a smooth cosine over the clock face. */
+const val TIME_OF_DAY_WEIGHT = 0.6f
+
+/** How hard a skipped track, its artist and its genre are pushed down, × the
+ *  saturated skip aversion (0..1). The artist and genre numbers mirror the
+ *  wheel's [WAVED_AWAY_ARTIST_PENALTY] / [WAVED_AWAY_GENRE_PENALTY], so a skip
+ *  and a wave teach alike. */
+const val SKIPPED_TRACK_PENALTY = 1.0f
+const val SKIPPED_ARTIST_PENALTY = 0.45f
+const val SKIPPED_GENRE_PENALTY = 0.15f
+
+/** On the album shelf, a release carries half its worst track's skip penalty. */
+const val ALBUM_SKIPPED_TRACK_SHARE = 0.5f
+
+/** How much one play counts by where it was started. A play started from a
+ *  taste surface (the For you page, the album shelf, Autoplay) now counts as
+ *  much as a library play — it was 0.60. */
+const val SOURCE_WEIGHT_LIBRARY = 1.0f
+const val SOURCE_WEIGHT_SEARCH = 0.85f
+const val SOURCE_WEIGHT_SUGGESTION = 1.0f
+
+/** A play heard in part (neither completed nor skipped). A skip counts zero. */
+const val PARTIAL_PLAY_WEIGHT = 0.55f
+
+/** Library seeds fade as real listening grows: a seed weighs
+ *  `LIBRARY_SEED_WEIGHT · 40 / (40 + real plays)`. */
+const val SEED_FADE_PLAYS = 40f
+
+/** [classifyListen]'s rule: under thirty seconds, or under half the track, is a
+ *  skip; 85 % of the track, or within ten seconds of its end, is completed;
+ *  with no duration known, four minutes is completed. */
+const val SKIP_EARLY_S = 30
+const val SKIP_FRACTION = 0.5f
+const val COMPLETED_FRACTION = 0.85f
+const val COMPLETED_TAIL_S = 10
+const val UNKNOWN_DURATION_COMPLETED_S = 240
+
 // ── the shared engine ───────────────────────────────────────────────────────
 //
 // Everything above this line is the phone's own wording of the numbers; the
@@ -211,7 +280,7 @@ private fun PlaySource.toFfi(): FfiPlaySource = when (this) {
 }
 
 private fun PlayEvent.toFfi(): FfiPlayEvent =
-    FfiPlayEvent(songId, ageS, completed, source.toFfi())
+    FfiPlayEvent(songId, ageS, completed, source.toFfi(), skipped, localHour)
 
 private fun Tuning.toFfi(): FfiTuning = FfiTuning(
     explorationShare = explorationShare,
@@ -224,8 +293,37 @@ private fun Tuning.toFfi(): FfiTuning = FfiTuning(
     albumUpstreamBonus = albumUpstreamBonus,
     maxAlbumsPerArtist = maxAlbumsPerArtist,
     includeEpsInAlbums = includeEpsInAlbums,
-    albumLevelNewDiscoveries = albumLevelNewDiscoveries
+    albumLevelNewDiscoveries = albumLevelNewDiscoveries,
+    libraryShare = libraryShare,
+    flow = flow
 )
+
+/** What one play turned out to be — completed, partial or skipped — from how
+ *  many seconds were heard and how long the track is (0 = unknown). The shared
+ *  engine's own rule ([SKIP_EARLY_S], [SKIP_FRACTION], [COMPLETED_FRACTION],
+ *  [COMPLETED_TAIL_S], [UNKNOWN_DURATION_COMPLETED_S]), so a skip on the phone
+ *  and a skip on the desktop teach the engine the same thing. */
+fun classifyListen(listenedS: Int, durationS: Int): ListenOutcome =
+    ffiClassifyListen(listenedS, durationS)
+
+/** The word a play-log row stores for an outcome: `completed`, `partial` or
+ *  `skipped` — the same words the desktop's play log writes. */
+fun ListenOutcome.key(): String = name.lowercase()
+
+/** The engine's time-of-day multiplier for a play made at [eventHour] when it
+ *  is now [nowHour] (both 0..23, read modulo 24). */
+fun timeOfDayFactor(eventHour: Int, nowHour: Int): Float = ffiTimeOfDayFactor(eventHour, nowHour)
+
+/** The local hour of day (0..23) of a wall-clock instant, in [zone].
+ *  `java.util.Calendar` rather than `java.time`: the app's `minSdk` is 23 and
+ *  `java.time` needs 26 without desugaring. */
+fun localHourOf(epochMs: Long, zone: TimeZone = TimeZone.getDefault()): Int =
+    Calendar.getInstance(zone).apply { timeInMillis = epochMs }.get(Calendar.HOUR_OF_DAY)
+
+/** This phone's local hour of day right now — what the engine is told before
+ *  each ranking (`Engine.setNowHour`), so the taste list leans towards what the
+ *  person plays around this hour. The engine itself has no clock. */
+fun currentLocalHour(): Int = localHourOf(System.currentTimeMillis())
 
 /** `Lw27;->a`: round(100·exp(−age/decay))·e + round(100·min(1,launches/5))·f
  *  + round(100·min(1,plays/30))·g, as the shared engine computes it. */
@@ -382,9 +480,15 @@ private fun engineCatalog(cat: Catalog): EngineCatalog = synchronized(engineCata
 /** The same catalogue record the taste engine uses, for the shared search index. */
 internal fun searchCatalogData(cat: Catalog): FfiCatalogData = engineCatalog(cat).data
 
-private fun engineFor(cat: Catalog, tuning: Tuning = Tuning()): Pair<FfiEngine, EngineCatalog> {
+private fun engineFor(
+    cat: Catalog,
+    tuning: Tuning = Tuning(),
+    nowHour: Int? = null
+): Pair<FfiEngine, EngineCatalog> {
     val ec = engineCatalog(cat)
-    return FfiEngine(ec.data, tuning.toFfi(), DEFAULT_RATING) to ec
+    val engine = FfiEngine(ec.data, tuning.toFfi(), DEFAULT_RATING)
+    engine.setNowHour(nowHour)
+    return engine to ec
 }
 
 /** One entry of the original's ranked list: an item beside the rating
@@ -420,9 +524,15 @@ class TasteProfile(
 
     companion object {
         /** Builds the profile in the shared engine. `LIBRARY_SEED` rows shape it
-         *  but are never counted as plays. */
-        fun build(cat: Catalog, history: List<PlayEvent>): TasteProfile {
-            val (engine, map) = engineFor(cat)
+         *  but are never counted as plays; skipped rows add nothing to it. Plays
+         *  made around [nowHour] (the local hour, 0..23; `null` = ignore the
+         *  clock) weigh more — by default the phone's own hour right now. */
+        fun build(
+            cat: Catalog,
+            history: List<PlayEvent>,
+            nowHour: Int? = currentLocalHour()
+        ): TasteProfile {
+            val (engine, map) = engineFor(cat, nowHour = nowHour)
             return engine.use {
                 val p = it.profile(history.map { e -> e.toFfi() })
                 TasteProfile(
@@ -552,7 +662,14 @@ internal fun reasonText(reason: FfiReason): String = when (reason) {
 fun artistOutsideListening(profile: TasteProfile, artistId: Int): Boolean =
     !profile.artist.containsKey(artistId)
 
-class Recommender(val cat: Catalog) {
+/** The phone's face of the engine's rankings. [nowHour] is asked before every
+ *  ranking and handed to the engine (`setNowHour`), so a long-lived recommender
+ *  follows the clock; by default it is the phone's own local hour. A test
+ *  passes `{ null }` to leave the clock out. */
+class Recommender(
+    val cat: Catalog,
+    private val nowHour: () -> Int? = { currentLocalHour() }
+) {
     private val engine: FfiEngine
     private val map: EngineCatalog
 
@@ -584,6 +701,7 @@ class Recommender(val cat: Catalog) {
         skip: Set<Int> = emptySet()
     ): List<Suggestion> {
         engine.setTuning(tuning.toFfi())
+        engine.setNowHour(nowHour())
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
         return suggestions(engine.suggest(history.map { it.toFfi() }, n, skip.toList(), dismissedIds))
     }
@@ -596,6 +714,7 @@ class Recommender(val cat: Catalog) {
         dismissed: Set<Int> = emptySet()
     ): List<AlbumSuggestion> {
         engine.setTuning(tuning.toFfi())
+        engine.setNowHour(nowHour())
         val groups = albumsOf(cat).associateBy { it.key }
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
         return engine.suggestAlbums(history.map { it.toFfi() }, n, dismissedIds).mapNotNull { a ->
@@ -627,6 +746,7 @@ class Recommender(val cat: Catalog) {
         skip: Set<Int> = emptySet()
     ): List<ShelfEntry> {
         engine.setTuning(tuning.toFfi())
+        engine.setNowHour(nowHour())
         val groups = albumsOf(cat).associateBy { it.key }
         val songs = cat.songs.associateBy { it.id }
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }

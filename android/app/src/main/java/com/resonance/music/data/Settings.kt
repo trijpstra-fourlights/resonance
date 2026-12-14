@@ -124,6 +124,10 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
             .put("max_albums_per_artist", t.maxAlbumsPerArtist)
             .put("include_eps_in_albums", t.includeEpsInAlbums)
             .put("album_level_new_discoveries", t.albumLevelNewDiscoveries)
+            // 2026-12-14: the library cap and the flow, under the desktop's
+            // own `taste::Tuning` names
+            .put("library_share", t.libraryShare.toDouble())
+            .put("flow", t.flow.toDouble())
 
         /** The desktop build's own field names are used throughout, so a file
          *  written by either copy reads into the other. Anything missing keeps
@@ -151,7 +155,10 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
                 includeEpsInAlbums = b("include_eps_in_albums", d.includeEpsInAlbums),
                 albumLevelNewDiscoveries = b(
                     "album_level_new_discoveries", d.albumLevelNewDiscoveries
-                )
+                ),
+                // a file written before 2026-12-14 has neither: the defaults
+                libraryShare = f("library_share", d.libraryShare).coerceIn(0f, 1f),
+                flow = f("flow", d.flow).coerceIn(0f, 1f)
             )
         }
 

@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.TimeZone
 
 /** The Qobuz-keyed helper the AAR ships for other apps: it turns a host app's
  *  Qobuz ids into the engine's positional ids and back. These run on the JVM
@@ -205,6 +206,26 @@ class QobuzCatalogTest {
         assertEquals(listOf(PlaySource.SUGGESTION, PlaySource.SEARCH), events.map { it.source })
     }
 
+    /** 2026-12-14: a record's skip and the local hour it was played at reach
+     *  the engine; a library seed gets no hour, and a null zone leaves the
+     *  hour out. */
+    @Test
+    fun historyCarriesSkipsAndTheLocalHour() {
+        val cat = QobuzCatalogBuilder().addTrack(track("t1")).addTrack(track("t2")).build()
+        val utc = TimeZone.getTimeZone("UTC")
+        val now = 1_797_237_000_000L // 2026-12-14 08:30 UTC
+        val records = listOf(
+            PlayRecord("t1", now - 60_000, true, PlaySource.SUGGESTION, skipped = true),
+            PlayRecord("t2", now - 7_200_000, true, PlaySource.LIBRARY),
+            PlayRecord("t2", now - 3_600_000, false, PlaySource.LIBRARY_SEED)
+        )
+        val events = cat.history(records, now, utc)
+        assertEquals(listOf(true, false, false), events.map { it.skipped })
+        assertEquals("a skip is never completed", listOf(false, false, true), events.map { it.completed })
+        assertEquals(listOf(8, null, 6), events.map { it.localHour })
+        assertTrue(cat.history(records, now, null).all { it.localHour == null })
+    }
+
     @Test
     fun historyIsNewestFirst() {
         val cat = QobuzCatalogBuilder()
@@ -360,6 +381,8 @@ class QobuzCatalogTest {
         assertEquals(c.maxPerArtist, t.maxPerArtist)
         assertFalse(t.includeEpsInAlbums)
         assertTrue(t.albumLevelNewDiscoveries)
+        assertEquals(c.libraryShare, t.libraryShare)
+        assertEquals(c.flowWeight, t.flow)
         val r = defaultRatingSettings()
         assertEquals(c.rollingWindowDays.toInt(), r.rollingDayCount)
         assertEquals(c.launchDecayDays, r.launchedAtDecayDayCount)
