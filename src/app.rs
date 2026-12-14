@@ -7051,9 +7051,12 @@ impl ResonanceApp {
             })
             .inner
         });
-        let resp = row.response.on_hover_text_at_pointer(
-            "Click to open · right-click or hold for Play, Play next, Add to queue and more",
-        );
+        // The menu differs per target (a Qobuz-only record offers only "Open
+        // the release" / "Open the artist page"), so the hint names none of
+        // its entries.
+        let resp = row
+            .response
+            .on_hover_text_at_pointer("Click to open · right-click or hold for its menu");
         // The ▶ goes in after the row's click target, so it gets its own click.
         let play = row
             .inner
