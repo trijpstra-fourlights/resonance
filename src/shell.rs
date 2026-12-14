@@ -324,6 +324,34 @@ pub fn level_bar(
             input = Some(BarInput::Step(1.0));
         }
     }
+    // A screen reader's "turn up" / "turn down" (AccessKit Increment and
+    // Decrement), one step each, as `egui::Slider` answers them; they need no
+    // keyboard focus. The node announces the two actions and its 0–1 range, as
+    // a slider's node does.
+    {
+        use egui::accesskit::Action;
+        let (dec, inc) = ui.input(|i| {
+            (
+                i.num_accesskit_action_requests(resp.id, Action::Decrement),
+                i.num_accesskit_action_requests(resp.id, Action::Increment),
+            )
+        });
+        if inc > dec {
+            input = Some(BarInput::Step(1.0));
+        } else if dec > inc {
+            input = Some(BarInput::Step(-1.0));
+        }
+        ui.ctx().accesskit_node_builder(resp.id, |node| {
+            node.set_min_numeric_value(0.0);
+            node.set_max_numeric_value(1.0);
+            if value < 1.0 {
+                node.add_action(Action::Increment);
+            }
+            if value > 0.0 {
+                node.add_action(Action::Decrement);
+            }
+        });
+    }
     let at = |x: f32| ((x - rect.left()) / rect.width()).clamp(0.0, 1.0);
     if resp.dragged() || resp.clicked() {
         if let Some(pos) = resp.interact_pointer_pos() {
@@ -543,6 +571,42 @@ mod tests {
         assert_eq!(status_tone("Added to queue."), StatusTone::News);
         assert_eq!(status_tone("track finished — Nothing else is queued up"), StatusTone::News);
         assert_eq!(status_tone(""), StatusTone::News);
+    }
+
+    /// A screen reader turns a slider up and down with AccessKit's Increment
+    /// and Decrement actions, as it does an `egui::Slider`; the level bar (the
+    /// volume, the seek bar) answers both, one step each.
+    #[test]
+    fn a_level_bar_takes_a_screen_readers_increment_and_decrement() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+        let frame = |events: Vec<egui::Event>| {
+            let mut out = None;
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    out = Some(level_bar(ui, 0.5, 200.0, "Volume", |f| format!("{f}")));
+                });
+            });
+            out.expect("drawn")
+        };
+        let (resp, none) = frame(Vec::new());
+        assert_eq!(none, None);
+        let ask = |action| {
+            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action,
+                target: egui::accesskit::NodeId::from(resp.id.value()),
+                data: None,
+            })
+        };
+        let (_, up) = frame(vec![ask(egui::accesskit::Action::Increment)]);
+        assert_eq!(up, Some(BarInput::Step(1.0)));
+        let (_, down) = frame(vec![ask(egui::accesskit::Action::Decrement)]);
+        assert_eq!(down, Some(BarInput::Step(-1.0)));
     }
 
     /// Space plays and pauses from anywhere, except where it already means
