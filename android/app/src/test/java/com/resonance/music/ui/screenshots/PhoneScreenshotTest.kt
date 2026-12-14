@@ -2,6 +2,7 @@ package com.resonance.music.ui.screenshots
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.resonance.music.model.Song
 import com.resonance.music.play.PlaybackService
@@ -176,9 +178,13 @@ class PhoneScreenshotTest {
     fun account() {
         show(Tab.ACCOUNT)
         compose.shoot("05_account")
-        scrollTo("DISCOVERY")
+        // down to the storage card's buttons
+        scrollTo("Clear cache")
         compose.shoot("05_account_2_middle")
-        scrollTo("Pull new music from Qobuz now")
+        // the last card, "This build", whole
+        scrollTo("THIS BUILD")
+        compose.onAllNodes(hasScrollAction()).onFirst()
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
         compose.shoot("05_account_3_end")
     }
 
