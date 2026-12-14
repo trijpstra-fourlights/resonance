@@ -14,6 +14,7 @@
 //! `--qobuz-search` and `--stream` switches below run that side of the app
 //! without opening a window, so it can be checked from a shell.
 
+mod account_ui;
 mod app;
 mod artwork;
 mod audio;
