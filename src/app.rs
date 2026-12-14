@@ -6704,337 +6704,262 @@ impl ResonanceApp {
     /// and the keyboard.
     fn queue_screen(&mut self, ui: &mut egui::Ui) {
         let maxw = ui.available_width() - 24.0;
-        ui.add_space(6.0);
+        // The rows, the controls above them and the empty state share one
+        // width: the whole page up to `QUEUE_MAX_WIDTH`, so on a wide window a
+        // row's buttons stay near its title instead of across the screen.
+        let width = maxw.min(QUEUE_MAX_WIDTH);
+        ui.add_space(theme::GAP_S);
         ui.label(heading("Queue"));
         wrapped(ui,
             "What is playing now, what is coming, and what has already been played. A row can be jumped into, moved up or down, or taken out; the whole queue can be emptied in one go. A play from For you queues its whole batch here, so something always follows.",
-            12.0, TEXT_DIM, maxw);
-        ui.add_space(8.0);
+            theme::SIZE_BODY, TEXT_DIM, maxw);
+        ui.add_space(theme::GAP_M);
 
         let buffering = self.audio.is_buffering();
         let position = self.queue_position();
         let total = self.queue.len();
-        let left = match position {
-            Some(p) => format!("item {} of {total}", p + 1),
-            None => format!("{total} item{}", if total == 1 { "" } else { "s" }),
-        };
-        ui.horizontal_wrapped(|ui| {
-            if transport_button(
-                ui,
-                if buffering {
-                    "buffering"
+        let left = queue_count_line(position, total);
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 38.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let (icon, name) = if buffering {
+                    ("buffering", "Buffering…")
                 } else if self.playing {
-                    "pause"
+                    ("pause", "Pause")
                 } else {
-                    "play"
-                },
-                true,
-            )
-            .clicked()
-            {
-                self.playing = !self.playing;
-                if self.playing {
-                    self.audio.resume();
-                } else {
-                    self.audio.pause();
+                    ("play", "Play")
+                };
+                let play = transport_button(ui, icon, true);
+                queue_name_button(&play, true, name);
+                queue_focus_ring(ui, &play, 19.0);
+                if play.on_hover_text(name).clicked() {
+                    self.playing = !self.playing;
+                    if self.playing {
+                        self.audio.resume();
+                    } else {
+                        self.audio.pause();
+                    }
                 }
-            }
-            if transport_button(ui, "prev", false).clicked() {
-                self.prev_track();
-            }
-            if transport_button(ui, "next", false).clicked() {
-                self.next_track();
-            }
-            ui.label(egui::RichText::new(left).size(11.5).color(TEXT_DIM));
-            if buffering {
-                ui.label(egui::RichText::new("buffering…").size(11.5).color(ACCENT));
-            }
-            ui.add_space(12.0);
-            // The original's own wording for this button and its confirmation:
-            // `player_queue_clear_title` = "Clear queue?", `options_action_empty`
-            // = "Clear play queue", `player_queue_clear_positive_button` =
-            // "Clear queue".
-            if ui
-                .button("Clear play queue")
-                .on_hover_text("Clear queue? This will empty your queue and stop playback.")
-                .clicked()
-            {
-                self.queue_clear();
-            }
-            let suggest_count = self.suggestions.len();
-            if suggest_count > 0
-                && ui
-                    .button(format!("Queue the For you playlist ({suggest_count})"))
-                    .clicked()
-            {
-                let ids: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
-                let flags = vec![true; ids.len()];
-                self.set_queue(ids.clone(), flags);
-                self.queue_status = format!("Added to queue. (this For you page, {})", ids.len());
-                if let Some(f) = ids.first().copied() {
-                    self.play_track(f, true, PlaySource::Suggestion);
+                let prev = transport_button(ui, "prev", false);
+                queue_name_button(&prev, true, "Previous");
+                queue_focus_ring(ui, &prev, 15.0);
+                if prev.on_hover_text("Previous").clicked() {
+                    self.prev_track();
                 }
-            }
-        });
+                let next = transport_button(ui, "next", false);
+                queue_name_button(&next, true, "Next");
+                queue_focus_ring(ui, &next, 15.0);
+                if next.on_hover_text("Next").clicked() {
+                    self.next_track();
+                }
+                ui.label(egui::RichText::new(left).size(theme::SIZE_CAPTION).color(TEXT_DIM));
+                if buffering {
+                    ui.label(
+                        egui::RichText::new("buffering…")
+                            .size(theme::SIZE_CAPTION)
+                            .color(QUEUE_ACCENT_TEXT),
+                    );
+                }
+                ui.add_space(theme::GAP_M);
+                let suggest_count = self.suggestions.len();
+                if suggest_count > 0
+                    && ui
+                        .button(format!("Queue the For you playlist ({suggest_count})"))
+                        .on_hover_text("Puts this For you page in the queue, in place of what is there, and plays its first track.")
+                        .clicked()
+                {
+                    let ids: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
+                    let flags = vec![true; ids.len()];
+                    self.set_queue(ids.clone(), flags);
+                    self.queue_status = format!("Added to queue. (this For you page, {})", ids.len());
+                    if let Some(f) = ids.first().copied() {
+                        self.play_track(f, true, PlaySource::Suggestion);
+                    }
+                }
+                // Throws the whole queue away, so it stands apart at the far end
+                // of the controls and is drawn in the warning colour. Still one
+                // click, as it always was.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // The original's own wording for this button and its
+                    // confirmation: `player_queue_clear_title` = "Clear queue?",
+                    // `options_action_empty` = "Clear play queue",
+                    // `player_queue_clear_positive_button` = "Clear queue".
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Clear play queue").color(theme::ERROR_TEXT),
+                            )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::new(1.0_f32, theme::ERROR_TEXT.gamma_multiply(0.6))),
+                        )
+                        .on_hover_text("Clear queue? This will empty your queue and stop playback.")
+                        .clicked()
+                    {
+                        self.queue_clear();
+                    }
+                });
+            },
+        );
         if !self.queue_status.is_empty() {
-            ui.add_space(4.0);
+            ui.add_space(theme::GAP_XS);
             ui.label(
                 egui::RichText::new(self.queue_status.clone())
-                    .size(11.0)
-                    .color(ACCENT_DIM),
+                    .size(theme::SIZE_SMALL)
+                    .color(QUEUE_ACCENT_TEXT),
             );
         }
-        ui.add_space(8.0);
+        ui.add_space(theme::GAP_L);
 
         if self.queue.is_empty() {
-            // The original's own empty states for a queue with nothing in it:
-            // `player_history_empty_title` = "Nothing here yet." and
-            // `error_message_end_of_playlist` = "Nothing else is queued up".
-            ui.label(
-                egui::RichText::new("Nothing here yet.")
-                    .size(13.0)
-                    .color(TEXT),
-            );
-            ui.label(
-                egui::RichText::new(
-                    "Nothing else is queued up — play something from a shelf, or use a row's menu to add it here.",
-                )
-                .size(11.5)
-                .color(TEXT_DIM),
-            );
+            self.queue_empty_state(ui, width);
             return;
         }
 
         let queue = self.queue.clone();
         let suggested_flags = self.queue_suggested.clone();
+        let has_next = self.queue_ahead().is_some();
         let mut jump: Option<usize> = None;
         let mut moved: Option<(usize, isize)> = None;
         let mut removed: Option<usize> = None;
-        let has_next = self.queue_ahead().is_some();
+
+        // Everything a row shows, read before the rows are drawn so drawing one
+        // can open its menu.
+        let row_of = |app: &Self, i: Option<usize>, id: usize, current: bool| -> QueueRowView {
+            let t = &app.cat.tracks[id];
+            let here_buffering = buffering && app.now_playing == Some(id);
+            let mark = if here_buffering {
+                Mark::Buffering
+            } else if app.now_playing == Some(id) && app.playing {
+                Mark::Pause
+            } else {
+                Mark::Play
+            };
+            let (meta, meta_accent) = if current && buffering {
+                ("buffering…".to_string(), true)
+            } else if current {
+                (
+                    format!(
+                        "{} / {}",
+                        Catalog::fmt_duration(app.position_s as u32),
+                        Catalog::fmt_duration(t.duration_s)
+                    ),
+                    false,
+                )
+            } else {
+                (Catalog::fmt_duration(t.duration_s), false)
+            };
+            QueueRowView {
+                index: i,
+                id,
+                title: t.title.clone(),
+                subtitle: format!(
+                    "{} — {}",
+                    app.cat.artist_name(t.artist_id),
+                    app.cat.album_title(t.album_id)
+                ),
+                meta,
+                meta_accent,
+                cover: t.cover.clone(),
+                album_id: t.album_id,
+                suggested: i.and_then(|i| suggested_flags.get(i).copied()).unwrap_or(false),
+                mark,
+                current,
+            }
+        };
+        let upcoming: Vec<QueueRowView> = upcoming_positions(position, queue.len())
+            .into_iter()
+            .map(|i| row_of(self, Some(i), queue[i], false))
+            .collect();
+        let current: Option<QueueRowView> = self.now_playing.map(|id| row_of(self, position, id, true));
+        let before: Vec<(usize, usize)> = match position {
+            Some(p) => (0..p).map(|i| (i, queue[i])).collect(),
+            None => Vec::new(),
+        };
+        let played = self.queue_played.clone();
+        let len = queue.len();
 
         egui::ScrollArea::vertical().id_salt("queue-rows").auto_shrink([false; 2]).show(ui, |ui| {
+            ui.set_max_width(width);
+            ui.spacing_mut().item_spacing.y = theme::GAP_XS;
+
             // ── Upcoming ────────────────────────────────────────────────────
-            let label = |ui: &mut egui::Ui, text: &str, count: usize| {
-                ui.horizontal(|ui| {
-                    ui.label(section(text));
-                    ui.label(egui::RichText::new(format!("{count}")).size(11.5).color(TEXT_DIM));
-                });
-            };
-            let upcoming: Vec<usize> = upcoming_positions(position, queue.len());
-            label(ui, "UPCOMING", upcoming.len());
+            queue_group_label(ui, "UPCOMING", upcoming.len());
             if upcoming.is_empty() {
                 ui.label(
                     egui::RichText::new("Nothing else is queued up")
-                        .size(11.5)
+                        .size(theme::SIZE_CAPTION)
                         .color(TEXT_DIM),
                 );
             }
-            for i in upcoming {
-                let id = queue[i];
-                let t = &self.cat.tracks[id];
-                let title = t.title.clone();
-                let artist = self.cat.artist_name(t.artist_id).to_string();
-                let album = self.cat.album_title(t.album_id).to_string();
-                let dur = t.duration_s;
-                let cover = t.cover.clone();
-                let album_id = t.album_id;
-                let is_buffering_here = buffering && self.now_playing == Some(id);
-                egui::Frame::none()
-                    .fill(PANEL)
-                    .inner_margin(egui::Margin::symmetric(8.0, 5.0))
-                    .rounding(egui::Rounding::same(4.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("{:>3}", i + 1))
-                                    .size(11.5)
-                                    .color(TEXT_DIM)
-                                    .monospace(),
-                            );
-                            let state = if is_buffering_here {
-                                Mark::Buffering
-                            } else if self.now_playing == Some(id) && self.playing {
-                                Mark::Pause
-                            } else {
-                                Mark::Play
-                            };
-                            state_mark(ui, 18.0, state, ACCENT);
-                            art(ui, &self.covers, egui::vec2(26.0, 18.0), album_id, false, cover.as_deref());
-                            if ui
-                                .add(
-                                    egui::Label::new(egui::RichText::new(title.clone()).size(13.0).color(TEXT))
-                                        .sense(egui::Sense::click()),
-                                )
-                                .on_hover_text("Click to play this queue item now.")
-                                .clicked()
-                            {
-                                jump = Some(i);
-                            }
-                            ui.label(egui::RichText::new(format!("{artist} — {album}")).size(11.5).color(TEXT_DIM));
-                            ui.label(
-                                egui::RichText::new(Catalog::fmt_duration(dur))
-                                    .size(11.0)
-                                    .color(TEXT_DIM)
-                                    .monospace(),
-                            );
-                            if suggested_flags.get(i).copied().unwrap_or(false) {
-                                ui.label(egui::RichText::new("suggested").size(10.0).color(ACCENT_DIM));
-                            }
-                            ui.add_space(6.0);
-                            if ui
-                                .small_button("▲")
-                                .on_hover_text("Move up (a drag does this on the phone: \"Drag queue item\")")
-                                .clicked()
-                            {
-                                moved = Some((i, -1));
-                            }
-                            if ui.small_button("▼").on_hover_text("Move down").clicked() {
-                                moved = Some((i, 1));
-                            }
-                            if ui
-                                .small_button("✕")
-                                .on_hover_text("Take it out of the queue")
-                                .clicked()
-                            {
-                                removed = Some(i);
-                            }
-                            if ui
-                                .small_button("menu")
-                                .on_hover_text("The row's own menu: the release it came from, its artist, and the queue actions.")
-                                .clicked()
-                            {
-                                self.open_menu(
-                                    MenuTarget::Track { id },
-                                    title.clone(),
-                                    ui.min_rect().left_top(),
-                                );
-                            }
-                        });
-                    });
+            for row in &upcoming {
+                let out = self.queue_row(ui, row, len);
+                if let Some(i) = row.index {
+                    if out.jump {
+                        jump = Some(i);
+                    }
+                    if let Some(by) = out.moved {
+                        moved = Some((i, by));
+                    }
+                    if out.removed {
+                        removed = Some(i);
+                    }
+                }
             }
 
             // ── Current ─────────────────────────────────────────────────────
-            ui.add_space(10.0);
-            label(ui, "CURRENT", if position.is_some() { 1 } else { 0 });
-            match self.now_playing {
-                Some(id) => {
-                    let t = &self.cat.tracks[id];
-                    ui.horizontal(|ui| {
-                        state_mark(ui, 20.0, if buffering { Mark::Buffering } else if self.playing { Mark::Pause } else { Mark::Play }, ACCENT);
+            ui.add_space(theme::GAP_SECTION);
+            queue_group_label(ui, "CURRENT", if position.is_some() { 1 } else { 0 });
+            match &current {
+                Some(row) => {
+                    let out = self.queue_row(ui, row, len);
+                    if let Some(i) = row.index {
+                        if let Some(by) = out.moved {
+                            moved = Some((i, by));
+                        }
+                        if out.removed {
+                            removed = Some(i);
+                        }
+                    }
+                    if !has_next {
+                        // The original's own line at the end of a queue.
                         ui.label(
-                            egui::RichText::new(t.title.clone())
-                                .size(14.0)
-                                .strong()
-                                .color(TEXT),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} — {}",
-                                self.cat.artist_name(t.artist_id),
-                                self.cat.album_title(t.album_id)
-                            ))
-                            .size(12.0)
-                            .color(TEXT_DIM),
-                        );
-                        if buffering {
-                            ui.label(egui::RichText::new("buffering…").size(11.5).color(ACCENT));
-                        } else {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{} / {}",
-                                    Catalog::fmt_duration(self.position_s as u32),
-                                    Catalog::fmt_duration(t.duration_s)
-                                ))
-                                .size(11.0)
+                            egui::RichText::new("Nothing else is queued up")
+                                .size(theme::SIZE_XSMALL)
                                 .color(TEXT_DIM),
-                            );
-                        }
-                        if !has_next {
-                            // The original's own line at the end of a queue.
-                            ui.label(
-                                egui::RichText::new("Nothing else is queued up")
-                                    .size(10.5)
-                                    .color(TEXT_DIM),
-                            );
-                        }
-                    });
+                        );
+                    }
                 }
                 None => {
                     ui.label(
                         egui::RichText::new("Nothing is playing.")
-                            .size(11.5)
+                            .size(theme::SIZE_CAPTION)
                             .color(TEXT_DIM),
                     );
                 }
             }
 
             // ── Previous ────────────────────────────────────────────────────
-            ui.add_space(10.0);
-            let before: Vec<usize> = match position {
-                Some(p) => (0..p).collect(),
-                None => Vec::new(),
-            };
-            let played = self.queue_played.clone();
-            label(
-                ui,
-                "PREVIOUS",
-                before.len().max(played.len()),
-            );
+            ui.add_space(theme::GAP_SECTION);
+            queue_group_label(ui, "PREVIOUS", before.len().max(played.len()));
             if before.is_empty() && played.is_empty() {
                 ui.label(
                     egui::RichText::new("Nothing played from this queue yet.")
-                        .size(11.5)
+                        .size(theme::SIZE_CAPTION)
                         .color(TEXT_DIM),
                 );
             }
-            for i in before {
-                let id = queue[i];
-                let t = &self.cat.tracks[id];
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!("{:>3}", i + 1))
-                            .size(11.5)
-                            .color(TEXT_DIM)
-                            .monospace(),
-                    );
-                    if ui
-                        .add(
-                            egui::Label::new(egui::RichText::new(t.title.clone()).size(12.5).color(TEXT_DIM))
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text("Play this one again.")
-                        .clicked()
-                    {
-                        jump = Some(i);
-                    }
-                    ui.label(
-                        egui::RichText::new(self.cat.artist_name(t.artist_id).to_string())
-                            .size(11.5)
-                            .color(TEXT_DIM),
-                    );
-                });
-            }
-            for id in played {
-                if let Some(t) = self.cat.tracks.get(id) {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("played")
-                                .size(10.5)
-                                .color(TEXT_DIM),
-                        );
-                        ui.label(
-                            egui::RichText::new(t.title.clone())
-                                .size(12.5)
-                                .color(TEXT_DIM),
-                        );
-                        ui.label(
-                            egui::RichText::new(self.cat.artist_name(t.artist_id).to_string())
-                                .size(11.5)
-                                .color(TEXT_DIM),
-                        );
-                    });
+            for (i, id) in before.iter().copied() {
+                if self.queue_previous_row(ui, Some(i), id) {
+                    jump = Some(i);
                 }
             }
+            for id in played {
+                if id < self.cat.tracks.len() {
+                    self.queue_previous_row(ui, None, id);
+                }
+            }
+            ui.add_space(theme::GAP_SECTION);
         });
 
         if let Some((i, by)) = moved {
@@ -7047,6 +6972,553 @@ impl ResonanceApp {
             self.queue_jump(i);
         }
     }
+
+    /// The queue with nothing in it: the original's own empty-state lines
+    /// (`player_history_empty_title` = "Nothing here yet." and
+    /// `error_message_end_of_playlist` = "Nothing else is queued up"), in a card
+    /// with the two places a track can be queued from.
+    fn queue_empty_state(&mut self, ui: &mut egui::Ui, width: f32) {
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(width - 2.0 * theme::CARD_PADDING);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::CARD_PADDING;
+                queue_empty_mark(ui);
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new("Nothing here yet.")
+                            .size(theme::SIZE_ROW_TITLE)
+                            .color(TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Nothing else is queued up — play something from a shelf, or use a row's menu to add it here.",
+                        )
+                        .size(theme::SIZE_CAPTION)
+                        .color(TEXT_DIM),
+                    );
+                    ui.add_space(theme::GAP_M);
+                    ui.horizontal(|ui| {
+                        // The same move as the side bar's entries.
+                        if ui
+                            .button("Browse Discover")
+                            .on_hover_text("Its shelves: play a record or a track, and it is queued here.")
+                            .clicked()
+                        {
+                            self.view = View::Discover;
+                            self.open_album = None;
+                        }
+                        if ui
+                            .button("Open Library")
+                            .on_hover_text("A row's menu there has \"Play next\" and \"Add to play queue\".")
+                            .clicked()
+                        {
+                            self.view = View::Library;
+                            self.open_album = None;
+                        }
+                    });
+                });
+            });
+        });
+    }
+
+    /// One upcoming row, or the current one: its place, a play mark that is also
+    /// the jump button, the cover, the title over its artist and record, and the
+    /// row's buttons — up, down, out, and its menu — at the right end. The whole
+    /// row answers a right-click or a held button with its menu, like every
+    /// other track row.
+    fn queue_row(&mut self, ui: &mut egui::Ui, row: &QueueRowView, len: usize) -> QueueRowOutcome {
+        let mut out = QueueRowOutcome::default();
+        let height = if row.current { 52.0 } else { 44.0 };
+        let (rect, bg) = queue_row_surface(ui, height, row.current);
+        self.row_gesture(ui, &bg, MenuTarget::Track { id: row.id }, &row.title);
+
+        let mut rui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(egui::vec2(theme::GAP_L, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        rui.spacing_mut().item_spacing.x = theme::GAP_M;
+        let place = match row.index {
+            Some(i) => format!("{:>3}", i + 1),
+            None => "   ".to_string(),
+        };
+        rui.add(
+            egui::Label::new(
+                egui::RichText::new(place)
+                    .size(theme::SIZE_CAPTION)
+                    .color(TEXT_DIM)
+                    .monospace(),
+            )
+            .selectable(false),
+        );
+        if queue_play_mark(&mut rui, row.mark, !row.current) {
+            out.jump = true;
+        }
+        let side = if row.current { 36.0 } else { 32.0 };
+        art(&mut rui, &self.covers, egui::vec2(side, side), row.album_id, false, row.cover.as_deref());
+
+        let mut menu_at: Option<egui::Pos2> = None;
+        rui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // Up, down and out work on a place in the queue; a track playing
+            // from outside the queue has only its menu.
+            let menu = queue_icon_button(ui, QueueRowAction::Menu, true);
+            if menu.clicked() {
+                menu_at = Some(menu.rect.left_bottom());
+            }
+            if let Some(i) = row.index {
+                let (up, down) = queue_row_moves(i, len);
+                if queue_icon_button(ui, QueueRowAction::Remove, true).clicked() {
+                    out.removed = true;
+                }
+                if queue_icon_button(ui, QueueRowAction::Down, down).clicked() {
+                    out.moved = Some(1);
+                }
+                if queue_icon_button(ui, QueueRowAction::Up, up).clicked() {
+                    out.moved = Some(-1);
+                }
+            }
+            ui.add_space(theme::GAP_M);
+            ui.label(
+                egui::RichText::new(&row.meta)
+                    .size(theme::SIZE_SMALL)
+                    .color(if row.meta_accent { QUEUE_ACCENT_TEXT } else { TEXT_DIM })
+                    .monospace(),
+            );
+            if row.suggested {
+                ui.add_space(theme::GAP_XS);
+                queue_chip(ui, "suggested");
+            }
+            ui.add_space(theme::GAP_S);
+
+            // The title over its artist and record, cut with "…" when the
+            // window is narrow; the whole block is the click that plays it.
+            let w = ui.available_width().max(40.0);
+            let title_size = if row.current { theme::SIZE_ROW_TITLE } else { theme::SIZE_LEAD };
+            let mut title = egui::RichText::new(&row.title).size(title_size).color(TEXT);
+            if row.current {
+                title = title.strong();
+            }
+            let title = egui::WidgetText::from(title).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                w,
+                egui::TextStyle::Body,
+            );
+            let sub = egui::WidgetText::from(
+                egui::RichText::new(&row.subtitle)
+                    .size(if row.current { theme::SIZE_BODY } else { theme::SIZE_CAPTION })
+                    .color(TEXT_DIM),
+            )
+            .into_galley(ui, Some(egui::TextWrapMode::Truncate), w, egui::TextStyle::Body);
+            let block_h = title.size().y + 2.0 + sub.size().y;
+            // Clicked, not a keyboard stop: the play mark beside it is the
+            // same jump, and is one.
+            let sense = if row.current {
+                egui::Sense::hover()
+            } else {
+                egui::Sense {
+                    click: true,
+                    drag: false,
+                    focusable: false,
+                }
+            };
+            let (block, resp) = ui.allocate_exact_size(egui::vec2(w, block_h), sense);
+            let top = block.left_top();
+            ui.painter().galley(top, title, TEXT);
+            ui.painter()
+                .galley(egui::pos2(top.x, block.bottom() - sub.size().y), sub, TEXT_DIM);
+            if !row.current {
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let resp = resp.on_hover_text("Click to play this queue item now.");
+                if resp.clicked() {
+                    out.jump = true;
+                }
+                self.row_gesture(ui, &resp, MenuTarget::Track { id: row.id }, &row.title);
+            }
+        });
+        if let Some(at) = menu_at {
+            self.open_menu(MenuTarget::Track { id: row.id }, row.title.clone(), at);
+        }
+        out
+    }
+
+    /// One row of the "Previous" group. A row still in the queue (`place`) is
+    /// played again by a click anywhere on it; a track the queue has already
+    /// given up (`queue_played`) is marked "played" and offers its menu.
+    /// Answers whether the row was clicked.
+    fn queue_previous_row(&mut self, ui: &mut egui::Ui, place: Option<usize>, id: usize) -> bool {
+        let t = &self.cat.tracks[id];
+        let title = t.title.clone();
+        let artist = self.cat.artist_name(t.artist_id).to_string();
+        // A row that can be played again is a keyboard stop of its own; a
+        // "played" row only answers its menu.
+        let (rect, resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 26.0),
+            egui::Sense {
+                click: true,
+                drag: false,
+                focusable: place.is_some(),
+            },
+        );
+        if place.is_some() {
+            queue_name_button(&resp, true, &format!("Play again: {title}"));
+            queue_focus_ring(ui, &resp, theme::RADIUS_SMALL);
+        }
+        if place.is_some() && ui.rect_contains_pointer(rect) {
+            ui.painter()
+                .rect_filled(rect, egui::Rounding::same(theme::RADIUS_SMALL), theme::HOVER_FILL);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let mut rui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(egui::vec2(theme::GAP_L, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        rui.spacing_mut().item_spacing.x = theme::GAP_M;
+        let lead = match place {
+            Some(i) => egui::RichText::new(format!("{:>3}", i + 1))
+                .size(theme::SIZE_CAPTION)
+                .monospace(),
+            None => egui::RichText::new("played").size(theme::SIZE_XSMALL),
+        };
+        // One column for the place and for "played", so every title starts at
+        // the same x.
+        rui.allocate_ui_with_layout(
+            egui::vec2(40.0, 26.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| ui.add(egui::Label::new(lead.color(TEXT_DIM)).selectable(false)),
+        );
+        rui.add(
+            egui::Label::new(
+                egui::RichText::new(title.clone())
+                    .size(theme::SIZE_BODY_LARGE)
+                    .color(TEXT_DIM),
+            )
+            .selectable(false)
+            .truncate(),
+        );
+        rui.add(
+            egui::Label::new(
+                egui::RichText::new(artist)
+                    .size(theme::SIZE_CAPTION)
+                    .color(TEXT_DIM),
+            )
+            .selectable(false)
+            .truncate(),
+        );
+        self.row_gesture(ui, &resp, MenuTarget::Track { id }, &title);
+        match place {
+            Some(_) => resp.on_hover_text("Play this one again.").clicked(),
+            None => false,
+        }
+    }
+}
+
+/// The widest the queue page's rows and controls grow.
+const QUEUE_MAX_WIDTH: f32 = 960.0;
+
+/// The accent blue for small text on the queue page (the status line, the
+/// "buffering…" note, the "suggested" tag). `ACCENT` and `ACCENT_DIM` are about
+/// 3.7–3.9:1 on the panels, short of WCAG AA's 4.5:1 for text this size; this
+/// lighter step of the same blue clears it on every queue surface (`tests`).
+/// The same value as the desktop shell's `ACCENT_TEXT`.
+const QUEUE_ACCENT_TEXT: egui::Color32 = egui::Color32::from_rgb(0x5A, 0xA4, 0xFF);
+
+/// The line beside the queue's transport buttons: the place of what is
+/// playing, or how many items there are when nothing in the queue plays.
+pub fn queue_count_line(position: Option<usize>, total: usize) -> String {
+    match position {
+        Some(p) => format!("item {} of {total}", p + 1),
+        None => format!("{total} item{}", if total == 1 { "" } else { "s" }),
+    }
+}
+
+/// Whether the row at `index` of a queue `len` long can move up and down —
+/// the same rule `move_queue_entry` follows, asked before the button is drawn so
+/// a move that would do nothing is shown disabled.
+pub fn queue_row_moves(index: usize, len: usize) -> (bool, bool) {
+    if index >= len {
+        return (false, false);
+    }
+    (index > 0, index + 1 < len)
+}
+
+/// The buttons at the end of a queue row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum QueueRowAction {
+    Up,
+    Down,
+    Remove,
+    Menu,
+}
+
+impl QueueRowAction {
+    #[cfg(test)]
+    pub const ALL: [QueueRowAction; 4] = [
+        QueueRowAction::Up,
+        QueueRowAction::Down,
+        QueueRowAction::Remove,
+        QueueRowAction::Menu,
+    ];
+
+    /// The button's name for a screen reader: the phone's content descriptions
+    /// for the same four buttons.
+    pub fn label(self) -> &'static str {
+        match self {
+            QueueRowAction::Up => "Move up",
+            QueueRowAction::Down => "Move down",
+            QueueRowAction::Remove => "Remove from queue",
+            QueueRowAction::Menu => "More options",
+        }
+    }
+
+    /// The tooltip, in the desktop's own words.
+    pub fn hint(self) -> &'static str {
+        match self {
+            QueueRowAction::Up => "Move up (a drag does this on the phone: \"Drag queue item\")",
+            QueueRowAction::Down => "Move down",
+            QueueRowAction::Remove => "Take it out of the queue",
+            QueueRowAction::Menu => {
+                "The row's own menu: the release it came from, its artist, and the queue actions."
+            }
+        }
+    }
+
+    /// The tooltip while the button cannot do anything.
+    fn disabled_hint(self) -> &'static str {
+        match self {
+            QueueRowAction::Up => "Already first in the queue.",
+            QueueRowAction::Down => "Already last in the queue.",
+            _ => "",
+        }
+    }
+}
+
+/// What one queue row shows.
+struct QueueRowView {
+    /// The row's place in the queue; `None` for a track playing from outside
+    /// the queue.
+    index: Option<usize>,
+    id: usize,
+    title: String,
+    /// "artist — record".
+    subtitle: String,
+    /// The length, or "position / length" on the current row.
+    meta: String,
+    /// `meta` is the "buffering…" note.
+    meta_accent: bool,
+    cover: Option<String>,
+    album_id: usize,
+    suggested: bool,
+    mark: Mark,
+    current: bool,
+}
+
+/// What was asked of one queue row this frame.
+#[derive(Default)]
+struct QueueRowOutcome {
+    jump: bool,
+    moved: Option<isize>,
+    removed: bool,
+}
+
+/// A queue row's surface: `height` points of the full width, filled (the
+/// current row lighter, with the accent bar at its left edge; another row
+/// lighter while the pointer is on it). It answers clicks — a right-click or a
+/// held button opens the row's menu — and is allocated before anything drawn
+/// on it, so those take their own clicks first. It is no keyboard stop: Enter
+/// on it would do nothing, and its buttons are the stops.
+fn queue_row_surface(ui: &mut egui::Ui, height: f32, current: bool) -> (egui::Rect, egui::Response) {
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense {
+            click: true,
+            drag: false,
+            focusable: false,
+        },
+    );
+    let fill = if current {
+        PANEL_HI
+    } else if ui.rect_contains_pointer(rect) {
+        theme::HOVER_FILL
+    } else {
+        PANEL
+    };
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(theme::RADIUS_SMALL), fill);
+    if current {
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(rect.min, egui::vec2(3.0, height)),
+            egui::Rounding {
+                nw: theme::RADIUS_SMALL,
+                sw: theme::RADIUS_SMALL,
+                ne: 0.0,
+                se: 0.0,
+            },
+            ACCENT,
+        );
+    }
+    (rect, resp)
+}
+
+/// A group's title and how many rows it has.
+fn queue_group_label(ui: &mut egui::Ui, text: &str, count: usize) {
+    ui.horizontal(|ui| {
+        ui.label(section(text));
+        ui.label(
+            egui::RichText::new(format!("{count}"))
+                .size(theme::SIZE_CAPTION)
+                .color(TEXT_DIM),
+        );
+    });
+}
+
+/// Give a drawn button its name for a screen reader.
+fn queue_name_button(resp: &egui::Response, enabled: bool, name: &str) {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
+}
+
+/// The ring round a drawn control that has the keyboard focus (Tab).
+fn queue_focus_ring(ui: &egui::Ui, resp: &egui::Response, rounding: f32) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            resp.rect.expand(1.0),
+            egui::Rounding::same(rounding),
+            egui::Stroke::new(2.0_f32, QUEUE_ACCENT_TEXT),
+        );
+    }
+}
+
+/// The row's play mark, which is also its "play this now" button: the state
+/// mark (play, pause, or the turning arc while it is fetched) in a circle that
+/// fills on hover. On the current row it is the mark alone. Answers whether it
+/// was clicked.
+fn queue_play_mark(ui: &mut egui::Ui, mark: Mark, clickable: bool) -> bool {
+    let side = 28.0;
+    let sense = if clickable { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), sense);
+    let lit = clickable && (resp.hovered() || resp.has_focus());
+    if lit {
+        ui.painter().circle_filled(rect.center(), side * 0.5, ACCENT);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let colour = if lit { egui::Color32::WHITE } else { ACCENT };
+    let mut inner = ui.new_child(
+        egui::UiBuilder::new().max_rect(egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0))),
+    );
+    state_mark(&mut inner, 18.0, mark, colour);
+    if !clickable {
+        return false;
+    }
+    queue_name_button(&resp, true, "Play now");
+    queue_focus_ring(ui, &resp, side * 0.5);
+    resp.on_hover_text("Click to play this queue item now.").clicked()
+}
+
+/// One of a queue row's buttons: a drawn icon on a 28-point square that lights
+/// on hover, named for a screen reader, with its tooltip. A move that cannot
+/// happen is drawn faint and says why.
+fn queue_icon_button(ui: &mut egui::Ui, action: QueueRowAction, enabled: bool) -> egui::Response {
+    let side = 28.0;
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), sense);
+    queue_name_button(&resp, enabled, action.label());
+    let lit = enabled && (resp.hovered() || resp.has_focus());
+    let p = ui.painter();
+    if lit {
+        p.rect_filled(
+            rect,
+            egui::Rounding::same(theme::RADIUS_SMALL),
+            egui::Color32::from_rgba_unmultiplied(0xE8, 0xEC, 0xF2, 24),
+        );
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let colour = if !enabled {
+        TEXT_DIM.gamma_multiply(0.35)
+    } else if lit && action == QueueRowAction::Remove {
+        theme::ERROR_TEXT
+    } else if lit {
+        TEXT
+    } else if action == QueueRowAction::Menu {
+        QUEUE_ACCENT_TEXT
+    } else {
+        TEXT_DIM
+    };
+    let c = rect.center();
+    let stroke = egui::Stroke::new(1.8_f32, colour);
+    match action {
+        QueueRowAction::Up | QueueRowAction::Down => {
+            let dy = if action == QueueRowAction::Up { 2.5 } else { -2.5 };
+            p.add(egui::Shape::line(
+                vec![
+                    egui::pos2(c.x - 5.0, c.y + dy),
+                    egui::pos2(c.x, c.y - dy),
+                    egui::pos2(c.x + 5.0, c.y + dy),
+                ],
+                stroke,
+            ));
+        }
+        QueueRowAction::Remove => {
+            let r = 4.5;
+            p.line_segment([c + egui::vec2(-r, -r), c + egui::vec2(r, r)], stroke);
+            p.line_segment([c + egui::vec2(-r, r), c + egui::vec2(r, -r)], stroke);
+        }
+        QueueRowAction::Menu => {
+            for dy in [-5.0, 0.0, 5.0] {
+                p.circle_filled(c + egui::vec2(0.0, dy), 1.7, colour);
+            }
+        }
+    }
+    queue_focus_ring(ui, &resp, theme::RADIUS_SMALL);
+    if enabled {
+        resp.on_hover_text(action.hint())
+    } else {
+        resp.on_hover_text(action.disabled_hint())
+    }
+}
+
+/// A small outlined tag, such as "suggested" on a row For you queued.
+fn queue_chip(ui: &mut egui::Ui, text: &str) {
+    let galley = egui::WidgetText::from(
+        egui::RichText::new(text)
+            .size(theme::SIZE_XSMALL)
+            .color(QUEUE_ACCENT_TEXT),
+    )
+    .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+    let pad = egui::vec2(theme::GAP_S, 2.0);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + pad * 2.0, egui::Sense::hover());
+    ui.painter().rect_stroke(
+        rect,
+        egui::Rounding::same(rect.height() * 0.5),
+        egui::Stroke::new(1.0_f32, QUEUE_ACCENT_TEXT.gamma_multiply(0.5)),
+    );
+    ui.painter().galley(rect.min + pad, galley, QUEUE_ACCENT_TEXT);
+}
+
+/// The empty queue's mark: three lines of a list, the last one short, and a
+/// play triangle — drawn, like the other marks, rather than shipped.
+fn queue_empty_mark(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.circle_filled(rect.center(), 22.0, PANEL_HI);
+    let stroke = egui::Stroke::new(2.0_f32, TEXT_DIM);
+    let x0 = rect.left() + 12.0;
+    for (k, len) in [(0.0, 20.0), (1.0, 20.0), (2.0, 10.0)] {
+        let y = rect.top() + 15.0 + k * 7.0;
+        p.line_segment([egui::pos2(x0, y), egui::pos2(x0 + len, y)], stroke);
+    }
+    let t = egui::pos2(x0 + 14.0, rect.top() + 29.0);
+    p.add(egui::Shape::convex_polygon(
+        vec![t + egui::vec2(0.0, -4.0), t + egui::vec2(0.0, 4.0), t + egui::vec2(6.5, 0.0)],
+        ACCENT,
+        egui::Stroke::NONE,
+    ));
+}
+
+impl ResonanceApp {
 
     /// The artist page: who this is, everything of theirs the catalogue holds, and
     /// one way back. It exists because the person asked to be able to reach the
@@ -9459,6 +9931,195 @@ mod tests {
         assert!(!long_press_fires(Some(down_at), down_at + 0.4, false));
         // And with no button down at all there is nothing to fire.
         assert!(!long_press_fires(None, down_at + 5.0, true));
+    }
+
+    /// A queue row's move buttons say before they are pressed whether they can do
+    /// anything: the first row has nothing above it and the last nothing below,
+    /// so those buttons are drawn disabled instead of doing nothing. The answer
+    /// must agree with the move itself (`move_queue_entry`) for every row.
+    #[test]
+    fn a_queue_row_can_move_only_where_there_is_a_row_to_swap_with() {
+        assert_eq!(queue_row_moves(0, 3), (false, true));
+        assert_eq!(queue_row_moves(1, 3), (true, true));
+        assert_eq!(queue_row_moves(2, 3), (true, false));
+        assert_eq!(queue_row_moves(0, 1), (false, false));
+        assert_eq!(queue_row_moves(0, 0), (false, false));
+        assert_eq!(queue_row_moves(5, 3), (false, false));
+        for len in 0..5usize {
+            for i in 0..6usize {
+                let (up, down) = queue_row_moves(i, len);
+                for (by, allowed) in [(-1isize, up), (1, down)] {
+                    let mut queue: Vec<usize> = (0..len).collect();
+                    let mut flags = vec![false; len];
+                    assert_eq!(
+                        move_queue_entry(&mut queue, &mut flags, i, by),
+                        allowed,
+                        "row {i} of {len}, by {by}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every button on a queue row has a name a screen reader can read (the
+    /// phone's own content descriptions) and keeps the tooltip the desktop
+    /// already had, provenance and all.
+    #[test]
+    fn queue_row_buttons_are_named_and_keep_their_tooltips() {
+        let names: Vec<&str> = QueueRowAction::ALL.iter().map(|a| a.label()).collect();
+        assert_eq!(names, ["Move up", "Move down", "Remove from queue", "More options"]);
+        assert_eq!(
+            QueueRowAction::Up.hint(),
+            "Move up (a drag does this on the phone: \"Drag queue item\")"
+        );
+        assert_eq!(QueueRowAction::Down.hint(), "Move down");
+        assert_eq!(QueueRowAction::Remove.hint(), "Take it out of the queue");
+        assert_eq!(
+            QueueRowAction::Menu.hint(),
+            "The row's own menu: the release it came from, its artist, and the queue actions."
+        );
+    }
+
+    /// Draw one queue row's surface with its four buttons over it, as the queue
+    /// page does, and feed the window `events`. Answers the surface's response
+    /// and the buttons' (up, down, remove, menu).
+    fn queue_row_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        up_enabled: bool,
+    ) -> (egui::Response, Vec<egui::Response>) {
+        let mut out = None;
+        let input = egui::RawInput {
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 400.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let (rect, surface) = queue_row_surface(ui, 44.0, false);
+                let mut row = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                );
+                let buttons = vec![
+                    queue_icon_button(&mut row, QueueRowAction::Menu, true),
+                    queue_icon_button(&mut row, QueueRowAction::Remove, true),
+                    queue_icon_button(&mut row, QueueRowAction::Down, true),
+                    queue_icon_button(&mut row, QueueRowAction::Up, up_enabled),
+                ];
+                out = Some((surface, buttons));
+            });
+        });
+        out.expect("drawn")
+    }
+
+    fn click_at(at: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// A click on a row's button is the button's, not the row's, although the
+    /// row under it answers clicks too (its right-click menu); and a move that
+    /// cannot happen takes no click at all.
+    #[test]
+    fn a_queue_row_button_takes_its_own_click_and_a_disabled_one_none() {
+        let ctx = egui::Context::default();
+        let (_, buttons) = queue_row_frame(&ctx, vec![], true);
+        let remove = buttons[1].rect.center();
+        queue_row_frame(&ctx, vec![egui::Event::PointerMoved(remove)], true);
+        queue_row_frame(&ctx, vec![click_at(remove, true)], true);
+        let (surface, buttons) = queue_row_frame(&ctx, vec![click_at(remove, false)], true);
+        assert!(buttons[1].clicked(), "the remove button was clicked");
+        assert!(!surface.clicked(), "the row did not take the button's click");
+
+        let ctx = egui::Context::default();
+        let (_, buttons) = queue_row_frame(&ctx, vec![], false);
+        let up = buttons[3].rect.center();
+        queue_row_frame(&ctx, vec![egui::Event::PointerMoved(up)], false);
+        queue_row_frame(&ctx, vec![click_at(up, true)], false);
+        let (_, buttons) = queue_row_frame(&ctx, vec![click_at(up, false)], false);
+        assert!(!buttons[3].clicked(), "a disabled move does nothing");
+    }
+
+    /// Tab walks the row's buttons, not the row's surface (which has nothing to
+    /// do on Enter), and Enter on a focused button presses it.
+    #[test]
+    fn tab_reaches_a_queue_row_button_and_enter_presses_it() {
+        let ctx = egui::Context::default();
+        queue_row_frame(&ctx, vec![], true);
+        let (surface, buttons) = queue_row_frame(&ctx, vec![key(egui::Key::Tab)], true);
+        assert!(!surface.has_focus(), "the row surface is not a stop on the way");
+        assert!(
+            buttons.iter().any(|b| b.has_focus()),
+            "the first Tab lands on one of the row's buttons"
+        );
+        let focused = buttons.iter().position(|b| b.has_focus()).expect("focused");
+        let (_, buttons) = queue_row_frame(&ctx, vec![key(egui::Key::Enter)], true);
+        assert!(buttons[focused].clicked(), "Enter presses the focused button");
+    }
+
+    /// The count beside the transport buttons reads the same as before.
+    #[test]
+    fn the_queue_count_line_names_the_place_or_the_size() {
+        assert_eq!(queue_count_line(Some(2), 8), "item 3 of 8");
+        assert_eq!(queue_count_line(None, 8), "8 items");
+        assert_eq!(queue_count_line(None, 1), "1 item");
+        assert_eq!(queue_count_line(None, 0), "0 items");
+    }
+
+    /// WCAG 2.x contrast ratio of two opaque colours.
+    fn wcag_contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+        fn channel(c: u8) -> f32 {
+            let c = c as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        fn luminance(c: egui::Color32) -> f32 {
+            0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+        }
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    /// The queue page's small text reaches WCAG AA (4.5:1) on every surface it
+    /// is drawn on. The accent blue it used for the status line and the
+    /// "suggested" tag does not, which is why those are drawn in
+    /// `QUEUE_ACCENT_TEXT` now; "Clear play queue" is drawn in `ERROR_TEXT`.
+    #[test]
+    fn queue_text_colours_reach_wcag_aa() {
+        assert!((wcag_contrast(egui::Color32::BLACK, egui::Color32::WHITE) - 21.0).abs() < 0.01);
+        for surface in [BG, PANEL, PANEL_HI, theme::HOVER_FILL] {
+            for (name, text) in [
+                ("QUEUE_ACCENT_TEXT", QUEUE_ACCENT_TEXT),
+                ("TEXT_DIM", TEXT_DIM),
+                ("TEXT", TEXT),
+                ("ERROR_TEXT", theme::ERROR_TEXT),
+            ] {
+                let ratio = wcag_contrast(text, surface);
+                assert!(ratio >= 4.5, "{name} on {surface:?} is only {ratio:.2}:1");
+            }
+        }
+        assert!(wcag_contrast(ACCENT_DIM, PANEL) < 4.5);
+        assert!(wcag_contrast(ACCENT, PANEL) < 4.5);
     }
 
     /// The queue the person asked for: an entry can be moved up and down, and its
