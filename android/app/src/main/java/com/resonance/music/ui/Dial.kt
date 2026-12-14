@@ -10,21 +10,28 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -117,6 +125,7 @@ private const val DIAL_HINT =
  * away by accident with a thumb. Every step of a gesture answers with a tap of
  * haptics, so the wheel feels like something in the hand rather than a picture.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlbumDial(
     albums: List<AlbumSuggestion>,
@@ -470,7 +479,7 @@ fun AlbumDial(
         Text(
             chosen.artist,
             color = Palette.textDim,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -481,21 +490,25 @@ fun AlbumDial(
                 "${chosen.trackCount} track${if (chosen.trackCount == 1) "" else "s"}"
             ).joinToString(" · "),
             color = Palette.textDim,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             maxLines = 1
         )
         Spacer(Modifier.height(6.dp))
         Text(
             chosen.reasons.firstOrNull().orEmpty(),
             color = if (chosen.exploratory) Palette.accentSoft else Palette.textDim,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(6.dp))
+        // wraps onto a second line on a narrow phone rather than squeezing the
+        // last action into two lines of its own
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
             PillAction("Play album", filled = true) {
                 press()
                 onPlay(chosen)
@@ -509,19 +522,20 @@ fun AlbumDial(
             // should just be a button").
             PillAction("Replace suggestion") { waveOff(index, chosen, albums.size, 1f) }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             DIAL_HINT,
-            color = Palette.textDim.copy(alpha = 0.7f),
-            fontSize = 10.sp,
+            color = Palette.textDim,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         // Step round the ring without a swipe: the same selection the sleeves
         // give, for one-handed use and for anyone who cannot hit a sleeve.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             StepButton("‹", "Previous album") {
                 tick()
@@ -529,7 +543,7 @@ fun AlbumDial(
             }
             Text(
                 "${index + 1} of ${albums.size}",
-                color = Palette.textDim, fontSize = 11.sp
+                color = Palette.textDim, fontSize = 12.sp
             )
             StepButton("›", "Next album") {
                 tick()
@@ -594,15 +608,16 @@ private fun DrawScope.flyAway(
     }
 }
 
-/** One chevron of the dial's stepper. */
+/** One chevron of the dial's stepper: a full [MinTouchTarget] round button,
+ *  announced as a button with its label. */
 @Composable
 private fun StepButton(glyph: String, label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(38.dp)
+            .size(MinTouchTarget)
             .clip(RoundedCornerShape(50))
             .background(Palette.surfaceHigh)
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
@@ -610,22 +625,39 @@ private fun StepButton(glyph: String, label: String, onClick: () -> Unit) {
     }
 }
 
-/** A compact filled/outline action, used by the dial and the shelf cards. */
+/**
+ * A compact filled/outline action, used by the dial and the shelf cards.
+ *
+ * The pill that is drawn stays compact, but what a thumb can press around it is
+ * a full [MinTouchTarget] tall (Material's 48dp), and it is announced as a
+ * button. The press ripple stays inside the pill's own shape.
+ */
 @Composable
 fun PillAction(text: String, filled: Boolean = false, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (filled) Palette.accent else Palette.surfaceHigh)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .heightIn(min = MinTouchTarget)
+            .widthIn(min = MinTouchTarget)
+            .clickable(interactionSource = press, indication = null, role = Role.Button) { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text,
-            color = if (filled) Color.White else Palette.textDim,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (filled) Palette.accent else Palette.surfaceHigh)
+                .indication(press, ripple())
+                .heightIn(min = 36.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text,
+                color = if (filled) Color.White else Palette.textDim,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
     }
 }
 
@@ -666,7 +698,7 @@ fun AlbumCard(
                         .background(Color.Black.copy(alpha = 0.62f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("NEW", color = Palette.accentSoft, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("NEW", color = Palette.accentSoft, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -707,20 +739,21 @@ fun AlbumCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PillAction("Play", filled = true) { onPlay() }
             PillAction("Open") { onOpen() }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Replace suggestion",
-            color = Palette.textDim.copy(alpha = 0.75f),
-            fontSize = 10.sp,
-            modifier = Modifier
+        // a quiet text action, but a full-height target announced as a button
+        Box(
+            Modifier
+                .heightIn(min = MinTouchTarget)
                 .clip(RoundedCornerShape(50))
-                .clickable { onWaveAway() }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+                .clickable(role = Role.Button) { onWaveAway() }
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text("Replace suggestion", color = Palette.textDim, fontSize = 12.sp)
+        }
     }
 }
