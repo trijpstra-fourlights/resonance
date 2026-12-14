@@ -862,8 +862,9 @@ impl ResonanceApp {
         // that renders nothing.
         if let Some(address) = start_return {
             match app.finish_pasted_signin(&address) {
-                Ok(note) => {
+                Ok((tone, note)) => {
                     app.qobuz_note = note;
+                    app.qobuz_note_tone = tone;
                     app.view = View::Account;
                 }
                 Err(e) => {
@@ -4362,14 +4363,14 @@ impl ResonanceApp {
         }
     }
 
-    /// Run whatever the sign-in form asked for. Shared by the gate and the
-    /// Account screen, so the two can never drift apart.
     /// Set the sign-in status line and whether it reports a failure.
     fn note(&mut self, tone: crate::account_ui::Tone, text: impl Into<String>) {
         self.qobuz_note = text.into();
         self.qobuz_note_tone = tone;
     }
 
+    /// Run whatever the sign-in form asked for. Shared by the gate and the
+    /// Account screen, so the two can never drift apart.
     fn apply_signin(
         &mut self,
         flags: SignInFlags,
@@ -4628,8 +4629,8 @@ impl ResonanceApp {
         }
         if flags.paste_login {
             match self.finish_pasted_signin(&paste_url) {
-                Ok(note) => {
-                    self.note(Tone::Info, note);
+                Ok((tone, note)) => {
+                    self.note(tone, note);
                     paste_url.clear();
                 }
                 Err(e) => self.note(Tone::Failed, e),
@@ -4641,6 +4642,25 @@ impl ResonanceApp {
         self.paste_url = paste_url;
     }
 
+    /// The status line a sign-in from a pasted (or handed-over) address ends on:
+    /// a session that could not be saved is a partial failure, as it is on the
+    /// browser and password routes.
+    fn pasted_signin_note(saved: &Result<std::path::PathBuf, String>) -> (Tone, String) {
+        match saved {
+            Ok(p) => (
+                Tone::Info,
+                format!(
+                    "signed in from the pasted address — session saved to {}",
+                    p.display()
+                ),
+            ),
+            Err(e) => (
+                Tone::Failed,
+                format!("signed in, but the session could not be saved: {e}"),
+            ),
+        }
+    }
+
     /// Finish a sign-in from an address the person pasted: the case the loopback
     /// listener cannot serve, i.e. the browser that finished the sign-in is on a
     /// different machine than this one. The browser round-trip works on every
@@ -4648,7 +4668,7 @@ impl ResonanceApp {
     /// The address is read by `parse_callback`, so
     /// any shape Qobuz leaves in the address bar works, and the code is swapped
     /// for a token exactly as the listener's path does.
-    fn finish_pasted_signin(&mut self, raw: &str) -> Result<String, String> {
+    fn finish_pasted_signin(&mut self, raw: &str) -> Result<(Tone, String), String> {
         let cb = qobuz::parse_callback(raw)?;
         if let Some(err) = &cb.error {
             return Err(match &cb.error_description {
@@ -4693,13 +4713,7 @@ impl ResonanceApp {
             session.user_id = id;
             session.plan = plan;
         }
-        let note = match session.save() {
-            Ok(p) => format!(
-                "signed in from the pasted address — session saved to {}",
-                p.display()
-            ),
-            Err(e) => format!("signed in, but the session could not be saved: {e}"),
-        };
+        let note = Self::pasted_signin_note(&session.save());
         self.qobuz = Some(session);
         self.pending = None;
         Ok(note)
@@ -8849,9 +8863,9 @@ impl ResonanceApp {
             return;
         };
         match self.finish_pasted_signin(&address) {
-            Ok(note) => {
+            Ok((tone, note)) => {
                 self.note(
-                    Tone::Info,
+                    tone,
                     format!("{note} · handed over by the browser that finished the sign-in"),
                 );
             }
@@ -9663,6 +9677,23 @@ impl ResonanceApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sign-in from a pasted address that could not keep its session is a
+    /// partial failure, coloured like the same outcome of the browser and
+    /// password routes; a saved session is good news.
+    #[test]
+    fn a_pasted_sign_in_that_could_not_be_saved_reads_as_a_failure() {
+        let saved: Result<std::path::PathBuf, String> = Ok("/x/qobuz.json".into());
+        let (tone, text) = ResonanceApp::pasted_signin_note(&saved);
+        assert_eq!(tone, Tone::Info);
+        assert_eq!(
+            text,
+            "signed in from the pasted address — session saved to /x/qobuz.json"
+        );
+        let (tone, text) = ResonanceApp::pasted_signin_note(&Err("disk full".to_string()));
+        assert_eq!(tone, Tone::Failed);
+        assert_eq!(text, "signed in, but the session could not be saved: disk full");
+    }
 
     /// The long press the person asked for: half a second with the button down on
     /// a row opens its menu, and nothing else does — a quick click is a click, and
