@@ -914,8 +914,11 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = Palette.textDim) },
             trailingIcon = {
                 if (model.query.isNotEmpty()) {
-                    IconButton(onClick = { model.onQueryChange("") }) {
-                        Icon(Icons.Filled.Clear, null, tint = Palette.textDim)
+                    IconButton(
+                        onClick = { model.onQueryChange("") },
+                        modifier = Modifier.size(MinTouchTarget)
+                    ) {
+                        Icon(Icons.Filled.Clear, "Clear search", tint = Palette.textDim)
                     }
                 }
             },
@@ -932,59 +935,69 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.submitSearch() })
         )
-        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${model.results.hits.size} in your library",
-                color = Palette.textDim, fontSize = 10.sp
+                color = Palette.textDim, fontSize = 12.sp
             )
             if (model.remoteSearching) {
                 Spacer(Modifier.width(8.dp))
-                Text("asking Qobuz…", color = Palette.accentSoft, fontSize = 10.sp)
-            }
-            model.remoteError?.let {
-                Spacer(Modifier.width(8.dp))
-                Text(it, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+                Text("asking Qobuz…", color = Palette.accentSoft, fontSize = 12.sp)
             }
         }
-        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("All", model.kindFilter == null) { model.chooseKind(null) }
-            Chip("Tracks", model.kindFilter == Kind.TRACK) { model.chooseKind(Kind.TRACK) }
-            Chip("Albums", model.kindFilter == Kind.ALBUM) { model.chooseKind(Kind.ALBUM) }
-            Chip("Artists", model.kindFilter == Kind.ARTIST) { model.chooseKind(Kind.ARTIST) }
+        // A failed Qobuz call, in full and in the warning colour, with the
+        // keyboard's search key beside it as "Retry".
+        model.remoteError?.let {
+            SearchFailed(it, actionLabel = "Retry", onAction = { model.submitSearch() })
+        }
+        Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SearchFilterChip("All", model.kindFilter == null) { model.chooseKind(null) }
+            SearchFilterChip("Tracks", model.kindFilter == Kind.TRACK) { model.chooseKind(Kind.TRACK) }
+            SearchFilterChip("Albums", model.kindFilter == Kind.ALBUM) { model.chooseKind(Kind.ALBUM) }
+            SearchFilterChip("Artists", model.kindFilter == Kind.ARTIST) { model.chooseKind(Kind.ARTIST) }
         }
 
         if (model.query.isBlank()) {
             if (model.recent.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("Recent searches")
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("Recent searches", Modifier.searchHeading())
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { model.clearRecent() }) {
-                        Text("Clear", color = Palette.textDim, fontSize = 11.sp)
+                    TextButton(
+                        onClick = { model.clearRecent() },
+                        modifier = Modifier.searchSpoken("Clear recent searches")
+                    ) {
+                        Text("Clear", color = Palette.accentSoft, fontSize = 13.sp)
                     }
                 }
                 LazyColumn(Modifier.weight(1f)) {
                     items(model.recent) { q ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { model.useRecent(q) }
-                                .padding(vertical = 10.dp),
+                            Modifier.searchResultRow(onClickLabel = "Search again", minHeight = MinTouchTarget) {
+                                model.useRecent(q)
+                            }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Filled.Search, null, tint = Palette.textDim,
-                                modifier = Modifier.size(16.dp)
+                                SearchIcons.recent, null, tint = Palette.textDim,
+                                modifier = Modifier.size(20.dp)
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(q, color = Palette.text, fontSize = 14.sp)
+                            Spacer(Modifier.width(14.dp))
+                            Text(q, color = Palette.text, fontSize = 15.sp)
                         }
                     }
                 }
             } else {
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    "One results page: your library and Qobuz's whole catalogue, merged and " +
-                        "de-duplicated by the same engine the desktop runs. Typos and prefixes " +
-                        "are matched: try “o/i”, “i/o” or “peter gabriel”.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                SearchEmptyState(
+                    icon = SearchIcons.start,
+                    title = "Search your library and Qobuz",
+                    body = {
+                        Text(
+                            "One results page: your library and Qobuz's whole catalogue, merged and " +
+                                "de-duplicated by the same engine the desktop runs. Typos and prefixes " +
+                                "are matched: try “o/i”, “i/o” or “peter gabriel”.",
+                            color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    }
                 )
             }
             return
@@ -993,22 +1006,22 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         val page = model.page
         if (page == null || page.isEmpty) {
             if (model.remoteSearching) {
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
-                        color = Palette.accent
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("Searching Qobuz…", color = Palette.textDim, fontSize = 12.sp)
-                }
+                SearchWaiting("Searching Qobuz…", Modifier.padding(top = 24.dp))
             } else {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Unable to find «${model.query}»",
-                    color = Palette.text, fontSize = 14.sp
+                val filter = model.kindFilter
+                SearchEmptyState(
+                    icon = SearchIcons.nothingFound,
+                    title = "Unable to find «${model.query}»",
+                    body = {
+                        Text(
+                            "Check spelling or use other key words.",
+                            color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    },
+                    // a filter can hide what the other kinds would find
+                    actionLabel = if (filter != null) "Search all kinds" else null,
+                    onAction = { model.chooseKind(null) }
                 )
-                Text("Check spelling or use other key words.", color = Palette.textDim, fontSize = 12.sp)
             }
             return
         }
@@ -1017,6 +1030,7 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         LazyColumn(Modifier.weight(1f)) {
             page.top?.let { top ->
                 item(key = "top-${top.kind}-${top.id}") {
+                    Spacer(Modifier.height(6.dp))
                     TopResultCard(model, top, onOpenAlbum, onOpenArtist)
                 }
             }
@@ -1054,18 +1068,18 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             }
             if (page.stories.isNotEmpty()) {
                 item(key = "stories-header") {
-                    SectionLabel("Magazine")
+                    SectionLabel("Magazine", Modifier.padding(top = 12.dp, bottom = 4.dp).searchHeading())
                 }
                 items(page.stories) { story ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         CoverArt(story.title, 40.dp, radius = 4.dp, cover = story.image)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(story.title, color = Palette.text, fontSize = 13.sp, maxLines = 2)
+                            Text(story.title, color = Palette.text, fontSize = 14.sp, maxLines = 2)
                             val by = listOf(story.authors, story.displayDate)
                                 .filter { it.isNotBlank() }.joinToString(" · ")
                             if (by.isNotBlank()) {
-                                Text(by, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+                                Text(by, color = Palette.textDim, fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     }
@@ -1091,13 +1105,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
             Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel(title)
+            SectionLabel(title, Modifier.searchHeading())
             Spacer(Modifier.width(6.dp))
-            Text("$total", color = Palette.textDim, fontSize = 10.sp)
+            Text("$total", color = Palette.textDim, fontSize = 11.sp)
             Spacer(Modifier.weight(1f))
             if (capped && total > rows.size) {
-                TextButton(onClick = { model.chooseKind(kind) }) {
-                    Text("Show all", color = Palette.accentSoft, fontSize = 11.sp)
+                TextButton(
+                    onClick = { model.chooseKind(kind) },
+                    modifier = Modifier.searchSpoken("Show all ${title.lowercase()}")
+                ) {
+                    Text("Show all", color = Palette.accentSoft, fontSize = 13.sp)
                 }
             }
         }
@@ -1112,14 +1129,22 @@ private fun TopResultCard(
     onOpenAlbum: (Int) -> Unit,
     onOpenArtist: (Int) -> Unit
 ) {
+    // The click sits inside the clip and before the padding, so the whole
+    // card (corners included) ripples and answers a press.
     Column(
         Modifier.fillMaxWidth()
-            .background(Palette.surface, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Palette.surface)
+            .clickable(onClickLabel = searchOpenLabel(row.kind)) {
+                openRow(model, row, onOpenAlbum, onOpenArtist)
+            }
             .padding(12.dp)
-            .clickable { openRow(model, row, onOpenAlbum, onOpenArtist) }
     ) {
-        Text("TOP RESULT", color = Palette.accent, fontSize = 10.sp)
-        Spacer(Modifier.height(6.dp))
+        Text(
+            "TOP RESULT", color = Palette.accentSoft, fontSize = 11.sp,
+            letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             CoverArt(
                 row.title, 76.dp,
@@ -1130,7 +1155,8 @@ private fun TopResultCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     row.title, color = Palette.text, fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2
+                    fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val sub = when (row.kind) {
                     Kind.TRACK -> "${row.artist} · ${row.album}"
@@ -1138,18 +1164,15 @@ private fun TopResultCard(
                     Kind.ARTIST -> "Artist · ${row.genre}"
                     Kind.PLAYLIST -> "Playlist · ${row.artist}"
                 }
-                Text(sub, color = Palette.textDim, fontSize = 12.sp, maxLines = 2)
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.kind.name, color = Palette.accentSoft, fontSize = 10.sp)
-                    if (row.inLibrary) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("in library", color = Palette.accent, fontSize = 10.sp)
-                    }
-                    if (row.hires) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("Hi-Res", color = Palette.accent, fontSize = 10.sp)
-                    }
+                Text(sub, color = Palette.textDim, fontSize = 13.sp, maxLines = 2)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SearchKindBadge(row.kind.name)
+                    if (row.inLibrary) SearchTag("in library")
+                    if (row.hires) SearchTag("Hi-Res")
                 }
             }
         }
@@ -1164,8 +1187,9 @@ private fun ResultRow(
     onOpenArtist: (Int) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp)
-            .clickable { openRow(model, row, onOpenAlbum, onOpenArtist) },
+        Modifier.searchResultRow(onClickLabel = searchOpenLabel(row.kind)) {
+            openRow(model, row, onOpenAlbum, onOpenArtist)
+        }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CoverArt(
@@ -1173,22 +1197,22 @@ private fun ResultRow(
             radius = if (row.kind == Kind.ARTIST) 22.dp else 5.dp,
             cover = row.cover
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    row.title, color = Palette.text, fontSize = 14.sp,
+                    row.title, color = Palette.text, fontSize = 15.sp,
                     fontWeight = FontWeight.Medium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (row.inLibrary) {
                     Spacer(Modifier.width(6.dp))
-                    Text("in library", color = Palette.accent, fontSize = 9.sp)
+                    SearchTag("in library")
                 }
                 if (row.hires) {
                     Spacer(Modifier.width(6.dp))
-                    Text("Hi-Res", color = Palette.accent, fontSize = 9.sp)
+                    SearchTag("Hi-Res")
                 }
             }
             val sub = when {
@@ -1197,11 +1221,14 @@ private fun ResultRow(
                 else -> row.artist
             }
             if (sub.isNotBlank()) {
-                Text(sub, color = Palette.textDim, fontSize = 11.sp, maxLines = 1)
+                Text(
+                    sub, color = Palette.textDim, fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (row.kind == Kind.TRACK) {
-            TextButton(onClick = {
+            SearchPlayButton(row.title) {
                 val local = row.libraryId
                 if (local != null) {
                     model.playSongById(local)
@@ -1209,11 +1236,11 @@ private fun ResultRow(
                     model.openAlbumQid(row.albumId, row.album, row.artist)
                     model.notice = "Opened the release — press play there to start this track."
                 }
-            }) {
-                Text("▶", color = Palette.accentSoft, fontSize = 16.sp)
             }
+        } else {
+            Spacer(Modifier.width(8.dp))
         }
-        Text(row.kind.name, color = Palette.textDim, fontSize = 9.sp)
+        SearchKindBadge(row.kind.name)
     }
 }
 
@@ -2269,60 +2296,88 @@ private fun MenuEntry(
 @Composable
 fun ArtistQScreen(model: AppModel, route: Route.ArtistQ, onBack: () -> Unit) {
     LaunchedEffect(route.qid) { model.loadRemoteArtist(route.qid) }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ back", color = Palette.textDim) }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                route.name.ifBlank { model.remoteArtist?.name ?: "Artist" },
-                color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-        }
-        val genre = model.remoteArtist?.genre?.ifBlank { route.genre } ?: route.genre
-        Text(
-            "· $genre · not in your library yet",
-            color = Palette.textDim, fontSize = 12.sp
-        )
-        if (model.remoteArtistLoading) {
-            Spacer(Modifier.height(16.dp))
+    val name = route.name.ifBlank { model.remoteArtist?.name ?: "Artist" }
+    Column(Modifier.fillMaxSize()) {
+        BackTopBar("Artist", onBack = onBack)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            // the same head as a library artist's page: picture, name, one line
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.accent
-                )
-                Spacer(Modifier.width(10.dp))
-                Text("Asking Qobuz for this artist's releases…", color = Palette.textDim, fontSize = 12.sp)
-            }
-            return
-        }
-        val page = model.remoteArtist
-        if (page == null) {
-            Text("No artist came back.", color = Palette.textDim, fontSize = 12.sp)
-            return
-        }
-        Spacer(Modifier.height(8.dp))
-        SectionLabel("Releases")
-        LazyColumn(Modifier.weight(1f)) {
-            items(page.albums) { a ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable { model.openAlbumQid(a.id, a.title, a.artist) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CoverArt(a.title, 48.dp, radius = 5.dp, cover = a.cover)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.title, color = Palette.text, fontSize = 14.sp, maxLines = 1)
-                        Text(
-                            "${a.artist} · ${a.year} · ${a.tracksCount} tracks",
-                            color = Palette.textDim, fontSize = 11.sp
-                        )
-                    }
-                    Text(a.kindLabel.uppercase(), color = Palette.textDim, fontSize = 9.sp)
+                CoverArt(name, 88.dp, radius = 44.dp, cover = model.remoteArtist?.cover ?: route.cover)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                        color = Palette.text,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.searchHeading()
+                    )
+                    val genre = model.remoteArtist?.genre?.ifBlank { route.genre } ?: route.genre
+                    Text(
+                        listOf(genre, "not in your library yet").filter { it.isNotBlank() }.joinToString(" · "),
+                        color = Palette.textDim, fontSize = 13.sp
+                    )
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            if (model.remoteArtistLoading) {
+                SearchWaiting("Asking Qobuz for this artist's releases…", Modifier.padding(top = 24.dp))
+                return
+            }
+            val page = model.remoteArtist
+            if (page == null) {
+                // the reason itself arrives as the "artist/get failed: …" notice
+                SearchFailed(
+                    "No artist came back.",
+                    actionLabel = "Try again",
+                    onAction = { model.loadRemoteArtist(route.qid) },
+                    modifier = Modifier.padding(top = 16.dp)
+                )
+                return
+            }
+            Row(
+                Modifier.padding(top = 20.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionLabel("Releases", Modifier.searchHeading())
+                Spacer(Modifier.width(6.dp))
+                Text("${page.albums.size}", color = Palette.textDim, fontSize = 11.sp)
+            }
+            if (page.albums.isEmpty()) {
+                Text(
+                    "Qobuz lists no releases for this artist.",
+                    color = Palette.textDim, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(page.albums) { a ->
+                    Row(
+                        Modifier.searchResultRow(onClickLabel = searchOpenLabel(Kind.ALBUM)) {
+                            model.openAlbumQid(a.id, a.title, a.artist)
+                        }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArt(a.title, 48.dp, radius = 5.dp, cover = a.cover)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                a.title, color = Palette.text, fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val tracks = if (a.tracksCount == 1) "1 track" else "${a.tracksCount} tracks"
+                            Text(
+                                "${a.artist} · ${a.year} · $tracks",
+                                color = Palette.textDim, fontSize = 13.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        SearchKindBadge(a.kindLabel.uppercase())
+                    }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
         }
     }
 }
