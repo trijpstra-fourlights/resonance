@@ -10,6 +10,10 @@
 set -e
 
 JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk}
+# Debian and Ubuntu name the same JDK by its architecture.
+if [ ! -d "$JAVA_HOME" ] && [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+fi
 ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 if [ ! -d "$ANDROID_HOME" ] && [ -d /opt/android-sdk ]; then
     ANDROID_HOME=/opt/android-sdk
