@@ -31,6 +31,7 @@ mod rating_prefs;
 mod search;
 mod search_cache;
 mod settings;
+mod shell;
 mod stream;
 mod taste_text;
 mod theme;

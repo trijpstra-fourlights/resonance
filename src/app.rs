@@ -6,6 +6,7 @@ use crate::handoff;
 use crate::qobuz;
 use crate::search::{Hit, Kind, SearchIndex, Sort, FACET_DIMENSIONS};
 use crate::settings::Settings;
+use crate::shell;
 use crate::theme;
 use crate::version::{self, ChangeKind, Tracker};
 use resonance_search::{Candidate, Page as RankPage, Ranked, RemoteGroups};
@@ -341,6 +342,8 @@ pub struct RowMenu {
     pub target: MenuTarget,
     pub title: String,
     pub at: egui::Pos2,
+    /// Opened with the keyboard: the first entry takes the focus once.
+    pub from_keyboard: bool,
 }
 
 /// One entry of the navigation back stack. Opening an album or an artist saves
@@ -1583,13 +1586,23 @@ impl ResonanceApp {
                 .or_else(|| ui.input(|i| i.pointer.hover_pos()))
                 .unwrap_or(egui::pos2(160.0, 160.0));
             self.open_menu(target, title.to_string(), at);
+        } else if resp.has_focus()
+            && ui.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F10))
+        {
+            // The keyboard's way to a context menu (Shift+F10), for a row that
+            // Tab has brought the focus to: opened under the row, first entry
+            // focused.
+            self.open_menu(target, title.to_string(), resp.rect.left_bottom());
+            if let Some(m) = self.menu.as_mut() {
+                m.from_keyboard = true;
+            }
         }
     }
 
     /// Open a row's menu at `at`. Called by the long press on a row and by a
     /// right-click on it — the two ways the same menu is asked for.
     pub fn open_menu(&mut self, target: MenuTarget, title: String, at: egui::Pos2) {
-        self.menu = Some(RowMenu { target, title, at });
+        self.menu = Some(RowMenu { target, title, at, from_keyboard: false });
     }
 
     /// The open row menu, drawn over everything else and acted on at once. The
@@ -1603,154 +1616,158 @@ impl ResonanceApp {
         };
         let mut asked: Option<MenuAction> = None;
         let mut close = false;
+        // The entries, as (words, provenance hint, action); `None` is a rule
+        // between groups. Laid out first so every row can be as wide as the
+        // widest one, and the hover fill lines up down the menu.
+        type Line = Option<(&'static str, &'static str, MenuAction)>;
+        let lines: Vec<Line> = match &menu.target {
+            MenuTarget::Track { id } => {
+                let saved = self.favourites.contains(id);
+                vec![
+                    Some(("Play", "options_action_play = \"Play\"", MenuAction::Play)),
+                    Some((
+                        "Play next",
+                        "options_action_readAfter = \"Play next\" — next in the queue, after what is playing",
+                        MenuAction::PlayNext,
+                    )),
+                    Some((
+                        "Add to play queue",
+                        "options_action_addToQueue = \"Add to play queue\"",
+                        MenuAction::Enqueue,
+                    )),
+                    None,
+                    Some((
+                        "See Release",
+                        "track_option_seeAlbum = \"See Release\" — the release this track came from",
+                        MenuAction::SeeRelease,
+                    )),
+                    Some((
+                        "Go to artist page",
+                        "library_go_to_artist_page = \"Go to artist page\"",
+                        MenuAction::GoArtist,
+                    )),
+                    Some((
+                        if saved { "Remove from favorites" } else { "Add to favorite" },
+                        "player_add_to_favorite = \"Add to favourite\"",
+                        MenuAction::SaveTrack,
+                    )),
+                ]
+            }
+            MenuTarget::Album { .. } => vec![
+                Some(("Play", "Queue the whole release and start it.", MenuAction::Play)),
+                Some((
+                    "Add to play queue",
+                    "options_action_addToQueue = \"Add to play queue\"",
+                    MenuAction::Enqueue,
+                )),
+                Some(("Open the release", "The release's own page.", MenuAction::OpenAlbum)),
+                None,
+                Some((
+                    "See Artist",
+                    "album_view_artist_button = \"See Artist\"",
+                    MenuAction::GoArtistFromAlbum,
+                )),
+            ],
+            MenuTarget::Artist { .. } => vec![
+                Some(("Play this artist's tracks", "Everything of theirs the catalogue holds.", MenuAction::PlayArtist)),
+                Some((
+                    "Add their tracks to the queue",
+                    "options_action_addToQueue",
+                    MenuAction::QueueArtist,
+                )),
+            ],
+            MenuTarget::Playlist { .. } => vec![
+                Some(("Play", "Queue the playlist and start it.", MenuAction::PlayPlaylist)),
+                Some(("Add to play queue", "options_action_addToQueue", MenuAction::QueuePlaylist)),
+            ],
+            MenuTarget::Remote { kind, .. } => vec![match kind {
+                Kind::Track => Some((
+                    "Open the release",
+                    "The release this track came from; it is fetched once and the track is brought into view.",
+                    MenuAction::RemoteOpen,
+                )),
+                Kind::Album => Some((
+                    "Open the release",
+                    "Fetched once with album/get; it joins the catalogue only because it was opened.",
+                    MenuAction::RemoteOpen,
+                )),
+                Kind::Artist => Some((
+                    "Open the artist page",
+                    "Fetched once with artist/get?extra=albums.",
+                    MenuAction::RemoteOpen,
+                )),
+                Kind::Playlist => Some((
+                    "Playlists live in the Playlists tab",
+                    "This build plays the account's own lists; a Qobuz playlist result is not filed.",
+                    MenuAction::RemoteExplain,
+                )),
+            }],
+        };
+        // Opened from the keyboard (Shift+F10 on a row): the first entry takes
+        // the focus, so the arrow keys, Tab and Enter work the menu at once.
+        let focus_first = menu.from_keyboard;
         let area = egui::Area::new(egui::Id::new("resonance-row-menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(menu.at)
+            .constrain(true)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(214.0);
-                    ui.label(
-                        egui::RichText::new(&menu.title)
-                            .size(12.5)
-                            .strong()
-                            .color(TEXT),
-                    );
+                    let widest = lines
+                        .iter()
+                        .flatten()
+                        .map(|(label, _, _)| shell::text_width(ui, label))
+                        .chain(std::iter::once(shell::text_width(ui, "Close")))
+                        .fold(0.0_f32, f32::max);
+                    let width = (widest + 16.0).max(214.0);
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    // The title starts where the entries' words start.
+                    egui::Frame::none()
+                        .inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 2.0, bottom: 0.0 })
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&menu.title)
+                                        .size(theme::SIZE_BODY_LARGE)
+                                        .strong()
+                                        .color(TEXT),
+                                )
+                                .wrap(),
+                            );
+                        });
                     ui.separator();
-                    let entry = |ui: &mut egui::Ui, label: &str, hint: &str, a: MenuAction, asked: &mut Option<MenuAction>| {
-                        if ui
-                            .add(egui::Button::new(label).frame(false).min_size(egui::vec2(200.0, 22.0)))
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            *asked = Some(a);
+                    let mut first = true;
+                    for line in &lines {
+                        match line {
+                            None => {
+                                ui.separator();
+                            }
+                            Some((label, hint, action)) => {
+                                let resp = shell::row_button(ui, *label, width, false, 26.0);
+                                if first && focus_first {
+                                    resp.request_focus();
+                                }
+                                first = false;
+                                if resp.on_hover_text(*hint).clicked() {
+                                    asked = Some(*action);
+                                }
+                            }
                         }
-                    };
-                    match menu.target {
-                        MenuTarget::Track { id } => {
-                            entry(ui, "Play", "options_action_play = \"Play\"", MenuAction::Play, &mut asked);
-                            entry(
-                                ui,
-                                "Play next",
-                                "options_action_readAfter = \"Play next\" — next in the queue, after what is playing",
-                                MenuAction::PlayNext,
-                                &mut asked,
-                            );
-                            entry(
-                                ui,
-                                "Add to play queue",
-                                "options_action_addToQueue = \"Add to play queue\"",
-                                MenuAction::Enqueue,
-                                &mut asked,
-                            );
-                            ui.separator();
-                            entry(
-                                ui,
-                                "See Release",
-                                "track_option_seeAlbum = \"See Release\" — the release this track came from",
-                                MenuAction::SeeRelease,
-                                &mut asked,
-                            );
-                            entry(
-                                ui,
-                                "Go to artist page",
-                                "library_go_to_artist_page = \"Go to artist page\"",
-                                MenuAction::GoArtist,
-                                &mut asked,
-                            );
-                            let saved = self.favourites.contains(&id);
-                            entry(
-                                ui,
-                                if saved { "Remove from favorites" } else { "Add to favorite" },
-                                "player_add_to_favorite = \"Add to favourite\"",
-                                MenuAction::SaveTrack,
-                                &mut asked,
-                            );
-                        }
-                        MenuTarget::Album { .. } => {
-                            entry(ui, "Play", "Queue the whole release and start it.", MenuAction::Play, &mut asked);
-                            entry(
-                                ui,
-                                "Add to play queue",
-                                "options_action_addToQueue = \"Add to play queue\"",
-                                MenuAction::Enqueue,
-                                &mut asked,
-                            );
-                            entry(
-                                ui,
-                                "Open the release",
-                                "The release's own page.",
-                                MenuAction::OpenAlbum,
-                                &mut asked,
-                            );
-                            ui.separator();
-                            entry(
-                                ui,
-                                "See Artist",
-                                "album_view_artist_button = \"See Artist\"",
-                                MenuAction::GoArtistFromAlbum,
-                                &mut asked,
-                            );
-                        }
-                        MenuTarget::Artist { .. } => {
-                            entry(ui, "Play this artist's tracks", "Everything of theirs the catalogue holds.", MenuAction::PlayArtist, &mut asked);
-                            entry(
-                                ui,
-                                "Add their tracks to the queue",
-                                "options_action_addToQueue",
-                                MenuAction::QueueArtist,
-                                &mut asked,
-                            );
-                        }
-                        MenuTarget::Playlist { .. } => {
-                            entry(ui, "Play", "Queue the playlist and start it.", MenuAction::PlayPlaylist, &mut asked);
-                            entry(
-                                ui,
-                                "Add to play queue",
-                                "options_action_addToQueue",
-                                MenuAction::QueuePlaylist,
-                                &mut asked,
-                            );
-                        }
-                        MenuTarget::Remote { kind, .. } => match kind {
-                            Kind::Track => entry(
-                                ui,
-                                "Open the release",
-                                "The release this track came from; it is fetched once and the track is brought into view.",
-                                MenuAction::RemoteOpen,
-                                &mut asked,
-                            ),
-                            Kind::Album => entry(
-                                ui,
-                                "Open the release",
-                                "Fetched once with album/get; it joins the catalogue only because it was opened.",
-                                MenuAction::RemoteOpen,
-                                &mut asked,
-                            ),
-                            Kind::Artist => entry(
-                                ui,
-                                "Open the artist page",
-                                "Fetched once with artist/get?extra=albums.",
-                                MenuAction::RemoteOpen,
-                                &mut asked,
-                            ),
-                            Kind::Playlist => entry(
-                                ui,
-                                "Playlists live in the Playlists tab",
-                                "This build plays the account's own lists; a Qobuz playlist result is not filed.",
-                                MenuAction::RemoteExplain,
-                                &mut asked,
-                            ),
-                        },
                     }
                     ui.separator();
-                    if ui
-                        .add(egui::Button::new("Close").frame(false).min_size(egui::vec2(200.0, 22.0)))
+                    if shell::row_button(ui, "Close", width, false, 26.0)
+                        .on_hover_text("Esc, or a click outside the menu, closes it too.")
                         .clicked()
                     {
                         close = true;
                     }
                 });
             });
+        if focus_first {
+            if let Some(m) = self.menu.as_mut() {
+                m.from_keyboard = false;
+            }
+        }
         // A click anywhere else puts the menu away, as a menu does.
         let rect = area.response.rect;
         let outside = ctx.input(|i| {
@@ -3122,20 +3139,35 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
         egui::vec2(30.0, 30.0)
     };
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    let p = ui.painter_at(rect);
+    // What a screen reader announces for the button: the icon has no words.
+    let name = match icon {
+        "prev" => "Previous track",
+        "next" => "Next track",
+        "pause" => "Pause",
+        "buffering" => "Buffering",
+        _ => "Play",
+    };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    let p = ui.painter_at(rect.expand(3.0));
+    let lit = resp.hovered() || resp.has_focus();
     let bg = if primary {
-        if resp.hovered() {
+        if lit {
             ACCENT.gamma_multiply(1.1)
         } else {
             ACCENT
         }
-    } else if resp.hovered() {
-        PANEL_HI
+    } else if lit {
+        // HOVER_FILL rather than PANEL_HI: the player bar itself is PANEL_HI,
+        // so a PANEL_HI hover could not be seen there.
+        theme::HOVER_FILL
     } else {
         egui::Color32::TRANSPARENT
     };
     if bg != egui::Color32::TRANSPARENT {
         p.circle_filled(rect.center(), size.x * 0.5, bg);
+    }
+    if resp.has_focus() {
+        p.circle_stroke(rect.center(), size.x * 0.5 + 1.5, theme::FOCUS_RING);
     }
     let c = if primary { egui::Color32::WHITE } else { TEXT };
     let r = size.x * 0.22;
@@ -3230,7 +3262,7 @@ fn transport_button(ui: &mut egui::Ui, icon: &str, primary: bool) -> egui::Respo
         }
         _ => {}
     }
-    resp
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Draw `text`, colouring the part that matches the query.
@@ -3591,6 +3623,19 @@ impl eframe::App for ResonanceApp {
         // Signed in — read the account's library once, on a worker thread.
         if self.lib_state == LibState::Idle {
             self.start_library_load();
+        }
+
+        // Space plays and pauses, as in every music player — unless it already
+        // means something: a space typed into a text field, a press of the
+        // control that has the focus, or an open row menu.
+        if ctx.input(|i| i.key_pressed(egui::Key::Space))
+            && shell::space_toggles_play(
+                ctx.wants_keyboard_input(),
+                ctx.memory(|m| m.focused().is_some()),
+                self.menu.is_some(),
+            )
+        {
+            self.toggle_play();
         }
 
         self.top_bar(ctx);
@@ -4640,12 +4685,11 @@ impl ResonanceApp {
                     // is the one place the number is impossible to miss, and it
                     // is the way into the history of releases.
                     let vt = format!("v{}", version::VERSION_TEXT);
-                    if ui
-                        .add(
-                            egui::Label::new(egui::RichText::new(vt).size(11.0).color(ACCENT_DIM))
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(format!(
+                    if shell::link(
+                        ui,
+                        egui::RichText::new(vt).size(theme::SIZE_SMALL).color(theme::ACCENT_TEXT),
+                    )
+                    .on_hover_text(format!(
                             "This build is version {} ({}). Click for every release and what changed.",
                             version::VERSION_TEXT,
                             version::current().date
@@ -4675,7 +4719,12 @@ impl ResonanceApp {
                         }
                     }
                     let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button("Search").clicked() || entered {
+                    if ui
+                        .button("Search")
+                        .on_hover_text("Search your library and Qobuz for what is typed (Enter does the same).")
+                        .clicked()
+                        || entered
+                    {
                         let q = self.query.clone();
                         if !q.trim().is_empty() {
                             self.view = View::Search;
@@ -4693,24 +4742,29 @@ impl ResonanceApp {
                             self.cat.artists.len()
                         )
                     };
-                    ui.label(egui::RichText::new(counted).size(11.5).color(TEXT_DIM));
-                    if !narrow {
-                        match &self.qobuz {
-                            Some(s) => ui.label(
-                                egui::RichText::new(format!(
-                                    "· Qobuz: {}",
-                                    s.display_name.clone().unwrap_or_else(|| "signed in".into())
-                                ))
-                                .size(11.5)
-                                .color(ACCENT),
-                            ),
-                            None => ui.label(
-                                egui::RichText::new("· Qobuz: not signed in")
-                                    .size(11.5)
-                                    .color(ACCENT_DIM),
-                            ),
-                        };
-                    }
+                    // The library count and the account sit at the bar's right
+                    // end, away from the search box they have nothing to do with
+                    // (right to left: the last one drawn is the leftmost).
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !narrow {
+                            match &self.qobuz {
+                                Some(s) => ui.label(
+                                    egui::RichText::new(format!(
+                                        "· Qobuz: {}",
+                                        s.display_name.clone().unwrap_or_else(|| "signed in".into())
+                                    ))
+                                    .size(theme::SIZE_CAPTION)
+                                    .color(theme::ACCENT_TEXT),
+                                ),
+                                None => ui.label(
+                                    egui::RichText::new("· Qobuz: not signed in")
+                                        .size(theme::SIZE_CAPTION)
+                                        .color(TEXT_DIM),
+                                ),
+                            };
+                        }
+                        ui.label(egui::RichText::new(counted).size(theme::SIZE_CAPTION).color(TEXT_DIM));
+                    });
                 });
             });
     }
@@ -4725,149 +4779,193 @@ impl ResonanceApp {
                     .inner_margin(egui::Margin::symmetric(12.0, 12.0)),
             )
             .show(ctx, |ui| {
-                for (v, label) in [
-                    (View::Discover, "Discover"),
-                    (View::Search, "Search"),
-                    (View::ForYou, "For you"),
-                    (View::QuickPick, "Quick pick"),
-                    (View::Queue, "Queue"),
-                    (View::Library, "Library"),
-                    (View::Playlists, "Playlists"),
-                    (View::Account, "Qobuz account"),
-                    (View::Settings, "Settings"),
-                    (View::About, "About this build"),
-                ] {
-                    let selected = self.view == v;
-                    let text = if v == View::ForYou {
-                        format!("{label}  ({})", self.suggestions.len())
-                    } else if v == View::QuickPick {
-                        format!(
-                            "{label}  ({})",
-                            self.album_suggestions.len().min(crate::dial::DIAL_SLEEVES)
-                        )
-                    } else if v == View::Queue {
-                        format!("{label}  ({})", self.queue.len())
-                    } else if v == View::Library {
-                        format!("{label}  ({})", self.library.tracks.len())
-                    } else if v == View::Playlists {
-                        format!("{label}  ({})", self.library.playlists.len())
-                    } else if v == View::About && !self.version.unseen.is_empty() {
-                        // An update this person has not read about yet.
-                        format!("{label}  ·  new")
-                    } else {
-                        label.to_string()
-                    };
-                    if ui
-                        .selectable_label(selected, egui::RichText::new(text).size(14.0))
-                        .clicked()
-                    {
-                        self.view = v;
-                        self.open_album = None;
-                    }
-                }
-                ui.add_space(14.0);
-                if ui.button("Refresh from Qobuz").clicked() {
-                    self.reload_library();
-                }
-                ui.add_space(14.0);
-                ui.label(egui::RichText::new("YOUR TASTE").size(11.0).color(TEXT_DIM));
-                let profile = self.profile();
-                if profile.is_empty() {
-                    let (text, colour) = if self.lib_state == LibState::Loading {
-                        ("reading your Qobuz library…", ACCENT_DIM)
-                    } else {
-                        (
-                            "your Qobuz library is empty — save something on the account",
-                            TEXT_DIM,
-                        )
-                    };
-                    ui.label(egui::RichText::new(text).size(11.5).color(colour));
+                // A solid scroll bar, shown whenever the column is longer than
+                // the window: egui's floating one only appears under the
+                // pointer, and nothing else would say there is more below.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                // The menu stays put and what is under it scrolls. Before, the
+                // whole column was simply cut off by the player bar, so on a
+                // 900-point-high window the recent searches, the status line and
+                // the version at its foot could not be reached at all. On a very
+                // short window even the menu does not leave room for a useful
+                // scrolling part, and then the whole column scrolls as one.
+                let menu_height = 10.0 * (shell::NAV_ROW_HEIGHT + 2.0);
+                if ui.available_height() >= menu_height + 160.0 {
+                    self.side_nav(ui);
+                    ui.add_space(theme::GAP_L);
+                    egui::ScrollArea::vertical()
+                        .id_salt("nav-rest")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.side_rest(ui));
                 } else {
-                    for (g, w) in profile.top_genres(5) {
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(g).size(11.5).color(TEXT));
-                            ui.label(
-                                egui::RichText::new(format!("{:.2}", w))
-                                    .size(11.0)
-                                    .color(TEXT_DIM),
-                            );
+                    egui::ScrollArea::vertical()
+                        .id_salt("nav-all")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.side_nav(ui);
+                            ui.add_space(theme::GAP_L);
+                            self.side_rest(ui);
                         });
-                        bar(ui, w, 1.0, ACCENT, 200.0);
-                    }
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} played here, {} in the last {} days · the library seeds the rest",
-                            profile.plays,
-                            profile.window_plays,
-                            resonance_taste::ROLLING_WINDOW_DAYS
-                        ))
-                        .size(11.0)
-                        .color(TEXT_DIM),
-                    );
-                }
-                ui.add_space(8.0);
-                if !self.library_status.is_empty() {
-                    ui.label(
-                        egui::RichText::new(&self.library_status)
-                            .size(10.5)
-                            .color(ACCENT_DIM),
-                    );
-                }
-                ui.add_space(14.0);
-                ui.label(
-                    egui::RichText::new(format!("RECENT SEARCHES (cap {})", RECENT_SEARCH_CAP))
-                        .size(11.0)
-                        .color(TEXT_DIM),
-                );
-                let list = self.search_history.clone();
-                for e in list.iter().take(8) {
-                    let label =
-                        if e.subtitle.is_empty() || e.subtitle == "search" || e.subtitle == "typed"
-                        {
-                            e.title.clone()
-                        } else {
-                            format!("{}  ({})", e.title, e.subtitle)
-                        };
-                    if ui
-                        .add(
-                            egui::Label::new(egui::RichText::new(label).size(12.0).color(TEXT_DIM))
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(format!(
-                            "id {} · kind {} · super_title {}",
-                            e.id, e.kind, e.super_title
-                        ))
-                        .clicked()
-                    {
-                        self.query = e.title.clone();
-                        self.view = View::Search;
-                    }
-                }
-                ui.add_space(10.0);
-                ui.label(egui::RichText::new(&self.status).size(10.5).color(TEXT_DIM));
-                ui.add_space(8.0);
-                // Which version this is, at the foot of the menu, and a way into
-                // the whole history of releases from anywhere in the app.
-                let line = format!("v{} · {}", version::VERSION_TEXT, version::current().date);
-                if ui
-                    .add(
-                        egui::Label::new(egui::RichText::new(line).size(10.5).color(ACCENT_DIM))
-                            .sense(egui::Sense::click()),
-                    )
-                    .on_hover_text(format!(
-                        "version {} — {} — click for every release and what changed",
-                        version::VERSION_TEXT,
-                        version::current().title
-                    ))
-                    .clicked()
-                {
-                    self.view = View::About;
-                    self.open_album = None;
                 }
             });
     }
 
+    /// The side bar's menu: one full-width row per screen, its count at the end.
+    fn side_nav(&mut self, ui: &mut egui::Ui) {
+        let counts = shell::NavCounts {
+            for_you: self.suggestions.len(),
+            quick_pick: self.album_suggestions.len().min(crate::dial::DIAL_SLEEVES),
+            queue: self.queue.len(),
+            library: self.library.tracks.len(),
+            playlists: self.library.playlists.len(),
+            // An update this person has not read about yet.
+            about_unseen: !self.version.unseen.is_empty(),
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for item in shell::nav_items(&counts) {
+                if shell::nav_item(ui, &item, self.view == item.view).clicked() {
+                    self.view = item.view;
+                    self.open_album = None;
+                }
+            }
+        });
+    }
+
+    /// Under the menu: the refresh, the taste bars, the library line, the
+    /// recent searches and the version.
+    fn side_rest(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .button("Refresh from Qobuz")
+            .on_hover_text(
+                "Read the account's library again: saved tracks, albums, followed artists and playlists.",
+            )
+            .clicked()
+        {
+            self.reload_library();
+        }
+        ui.add_space(theme::GAP_SECTION);
+        shell::group_caption(ui, "YOUR TASTE");
+        let profile = self.profile();
+        if profile.is_empty() {
+            let (text, colour) = if self.lib_state == LibState::Loading {
+                ("reading your Qobuz library…", theme::ACCENT_TEXT)
+            } else {
+                (
+                    "your Qobuz library is empty — save something on the account",
+                    TEXT_DIM,
+                )
+            };
+            ui.label(egui::RichText::new(text).size(theme::SIZE_CAPTION).color(colour));
+        } else {
+            for (g, w) in profile.top_genres(5) {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(g).size(theme::SIZE_CAPTION).color(TEXT));
+                    ui.label(
+                        egui::RichText::new(format!("{:.2}", w))
+                            .size(theme::SIZE_SMALL)
+                            .color(TEXT_DIM),
+                    );
+                });
+                bar(ui, w, 1.0, ACCENT, 200.0);
+            }
+            ui.add_space(theme::GAP_S);
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} played here, {} in the last {} days · the library seeds the rest",
+                    profile.plays,
+                    profile.window_plays,
+                    resonance_taste::ROLLING_WINDOW_DAYS
+                ))
+                .size(theme::SIZE_SMALL)
+                .color(TEXT_DIM),
+            );
+        }
+        if !self.library_status.is_empty() {
+            ui.add_space(theme::GAP_M);
+            ui.label(
+                egui::RichText::new(&self.library_status)
+                    .size(theme::SIZE_XSMALL)
+                    .color(theme::ACCENT_TEXT),
+            );
+        }
+        ui.add_space(theme::GAP_SECTION);
+        shell::group_caption(ui, format!("RECENT SEARCHES (cap {})", RECENT_SEARCH_CAP));
+        let list = self.search_history.clone();
+        if list.is_empty() {
+            ui.label(
+                egui::RichText::new("Nothing searched yet — press / to search.")
+                    .size(theme::SIZE_CAPTION)
+                    .color(TEXT_DIM),
+            );
+        }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for e in list.iter().take(8) {
+                let label =
+                    if e.subtitle.is_empty() || e.subtitle == "search" || e.subtitle == "typed" {
+                        e.title.clone()
+                    } else {
+                        format!("{}  ({})", e.title, e.subtitle)
+                    };
+                let width = ui.available_width();
+                if shell::row_button(
+                    ui,
+                    egui::RichText::new(label).size(theme::SIZE_BODY).color(TEXT_DIM),
+                    width,
+                    true,
+                    26.0,
+                )
+                .on_hover_text(format!(
+                    "id {} · kind {} · super_title {}",
+                    e.id, e.kind, e.super_title
+                ))
+                .clicked()
+                {
+                    self.query = e.title.clone();
+                    self.view = View::Search;
+                }
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
+        // Which version this is, at the foot of the menu, and a way into
+        // the whole history of releases from anywhere in the app.
+        let line = format!("v{} · {}", version::VERSION_TEXT, version::current().date);
+        if shell::link(
+            ui,
+            egui::RichText::new(line)
+                .size(theme::SIZE_XSMALL)
+                .color(theme::ACCENT_TEXT),
+        )
+        .on_hover_text(format!(
+            "version {} — {} — click for every release and what changed",
+            version::VERSION_TEXT,
+            version::current().title
+        ))
+        .clicked()
+        {
+            self.view = View::About;
+            self.open_album = None;
+        }
+    }
+
+    /// Play or pause what is loaded — the big button and the Space key.
+    fn toggle_play(&mut self) {
+        self.playing = !self.playing;
+        // Drive the sound card with the same toggle the icon shows: pause
+        // silences the sink, play lets it run again.
+        if self.playing {
+            self.audio.resume();
+        } else {
+            self.audio.pause();
+        }
+    }
+
+    /// The player bar, in three zones (`shell::PlayerLayout`): what is playing on
+    /// the left; the transport buttons over the seek bar in the middle; the volume
+    /// and the status line on the right. The zones keep their widths down to the
+    /// narrowest window, and the left one shortens its lines with "…" (the whole
+    /// line on hover) instead of pushing the volume off the edge.
     fn player_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("player")
             .exact_height(86.0)
@@ -4888,123 +4986,250 @@ impl ResonanceApp {
                     }
                     None => (String::new(), String::new(), String::new(), 0, false, 0, None),
                 };
+                let layout = shell::PlayerLayout::for_width(ui.available_width());
+                let height = ui.available_height();
                 ui.horizontal(|ui| {
-                    art(ui, &self.covers, egui::vec2(58.0, 58.0), self.now_playing.unwrap_or(0), hires, cover.as_deref());
-                    ui.vertical(|ui| {
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(title).size(14.0).strong().color(TEXT));
-                            if hires {
-                                ui.label(egui::RichText::new("Hi-Res").size(10.0).color(ACCENT));
-                            }
-                            if self.favourites.contains(&self.now_playing.unwrap_or(usize::MAX)) {
-                                ui.label(egui::RichText::new("saved").size(10.0).color(ACCENT));
-                            }
-                        });
-                        ui.label(
-                            egui::RichText::new(format!("{artist} — {album} ({year})"))
-                                .size(12.0)
-                                .color(TEXT_DIM),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{} / {}",
-                                    Catalog::fmt_duration(self.position_s as u32),
-                                    Catalog::fmt_duration(dur)
-                                ))
-                                .size(11.0)
-                                .color(TEXT_DIM),
-                            );
-                            let frac = if dur == 0 { 0.0 } else { (self.position_s / dur as f32).clamp(0.0, 1.0) };
-                            let mut bar_frac = frac;
-                            let bar_w = (ui.available_width() - 230.0).clamp(120.0, 360.0);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(egui::vec2(bar_w, 14.0), egui::Sense::click_and_drag());
-                            let p = ui.painter_at(rect);
-                            let track = egui::Rect::from_center_size(rect.center(), egui::vec2(rect.width(), 4.0));
-                            p.rect_filled(track, egui::Rounding::same(2.0), LINE);
-                            let mut filled = track;
-                            filled.set_width(track.width() * bar_frac);
-                            p.rect_filled(filled, egui::Rounding::same(2.0), ACCENT);
-                            if resp.dragged() || resp.clicked() {
-                                if let Some(pos) = resp.interact_pointer_pos() {
-                                    bar_frac = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-                                    self.position_s = bar_frac * dur as f32;
-                                    self.audio.seek(self.position_s);
-                                }
-                            }
-                            ui.label(
-                                egui::RichText::new(format!("started from {}", self.last_started_from))
-                                    .size(11.0)
-                                    .color(TEXT_DIM),
-                            );
-                            // The wait the person actually feels, measured: the
-                            // original's own first play is their 5-second report,
-                            // and the rebuild starts on the first bytes instead
-                            // of on the last ones (see `src/stream.rs`).
-                            let first_sound_ms = self.audio.first_sound_ms();
-                            if first_sound_ms > 0 {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "· first sound after {:.1} s",
-                                        first_sound_ms as f32 / 1000.0
-                                    ))
-                                    .size(11.0)
-                                    .color(ACCENT_DIM),
-                                )
-                                .on_hover_text(
-                                    "Measured from the moment you pressed play to the moment the sound started. \
-                                     The track is still arriving while it plays — nothing waits for the whole file.",
+                    ui.spacing_mut().item_spacing.x = 0.0;
+
+                    // What is playing.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(layout.info, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_size(egui::vec2(layout.info, height));
+                            ui.spacing_mut().item_spacing.x = theme::GAP_L;
+                            if self.now_playing.is_some() {
+                                art(ui, &self.covers, egui::vec2(58.0, 58.0), self.now_playing.unwrap_or(0), hires, cover.as_deref());
+                            } else {
+                                // Nothing loaded: an empty sleeve rather than
+                                // the first record's cover.
+                                let (rect, _) = ui.allocate_exact_size(egui::vec2(58.0, 58.0), egui::Sense::hover());
+                                ui.painter().rect(
+                                    rect,
+                                    egui::Rounding::same(theme::RADIUS_SMALL),
+                                    PANEL,
+                                    egui::Stroke::new(1.0_f32, LINE),
                                 );
                             }
-                        });
-                    });
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            if transport_button(ui, "prev", false).clicked() {
-                                self.prev_track();
-                            }
-                            // While the track is being fetched the button shows a
-                            // turning arc rather than a play or pause icon: an
-                            // item that is buffering says so instead of looking
-                            // like the play icon (the original's own state name
-                            // for this is `isBuffering`).
-                            let buffering = self.audio.is_buffering();
-                            let icon = if buffering {
-                                "buffering"
-                            } else if self.playing {
-                                "pause"
-                            } else {
-                                "play"
-                            };
-                            if transport_button(ui, icon, true).clicked() {
-                                self.playing = !self.playing;
-                                // Drive the sound card with the same toggle the
-                                // icon shows: pause silences the sink, play lets
-                                // it run again.
-                                if self.playing {
-                                    self.audio.resume();
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(theme::GAP_S, 3.0);
+                                let width = ui.available_width();
+                                ui.set_max_width(width);
+                                if self.now_playing.is_none() {
+                                    ui.label(
+                                        egui::RichText::new("Nothing playing")
+                                            .size(theme::SIZE_ROW_TITLE)
+                                            .strong()
+                                            .color(TEXT_DIM),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(
+                                                "Play a track, a release or a Quick pick and it shows here.",
+                                            )
+                                            .size(theme::SIZE_BODY)
+                                            .color(TEXT_DIM),
+                                        )
+                                        .truncate(),
+                                    );
                                 } else {
-                                    self.audio.pause();
+                                    ui.horizontal(|ui| {
+                                        let saved = self.favourites.contains(&self.now_playing.unwrap_or(usize::MAX));
+                                        let marks = (if hires { 44.0 } else { 0.0 }) + (if saved { 40.0 } else { 0.0 });
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2((width - marks).max(60.0), 20.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(&title)
+                                                            .size(theme::SIZE_ROW_TITLE)
+                                                            .strong()
+                                                            .color(TEXT),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                            },
+                                        );
+                                        if hires {
+                                            ui.label(egui::RichText::new("Hi-Res").size(theme::SIZE_TINY).color(theme::ACCENT_TEXT));
+                                        }
+                                        if saved {
+                                            ui.label(egui::RichText::new("saved").size(theme::SIZE_TINY).color(theme::ACCENT_TEXT));
+                                        }
+                                    });
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(format!("{artist} — {album} ({year})"))
+                                                .size(theme::SIZE_BODY)
+                                                .color(TEXT_DIM),
+                                        )
+                                        .truncate(),
+                                    );
                                 }
-                            }
-                            if transport_button(ui, "next", false).clicked() {
-                                self.next_track();
-                            }
-                            if buffering {
-                                ui.label(egui::RichText::new("buffering…").size(11.0).color(ACCENT));
-                            }
-                            ui.add_space(10.0);
-                            ui.label(egui::RichText::new("volume").size(11.0).color(TEXT_DIM));
-                            let vol = ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false));
-                            if vol.changed() {
-                                self.audio.set_volume(self.volume);
-                            }
-                        });
-                    });
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(format!("started from {}", self.last_started_from))
+                                                .size(theme::SIZE_SMALL)
+                                                .color(TEXT_DIM),
+                                        )
+                                        .truncate(),
+                                    );
+                                    // The wait the person actually feels, measured: the
+                                    // original's own first play is their 5-second report,
+                                    // and the rebuild starts on the first bytes instead
+                                    // of on the last ones (see `src/stream.rs`).
+                                    let first_sound_ms = self.audio.first_sound_ms();
+                                    if first_sound_ms > 0 {
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(format!(
+                                                    "· first sound after {:.1} s",
+                                                    first_sound_ms as f32 / 1000.0
+                                                ))
+                                                .size(theme::SIZE_SMALL)
+                                                .color(theme::ACCENT_TEXT),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(
+                                            "Measured from the moment you pressed play to the moment the sound started. \
+                                             The track is still arriving while it plays — nothing waits for the whole file.",
+                                        );
+                                    }
+                                });
+                            });
+                        },
+                    );
+                    ui.add_space(shell::PLAYER_GAP);
+
+                    // The transport, over the seek bar.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(layout.controls, height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_min_size(egui::vec2(layout.controls, height));
+                            ui.spacing_mut().item_spacing = egui::vec2(theme::GAP_M, 4.0);
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                // The three buttons sit in the middle of the zone.
+                                let buttons = 30.0 + 38.0 + 30.0 + 2.0 * theme::GAP_M;
+                                ui.add_space(((layout.controls - buttons) * 0.5).max(0.0));
+                                if transport_button(ui, "prev", false)
+                                    .on_hover_text("Previous track")
+                                    .clicked()
+                                {
+                                    self.prev_track();
+                                }
+                                // While the track is being fetched the button shows a
+                                // turning arc rather than a play or pause icon: an
+                                // item that is buffering says so instead of looking
+                                // like the play icon (the original's own state name
+                                // for this is `isBuffering`).
+                                let buffering = self.audio.is_buffering();
+                                let icon = if buffering {
+                                    "buffering"
+                                } else if self.playing {
+                                    "pause"
+                                } else {
+                                    "play"
+                                };
+                                let hint = match icon {
+                                    "buffering" => "The track is still arriving — press to pause (Space)",
+                                    "pause" => "Pause (Space)",
+                                    _ => "Play (Space)",
+                                };
+                                if transport_button(ui, icon, true).on_hover_text(hint).clicked() {
+                                    self.toggle_play();
+                                }
+                                if transport_button(ui, "next", false)
+                                    .on_hover_text("Next track")
+                                    .clicked()
+                                {
+                                    self.next_track();
+                                }
+                                if buffering {
+                                    ui.label(egui::RichText::new("buffering…").size(theme::SIZE_SMALL).color(theme::ACCENT_TEXT));
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                let time = |ui: &mut egui::Ui, s: u32, align: egui::Align| {
+                                    let layout = if align == egui::Align::Max {
+                                        egui::Layout::right_to_left(egui::Align::Center)
+                                    } else {
+                                        egui::Layout::left_to_right(egui::Align::Center)
+                                    };
+                                    ui.allocate_ui_with_layout(egui::vec2(shell::TIME_WIDTH, 18.0), layout, |ui| {
+                                        ui.set_min_width(shell::TIME_WIDTH);
+                                        ui.label(
+                                            egui::RichText::new(Catalog::fmt_duration(s))
+                                                .size(theme::SIZE_SMALL)
+                                                .color(TEXT_DIM),
+                                        );
+                                    });
+                                };
+                                time(ui, self.position_s as u32, egui::Align::Max);
+                                let (_, input) = shell::level_bar(
+                                    ui,
+                                    shell::seek_fraction(self.position_s, dur),
+                                    layout.seek_width(),
+                                    "Seek",
+                                    |f| format!("go to {}", Catalog::fmt_duration((f * dur as f32) as u32)),
+                                );
+                                let target = match input {
+                                    Some(shell::BarInput::Point(f)) => Some(f * dur as f32),
+                                    Some(shell::BarInput::Step(sign)) => {
+                                        Some(shell::seek_by(self.position_s, dur, sign * shell::SEEK_STEP_S))
+                                    }
+                                    None => None,
+                                };
+                                if let Some(at) = target {
+                                    self.position_s = at;
+                                    self.audio.seek(self.position_s);
+                                }
+                                time(ui, dur, egui::Align::Min);
+                            });
+                        },
+                    );
+                    ui.add_space(shell::PLAYER_GAP);
+
+                    // The volume, and under it the status line: the quality the
+                    // sound plays at, or why there is none ("no sound — …").
+                    // Both keep to the window's right edge.
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(layout.volume, height),
+                        egui::Layout::top_down(egui::Align::Max),
+                        |ui| {
+                            ui.set_min_size(egui::vec2(layout.volume, height));
+                            ui.spacing_mut().item_spacing = egui::vec2(theme::GAP_M, 4.0);
+                            // Level with the middle of the transport buttons.
+                            ui.add_space(14.0);
+                            let row = layout.volume.min(220.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(row, 18.0),
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let width = row - 54.0;
+                                    let (_, input) = shell::level_bar(ui, self.volume, width, "Volume", |f| {
+                                        format!("volume {:.0} %", f * 100.0)
+                                    });
+                                    let set = match input {
+                                        Some(shell::BarInput::Point(f)) => Some(f),
+                                        Some(shell::BarInput::Step(sign)) => Some(self.volume + sign * shell::VOLUME_STEP),
+                                        None => None,
+                                    };
+                                    if let Some(v) = set {
+                                        self.volume = v.clamp(0.0, 1.0);
+                                        self.audio.set_volume(self.volume);
+                                    }
+                                    ui.label(egui::RichText::new("volume").size(theme::SIZE_SMALL).color(TEXT_DIM));
+                                },
+                            );
+                            ui.add_space(2.0);
+                            shell::status_line(ui, &self.status, layout.volume.min(320.0));
+                        },
+                    );
                 });
             });
     }
