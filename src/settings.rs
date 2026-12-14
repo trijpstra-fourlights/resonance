@@ -280,6 +280,11 @@ pub fn summarize(t: &Template) -> String {
 /// folder, where a person can find it to attach to a message. Windows sets
 /// `USERPROFILE` rather than `HOME`, so both are tried.
 pub fn default_share_path() -> String {
+    // A `--fixture` run shares into its own working folder, so the path on
+    // the Settings screen is the same on every computer.
+    if let Some(f) = crate::fixture::active() {
+        return f.root.join("resonance-settings.json").display().to_string();
+    }
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();

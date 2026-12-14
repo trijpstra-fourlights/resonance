@@ -1405,6 +1405,12 @@ impl Upstream for LiveUpstream {
     }
 }
 
+/// Where an `Api` sends its calls: Qobuz itself, or — in a `--fixture` run —
+/// the sample library (`crate::fixture::FixtureUpstream`).
+fn default_upstream() -> Box<dyn Upstream> {
+    crate::fixture::upstream().unwrap_or_else(|| Box::new(LiveUpstream::new()))
+}
+
 pub struct Api {
     pub app_id: String,
     pub app_secret: String,
@@ -1423,7 +1429,7 @@ impl Api {
             app_secret: String::new(),
             signing_secret: String::new(),
             token: None,
-            upstream: Box::new(LiveUpstream::new()),
+            upstream: default_upstream(),
         }
     }
 
@@ -1434,7 +1440,7 @@ impl Api {
             app_secret: s.app_secret.clone(),
             signing_secret: s.signing_secret.clone(),
             token: Some(s.token.clone()),
-            upstream: Box::new(LiveUpstream::new()),
+            upstream: default_upstream(),
         }
     }
 
@@ -3143,10 +3149,7 @@ pub fn save_library_cache(user_id: &str, library: &QobuzLibrary) {
     let file = LibraryCacheFile {
         version: LIBRARY_CACHE_VERSION,
         user_id: user_id.to_string(),
-        saved_at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
+        saved_at: crate::plays::now_unix(),
         library: library.clone(),
     };
     if let Ok(text) = serde_json::to_string(&file) {
@@ -3156,10 +3159,7 @@ pub fn save_library_cache(user_id: &str, library: &QobuzLibrary) {
 
 /// "just now", "12 minutes ago", "3 hours ago" — for the cache line.
 pub fn human_age(saved_at: u64) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(saved_at);
+    let now = crate::plays::now_unix();
     let s = now.saturating_sub(saved_at);
     match s {
         0..=59 => "just now".to_string(),
@@ -3218,7 +3218,15 @@ pub(crate) mod stub {
 }
 
 pub fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    let builder = ureq::AgentBuilder::new();
+    // A `--fixture` run must not reach the network: every request is sent to a
+    // closed port on this computer, so anything that slips past the sample
+    // library fails at once instead of going out.
+    let builder = match (crate::fixture::is_active(), ureq::Proxy::new("http://127.0.0.1:9")) {
+        (true, Ok(closed)) => builder.proxy(closed),
+        _ => builder,
+    };
+    builder
         .user_agent(USER_AGENT)
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))

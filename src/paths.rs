@@ -30,6 +30,10 @@ fn env_dir(name: &str) -> Option<PathBuf> {
 
 /// Settings: the saved Qobuz sign-in lives here, as `qobuz.json`.
 pub fn config_dir() -> PathBuf {
+    // A `--fixture` run keeps its files in its own working folder.
+    if let Some(dir) = crate::fixture::config_dir() {
+        return dir;
+    }
     if cfg!(windows) {
         if let Some(base) = env_dir("APPDATA") {
             return base.join("Resonance");
@@ -46,6 +50,10 @@ pub fn config_dir() -> PathBuf {
 /// Cached downloads that can be fetched again: cover art, and the saved copy of
 /// the Qobuz library.
 pub fn cache_dir() -> PathBuf {
+    // A `--fixture` run keeps its files in its own working folder.
+    if let Some(dir) = crate::fixture::cache_dir() {
+        return dir;
+    }
     if cfg!(windows) {
         if let Some(base) = env_dir("LOCALAPPDATA") {
             return base.join("Resonance").join("cache");
@@ -62,6 +70,10 @@ pub fn cache_dir() -> PathBuf {
 /// The play history — the record of what has been listened to, which is what the
 /// taste profile is built from, so unlike a cache it is worth keeping.
 pub fn data_dir() -> PathBuf {
+    // A `--fixture` run keeps its files in its own working folder.
+    if let Some(dir) = crate::fixture::data_dir() {
+        return dir;
+    }
     if cfg!(windows) {
         if let Some(base) = env_dir("LOCALAPPDATA") {
             return base.join("Resonance").join("data");

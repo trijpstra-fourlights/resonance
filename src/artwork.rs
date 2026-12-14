@@ -163,10 +163,13 @@ impl ArtworkCache {
         let tx = self.tx.clone();
         let path = self.path_for(&url);
         let agent = self.agent.clone();
-        std::thread::spawn(move || {
+        let job = move || {
             let from_disk = path.exists();
             let bytes = if from_disk {
                 std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+            } else if let Some(drawn) = crate::fixture::cover_png(&url) {
+                // A sample library cover (`--fixture`): drawn here, never fetched.
+                Ok(drawn)
             } else {
                 match download(&agent, &url) {
                     Ok(b) => Ok(b),
@@ -192,7 +195,15 @@ impl ArtworkCache {
                 let _ = std::fs::write(&path, &bytes);
             }
             let _ = tx.send(Msg::Ready { key, image, from_disk });
-        });
+        };
+        // A `--fixture` run draws its covers in the frame that asks for them,
+        // so they are on screen one frame later on every run, however busy the
+        // computer is; everywhere else a cover is a worker of its own.
+        if crate::fixture::is_active() {
+            job();
+        } else {
+            std::thread::spawn(job);
+        }
     }
 
     /// Upload whatever the workers finished since the last frame.

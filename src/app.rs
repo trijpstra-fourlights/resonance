@@ -614,6 +614,12 @@ pub struct ResonanceApp {
     /// copy of the program has run before. `unseen` is what the What's new
     /// panel is built from.
     pub version: Tracker,
+
+    /// The sample library's scene (`--fixture`, `crate::fixture`): which one,
+    /// whether it is set up yet, and when the window opened. Idle in a normal
+    /// run.
+    pub scene_run: crate::fixture::SceneRun,
+    pub scene_started: std::time::Instant,
 }
 
 fn hash_u64(mut x: u64) -> u64 {
@@ -666,13 +672,13 @@ impl ResonanceApp {
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = BG;
         visuals.window_fill = PANEL;
-        visuals.extreme_bg_color = egui::Color32::from_rgb(0x0A, 0x0C, 0x10);
+        visuals.extreme_bg_color = theme::FIELD_FILL;
         visuals.widgets.noninteractive.bg_fill = PANEL;
         visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, LINE);
         visuals.widgets.inactive.bg_fill = PANEL_HI;
         visuals.widgets.inactive.weak_bg_fill = PANEL_HI;
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(0x27, 0x2E, 0x39);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(0x27, 0x2E, 0x39);
+        visuals.widgets.hovered.bg_fill = theme::HOVER_FILL;
+        visuals.widgets.hovered.weak_bg_fill = theme::HOVER_FILL;
         visuals.widgets.active.bg_fill = ACCENT;
         visuals.selection.bg_fill = ACCENT.gamma_multiply(0.35);
         visuals.window_rounding = egui::Rounding::same(theme::RADIUS);
@@ -731,7 +737,13 @@ impl ResonanceApp {
             playing: false,
             position_s: 0.0,
             volume: crate::audio::GAIN_DEFAULT,
-            audio: crate::audio::AudioEngine::new(crate::audio::GAIN_DEFAULT),
+            // The sample library plays nothing, and must not report on a sound
+            // card that differs from one computer to the next.
+            audio: if crate::fixture::is_active() {
+                crate::audio::AudioEngine::silent(crate::audio::GAIN_DEFAULT)
+            } else {
+                crate::audio::AudioEngine::new(crate::audio::GAIN_DEFAULT)
+            },
             queue: Vec::new(),
             queue_suggested: Vec::new(),
             last_started_from: "discover",
@@ -780,7 +792,13 @@ impl ResonanceApp {
             covers: ArtworkCache::new(),
             qobuz: account,
             pending: None,
-            handoff: handoff::Handoff::start(),
+            // A sample-library run never takes the sign-in hand-off port: a real
+            // window may be holding it, and a sample must not catch its sign-in.
+            handoff: if crate::fixture::is_active() {
+                None
+            } else {
+                handoff::Handoff::start()
+            },
             handoff_port: handoff::HANDOFF_PORT,
             credentials: None,
             qobuz_note: String::new(),
@@ -804,6 +822,8 @@ impl ResonanceApp {
             now_hour: crate::plays::local_hour(crate::plays::now_unix()),
             hour_checked: None,
             version,
+            scene_run: crate::fixture::SceneRun::new(crate::fixture::active().map(|f| f.scene)),
+            scene_started: std::time::Instant::now(),
         };
 
         // Draw last time's library immediately, then ask Qobuz again in the
@@ -3447,6 +3467,14 @@ impl eframe::App for ResonanceApp {
         self.end_listen();
     }
 
+    /// A sample-library screenshot runs on a pinned clock with no pointer, so
+    /// it draws the same pixels every time (`crate::fixture::pin_input`).
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if crate::fixture::is_active() && self.screenshot.is_some() {
+            crate::fixture::pin_input(self.frame_count, raw_input);
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame_count += 1;
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
@@ -3526,6 +3554,12 @@ impl eframe::App for ResonanceApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
 
+        // The sample library (`--fixture`) holds the first frames until its
+        // account has loaded, then sets its scene up once.
+        if crate::fixture::hold(self, ctx) {
+            return;
+        }
+
         // Screenshot mode: draw, then ask for a capture, then save and quit.
         if self.screenshot.is_some() && !self.screenshot_saved {
             self.maybe_capture(ctx);
@@ -3581,6 +3615,21 @@ impl eframe::App for ResonanceApp {
 }
 
 impl ResonanceApp {
+    /// Whether a worker the window waits on is still running — the library
+    /// read, the upstream pull, the live search (or its debounce), an album or
+    /// artist page, or a cover. The sample library's screenshots wait for this
+    /// to be false (`crate::fixture`).
+    pub fn workers_busy(&self) -> bool {
+        self.lib_state == LibState::Loading
+            || self.upstream_rx.is_some()
+            || self.remote_rx.is_some()
+            || self.album_rx.is_some()
+            || self.artist_rx.is_some()
+            || self.search_throttle.is_in_flight()
+            || self.search_throttle.has_pending()
+            || self.covers.pending() > 0
+    }
+
     /// The screenshot path: ask for a capture on the chosen frame, composite the
     /// image over the app background and write it out.
     fn maybe_capture(&mut self, ctx: &egui::Context) {
@@ -3591,10 +3640,13 @@ impl ResonanceApp {
         let loaded = self.lib_state != LibState::Loading;
         let elapsed = ctx.input(|i| i.time);
         let waited_enough = elapsed >= 8.0;
-        if self.frame_count >= self.screenshot_frame
-            && !self.screenshot_asked
-            && (loaded || waited_enough)
-        {
+        // A sample-library run decides for itself: its scene set up and
+        // everything settled (`crate::fixture::capture_ready`).
+        let ready = match crate::fixture::capture_ready(self) {
+            Some(ready) => ready,
+            None => self.frame_count >= self.screenshot_frame && (loaded || waited_enough),
+        };
+        if ready && !self.screenshot_asked {
             self.screenshot_asked = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
         }

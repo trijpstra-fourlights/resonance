@@ -21,6 +21,7 @@ mod cache;
 mod catalog;
 mod dial;
 mod features;
+mod fixture;
 mod handoff;
 mod listen;
 mod paths;
@@ -90,6 +91,13 @@ fn usage() {
     );
     println!("                           browser can hand a finished sign-in back to it");
     println!("  --help                   this text");
+    println!();
+    println!("Screenshots without an account (development):");
+    println!("  --fixture <dir>          stand the invented sample account in <dir>/world.json in for Qobuz:");
+    println!("                           its own working folder under the temp folder, no network, no sound,");
+    println!("                           a frozen clock (tests/fixtures/desktop-sample; scripts/desktop-shots.sh)");
+    println!("  --scene <name>           with --fixture, the state to open in: {}", fixture::SCENE_NAMES.join(", "));
+    println!("  --window-size <W>x<H>    open the window at this size (default 1440x900, smallest 900x600)");
     println!();
     println!("Qobuz (no window opened):");
     println!("  --login [seconds]        sign in through the Qobuz OAuth2/OIDC browser flow (default 300s)");
@@ -242,6 +250,11 @@ fn main() -> eframe::Result<()> {
     let mut incoming_signin: Option<String> = None;
     let mut start_return: Option<String> = None;
     let mut action: Option<Action> = None;
+    // The sample library (`fixture.rs`), the scene to open it in, and a window
+    // size — the screenshot script's three knobs.
+    let mut fixture_dir: Option<String> = None;
+    let mut scene: Option<fixture::Scene> = None;
+    let mut window_size: [f32; 2] = [1440.0, 900.0];
     let mut i = 1;
     while i < args.len() {
         let arg = args[i].clone();
@@ -264,6 +277,31 @@ fn main() -> eframe::Result<()> {
                 }
             },
             "--query" => start_query = Some(take(&mut i, "--query")),
+            "--fixture" => fixture_dir = Some(take(&mut i, "--fixture")),
+            "--scene" => match fixture::Scene::parse(&take(&mut i, "--scene")) {
+                Some(s) => scene = Some(s),
+                None => {
+                    eprintln!(
+                        "unknown scene {} — one of: {}",
+                        args[i],
+                        fixture::SCENE_NAMES.join(", ")
+                    );
+                    std::process::exit(2);
+                }
+            },
+            "--window-size" => {
+                let v = take(&mut i, "--window-size");
+                match v
+                    .split_once('x')
+                    .and_then(|(w, h)| Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?]))
+                {
+                    Some([w, h]) if w >= 1.0 && h >= 1.0 => window_size = [w, h],
+                    _ => {
+                        eprintln!("--window-size wants <width>x<height>, e.g. 900x600 (got {v})");
+                        std::process::exit(2);
+                    }
+                }
+            }
             "--login" => {
                 let secs = if i + 1 < args.len() && args[i + 1].chars().all(|c| c.is_ascii_digit())
                 {
@@ -363,6 +401,27 @@ fn main() -> eframe::Result<()> {
         i += 1;
     }
 
+    // The sample library goes first: it moves the config, cache and data
+    // folders, so it must be in place before anything below reads one.
+    if let Some(dir) = &fixture_dir {
+        let s = scene.unwrap_or(fixture::Scene::View(start_view.unwrap_or(app::View::Discover)));
+        match fixture::activate(std::path::Path::new(dir), s) {
+            Ok(f) => eprintln!(
+                "sample library: {} · scene {:?} · files in {}",
+                dir,
+                f.scene,
+                f.root.display()
+            ),
+            Err(e) => {
+                eprintln!("--fixture {dir}: {e}");
+                std::process::exit(2);
+            }
+        }
+    } else if scene.is_some() {
+        eprintln!("--scene needs --fixture <dir>");
+        std::process::exit(2);
+    }
+
     // The original reads its seven item-rating settings out of
     // ITEM_RATING_SETTINGS_PREFS when the app starts (`Lsu0;->U`); this does the
     // same, once, before anything scores — so the rating the engine runs on is
@@ -412,7 +471,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1440.0, 900.0])
+            .with_inner_size(window_size)
             .with_min_inner_size([900.0, 600.0])
             .with_title(format!(
                 "Resonance {} — music discovery",

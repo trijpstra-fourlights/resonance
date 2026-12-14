@@ -644,6 +644,22 @@ impl AudioEngine {
         Self::with_output(volume, open_output, sandbox_without_sound())
     }
 
+    /// An engine with no sound card behind it, for a `--fixture` run: every
+    /// command goes nowhere and it never reports anything, so the status line
+    /// reads the same on every computer the screenshots are drawn on.
+    pub fn silent(volume: f32) -> Self {
+        let (tx, _nowhere) = channel();
+        let shared = Arc::new(Shared {
+            gen: AtomicU64::new(0),
+            fetching: AtomicBool::new(false),
+            wanted_playing: AtomicBool::new(false),
+            volume: AtomicU32::new(gain_rule(volume).to_bits()),
+            first_sound_ms: AtomicU32::new(0),
+            msg: Mutex::new(String::new()),
+        });
+        AudioEngine { tx, shared }
+    }
+
     fn with_output(volume: f32, open: OpenOutput, sandboxed: bool) -> Self {
         let (tx, rx) = channel();
         let shared = Arc::new(Shared {
