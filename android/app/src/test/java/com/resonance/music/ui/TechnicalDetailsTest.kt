@@ -15,17 +15,21 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.resonance.music.BUILD_SUMMARY
+import com.resonance.music.BUILD_VERSION
 import com.resonance.music.data.Brakes
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.play.SongCache
@@ -58,7 +62,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * For each such text on each screen: it is not on screen at first, the toggle
  * under the card's [Case.anchor] says it is a collapsed button a thumb can
- * press, and one press shows the exact text and says it is expanded.
+ * press and names its topic, and one press shows the exact text and says it
+ * is expanded. Where one sentence told the person something plain and then
+ * where it came from, the plain part stays on screen and only the provenance
+ * is behind the toggle; the two parts together are the old words exactly.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -89,10 +96,31 @@ class TechnicalDetailsTest {
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
     private fun hasState(state: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
 
-    /** One hidden text: [anchor] is a text drawn just above (or beside) its
-     *  toggle in the same card, [text] the exact words the toggle reveals,
-     *  [hideLabel] what the open toggle reads. */
-    private class Case(val anchor: String, val text: String, val hideLabel: String = "Hide details")
+    /** One piece of a note: [text] as drawn, and whether it sits behind the
+     *  card's "Details" toggle ([technical]) or stays on screen. */
+    private class Part(val text: String, val technical: Boolean)
+
+    private fun shown(text: String) = Part(text, technical = false)
+    private fun technical(text: String) = Part(text, technical = true)
+
+    /** One note: [anchor] is a text drawn just above (or beside) its toggle in
+     *  the same card, [parts] the note in reading order, [topic] what the
+     *  toggle names for a screen reader, [hideLabel] what the open toggle
+     *  reads. A note that used to be one string carries it as [was]: its
+     *  parts, put back together, must give exactly those words. */
+    private class Case(
+        val anchor: String,
+        val topic: String,
+        val parts: List<Part>,
+        val hideLabel: String = "Hide details",
+        val was: String? = null
+    )
+
+    /** The pieces put back together the way they were written as one string:
+     *  a space between two pieces, none before a piece that starts with a
+     *  comma. */
+    private fun rejoin(parts: List<Part>): String =
+        parts.map { it.text }.reduce { acc, next -> if (next.startsWith(",")) acc + next else "$acc $next" }
 
     /** The toggle that belongs to [anchor]: the first collapsed "Details"
      *  button that does not end above it (unclipped positions, so a toggle
@@ -108,36 +136,52 @@ class TechnicalDetailsTest {
         return toggles[index!!]
     }
 
-    /** The red-green check for every [cases] text on a screen drawn by [screen]. */
+    /** The red-green check for every [cases] note on a screen drawn by [screen]. */
     private fun checkScreen(scrolls: Boolean, cases: List<Case>, screen: @Composable () -> Unit) {
         compose.setContent { ResonanceTheme { screen() } }
         compose.waitForIdle()
         for ((opened, case) in cases.withIndex()) {
+            case.was?.let { assertEquals("the split changed the words", it, rejoin(case.parts)) }
             if (scrolls) {
                 compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(case.anchor))
                 compose.waitForIdle()
             }
-            // (a) closed by default: the words are not drawn at all
-            compose.onAllNodesWithText(case.text).assertCountEquals(0)
+            // (a) closed by default: the technical words are not drawn at all,
+            // the plain ones are on screen
+            for (part in case.parts) {
+                if (part.technical) {
+                    compose.onAllNodesWithText(part.text).assertCountEquals(0)
+                } else {
+                    compose.onNodeWithText(part.text).performScrollTo().assertIsDisplayed()
+                }
+            }
+            case.was?.let { compose.onAllNodesWithText(it).assertCountEquals(0) }
 
-            // (c) a collapsed button, thumb-sized, that says so
+            // (c) a collapsed button, thumb-sized, that says so and names its topic
             toggleFor(case.anchor)
                 .performScrollTo()
                 .assert(hasRole(Role.Button))
                 .assert(hasState("Collapsed"))
+                .assert(hasContentDescription("Details: ${case.topic}"))
                 .assertHasClickAction()
                 .assertHeightIsAtLeast(MinTouchTarget)
                 .performClick()
             compose.waitForIdle()
 
-            // (b) one press shows the exact text, and the toggle says it is open
-            compose.onNodeWithText(case.text).performScrollTo().assertIsDisplayed()
+            // (b) one press shows the exact technical text, keeps the plain
+            // text, and the toggle says it is open
+            for (part in case.parts) {
+                compose.onNodeWithText(part.text).performScrollTo().assertIsDisplayed()
+            }
             // only toggles pressed so far are open (a lazy list may have let
             // the earlier ones scroll out of the tree)
             val open = compose.onAllNodes(hasClickAction() and hasState("Expanded")).fetchSemanticsNodes().size
             assertTrue("$open toggles open after ${opened + 1} presses", open in 1..opened + 1)
             compose.onAllNodes(hasText(case.hideLabel) and hasState("Expanded"))
                 .assertAll(hasRole(Role.Button))
+            compose.onNodeWithContentDescription("Hide details: ${case.topic}")
+                .assert(hasState("Expanded"))
+                .assert(hasText(case.hideLabel))
         }
     }
 
@@ -147,7 +191,7 @@ class TechnicalDetailsTest {
     fun detailsToggleIsClosedByDefaultAndOpensOnOneTap() {
         compose.setContent {
             ResonanceTheme {
-                TechnicalDetails { Text("Lfr4;->a filters the reply.") }
+                TechnicalDetails(topic = "reply filter") { Text("Lfr4;->a filters the reply.") }
             }
         }
 
@@ -155,6 +199,7 @@ class TechnicalDetailsTest {
         compose.onNodeWithText("Details")
             .assert(hasRole(Role.Button))
             .assert(hasState("Collapsed"))
+            .assert(hasContentDescription("Details: reply filter"))
             .assertHasClickAction()
             .assertHeightIsAtLeast(48.dp)
             .performClick()
@@ -163,6 +208,7 @@ class TechnicalDetailsTest {
         compose.onNodeWithText("Hide details")
             .assert(hasRole(Role.Button))
             .assert(hasState("Expanded"))
+            .assert(hasContentDescription("Hide details: reply filter"))
             .performClick()
         compose.onAllNodesWithText("Lfr4;->a filters the reply.").assertCountEquals(0)
         compose.onNodeWithText("Details").assert(hasState("Collapsed"))
@@ -181,24 +227,48 @@ class TechnicalDetailsTest {
         checkScreen(
             scrolls = true,
             cases = listOf(
-                Case("STREAMING QUALITY", "The format id is the one the original asks for: 5, 6 and 7."),
                 Case(
-                    "DISCOVERY",
-                    ("How a pick is scored: genre/artist/label/era affinity × rarity, minus " +
-                        "%.2f × the original's item rating (out of %.0f), plus %.2f novelty and %.2f for " +
-                        "a record Qobuz suggested that you do not hold. Similar picks are then separated " +
-                        "by %.2f × their cosine.").format(
-                        ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
-                        UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
+                    "STREAMING QUALITY", "format id",
+                    listOf(technical("The format id is the one the original asks for: 5, 6 and 7."))
+                ),
+                Case(
+                    "DISCOVERY", "pick scoring",
+                    listOf(
+                        technical(
+                            ("How a pick is scored: genre/artist/label/era affinity × rarity, minus " +
+                                "%.2f × the original's item rating (out of %.0f), plus %.2f novelty and %.2f for " +
+                                "a record Qobuz suggested that you do not hold. Similar picks are then separated " +
+                                "by %.2f × their cosine.").format(
+                                ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
+                                UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
+                            )
+                        )
                     )
                 ),
                 Case(
-                    "STORAGE & CACHE",
-                    "Max cache size ${SongCache.humanBytes(SongCache.CACHE_BYTES)} — " +
+                    "STORAGE & CACHE", "cache size",
+                    listOf(
+                        shown(
+                            "Max cache size ${SongCache.humanBytes(SongCache.CACHE_BYTES)} — " +
+                                "we'll automatically clear older files when you reach this limit."
+                        ),
+                        technical(
+                            "It is the player's own figure from the original package (defaultMaxSpace=5000000000)."
+                        )
+                    ),
+                    was = "Max cache size ${SongCache.humanBytes(SongCache.CACHE_BYTES)} — " +
                         "we'll automatically clear older files when you reach this limit. It is the player's own " +
                         "figure from the original package (defaultMaxSpace=5000000000)."
                 ),
-                Case("Clear all cached data", brakes)
+                Case("Clear all cached data", "search limits", listOf(technical(brakes))),
+                Case(
+                    "THIS BUILD", "this build",
+                    listOf(
+                        shown("Resonance $BUILD_VERSION for Android"),
+                        technical("— $BUILD_SUMMARY")
+                    ),
+                    was = "Resonance $BUILD_VERSION for Android — $BUILD_SUMMARY"
+                )
             )
         ) { AccountScreen(model) }
     }
@@ -210,23 +280,40 @@ class TechnicalDetailsTest {
             scrolls = true,
             cases = listOf(
                 Case(
-                    "FOR YOU PLAYLIST",
-                    "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
+                    "FOR YOU PLAYLIST", "page size",
+                    listOf(
+                        shown("Each page is ${SUGGESTION_BATCH} tracks"),
+                        technical(
+                            "— the size the original asks its own suggestion service for when it builds " +
+                                "the mix behind this screen."
+                        ),
+                        shown("Autoplay queues the first $AUTOPLAY_LIMIT of a page"),
+                        technical(", the size of its other request.")
+                    ),
+                    was = "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
                         "service for when it builds the mix behind this screen. Autoplay queues the first " +
                         "$AUTOPLAY_LIMIT of a page, the size of its other request."
                 ),
                 // the card's own Details/Hide, kept as it was
                 Case(
-                    "HOW IT SCORES",
-                    "Rarity weighting (idf) means a taste few records share counts more than a common one. " +
-                        "Fatigue subtracts the original app's own item rating — 4×recency + 2×launches/5 + " +
-                        "3×plays/30, out of 900 — so a track played to death today drops hard. A diversity pass " +
-                        "removes near-duplicates and caps one artist at $MIX_TRACKS_PER_ARTIST tracks per batch.",
+                    "HOW IT SCORES", "scoring",
+                    listOf(
+                        technical(
+                            "Rarity weighting (idf) means a taste few records share counts more than a common one. " +
+                                "Fatigue subtracts the original app's own item rating — 4×recency + 2×launches/5 + " +
+                                "3×plays/30, out of 900 — so a track played to death today drops hard. A diversity pass " +
+                                "removes near-duplicates and caps one artist at $MIX_TRACKS_PER_ARTIST tracks per batch."
+                        )
+                    ),
                     hideLabel = "Hide"
                 ),
                 Case(
-                    "How much of the list comes from outside your taste",
-                    "A track already in the play queue, or playing, is never offered back as a " +
+                    "How much of the list comes from outside your taste", "queued tracks",
+                    listOf(
+                        shown("A track already in the play queue, or playing, is never offered back as a suggestion"),
+                        technical("— the original's own filter on the list it gets back (Lfr4;->a).")
+                    ),
+                    was = "A track already in the play queue, or playing, is never offered back as a " +
                         "suggestion — the original's own filter on the list it gets back (Lfr4;->a)."
                 )
             )
@@ -240,9 +327,13 @@ class TechnicalDetailsTest {
             scrolls = true,
             cases = listOf(
                 Case(
-                    "Volume",
-                    "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
-                        "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4)."
+                    "Volume", "volume rule",
+                    listOf(
+                        technical(
+                            "The volume rule is the original's own: capped at 1.0, floored at 0.0, and a " +
+                                "gain that is not a number lands on 0 (libusbaudio.so nativeSetGain @ 0x60f4)."
+                        )
+                    )
                 )
             )
         ) { PlayerScreen(model, onBack = {}, onOpenQueue = {}) }
@@ -255,8 +346,18 @@ class TechnicalDetailsTest {
             scrolls = true,
             cases = listOf(
                 Case(
-                    "Whole releases for new discoveries",
-                    ("Rarity weighting cannot be turned off: a taste few records share always " +
+                    "Whole releases for new discoveries", "rarity and fatigue",
+                    listOf(
+                        shown(
+                            "Rarity weighting cannot be turned off: a taste few records share always " +
+                                "counts more than a common one."
+                        ),
+                        technical(
+                            ("Fatigue subtracts the original app's own item rating (out of %.0f) and the " +
+                                "stretch share caps at %.0f%%.").format(RATING_CEILING, MAX_EXPLORATION * 100)
+                        )
+                    ),
+                    was = ("Rarity weighting cannot be turned off: a taste few records share always " +
                         "counts more than a common one. Fatigue subtracts the original app's own " +
                         "item rating (out of %.0f) and the stretch share caps at %.0f%%.").format(
                         RATING_CEILING, MAX_EXPLORATION * 100
@@ -273,5 +374,18 @@ class TechnicalDetailsTest {
         // every toggle on the screen starts closed
         val open = compose.onAllNodes(hasState("Expanded")).fetchSemanticsNodes().size
         assertEquals(0, open)
+    }
+
+    @Test
+    fun everyDetailsToggleNamesItsOwnTopic() {
+        val model = model()
+        compose.setContent { ResonanceTheme { AccountScreen(model) } }
+        compose.waitForIdle()
+        val names = compose.onAllNodes(hasText("Details") and hasClickAction(), useUnmergedTree = false)
+            .fetchSemanticsNodes()
+            .map { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.joinToString() }
+        assertTrue("no toggles found", names.isNotEmpty())
+        assertTrue("a toggle without a topic: $names", names.all { it.startsWith("Details: ") && it.length > 9 })
+        assertEquals("two toggles share a topic: $names", names.size, names.toSet().size)
     }
 }

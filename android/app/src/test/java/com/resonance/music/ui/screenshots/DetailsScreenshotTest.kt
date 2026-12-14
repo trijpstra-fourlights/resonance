@@ -97,7 +97,7 @@ class DetailsScreenshotTest {
     @Test
     fun forYouOpened() {
         show(Tab.FOR_YOU)
-        open("FOR YOU PLAYLIST", "Each page is")
+        open("FOR YOU PLAYLIST", "the size the original asks")
         compose.shoot("15_details_for_you_playlist_open")
         open("HOW IT SCORES", "Rarity weighting (idf)")
         open("How much of the list comes from outside your taste", "(Lfr4;->a)")
@@ -110,9 +110,18 @@ class DetailsScreenshotTest {
         open("STREAMING QUALITY", "The format id is")
         open("DISCOVERY", "How a pick is scored")
         compose.shoot("15_details_account_open")
-        open("STORAGE & CACHE", "Max cache size")
+        open("STORAGE & CACHE", "defaultMaxSpace")
         open("Clear all cached data", "The live Qobuz search waits")
         compose.shoot("15_details_account_2_storage_open")
+    }
+
+    /** On its own scene: with the Storage & cache toggles also open and in
+     *  view, their press highlight was caught in some runs and not others. */
+    @Test
+    fun accountBuildOpened() {
+        show(Tab.ACCOUNT)
+        open("THIS BUILD", "Meilisearch-style index")
+        compose.shoot("15_details_account_3_build_open")
     }
 
     @Test
@@ -132,7 +141,7 @@ class DetailsScreenshotTest {
     @Test
     fun settingsOpened() {
         show(route = Route.Settings)
-        open("Whole releases for new discoveries", "Rarity weighting cannot be turned off")
+        open("Whole releases for new discoveries", "Fatigue subtracts")
         compose.shoot("15_details_settings_open")
     }
 }

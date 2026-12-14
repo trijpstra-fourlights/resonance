@@ -434,7 +434,7 @@ fun AccountScreen(model: AppModel) {
                 model.repo.store.formatId = it
             }
             Spacer(Modifier.height(4.dp))
-            TechnicalDetails {
+            TechnicalDetails(topic = "format id") {
                 Text(
                     "The format id is the one the original asks for: 5, 6 and 7.",
                     color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
@@ -469,7 +469,7 @@ fun AccountScreen(model: AppModel) {
                     ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
                     UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
                 )
-            TechnicalDetails {
+            TechnicalDetails(topic = "pick scoring") {
                 Text(scoring, color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp)
             }
             Spacer(Modifier.height(4.dp))
@@ -516,11 +516,14 @@ fun AccountScreen(model: AppModel) {
                 color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
             )
             Spacer(Modifier.height(4.dp))
-            TechnicalDetails {
+            Text(
+                "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
+                    "we'll automatically clear older files when you reach this limit.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            TechnicalDetails(topic = "cache size") {
                 Text(
-                    "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
-                        "we'll automatically clear older files when you reach this limit. It is the player's own " +
-                        "figure from the original package (defaultMaxSpace=5000000000).",
+                    "It is the player's own figure from the original package (defaultMaxSpace=5000000000).",
                     color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
@@ -541,7 +544,7 @@ fun AccountScreen(model: AppModel) {
                 color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(8.dp))
-            TechnicalDetails {
+            TechnicalDetails(topic = "search limits") {
                 Text(
                     "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
                         "after the typing stops, asks at most once per query, keeps the last " +
@@ -558,9 +561,12 @@ fun AccountScreen(model: AppModel) {
             SectionLabel("This build")
             Spacer(Modifier.height(8.dp))
             Text(
-                "Resonance $BUILD_VERSION for Android — $BUILD_SUMMARY",
+                "Resonance $BUILD_VERSION for Android",
                 color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
             )
+            TechnicalDetails(topic = "this build") {
+                Text("— $BUILD_SUMMARY", color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp)
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 "In the car it appears under media apps: For You, New for you, your library and " +
