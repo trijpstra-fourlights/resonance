@@ -7055,7 +7055,10 @@ impl ResonanceApp {
             out.jump = true;
         }
         let side = if row.current { 36.0 } else { 32.0 };
-        art(&mut rui, &self.covers, egui::vec2(side, side), row.album_id, false, row.cover.as_deref());
+        // The cover and the length below answer clicks of their own, so they
+        // carry the row's right-click and long press too.
+        let cover = art(&mut rui, &self.covers, egui::vec2(side, side), row.album_id, false, row.cover.as_deref());
+        self.row_gesture(&rui, &cover, MenuTarget::Track { id: row.id }, &row.title);
 
         let mut menu_at: Option<egui::Pos2> = None;
         rui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -7079,12 +7082,13 @@ impl ResonanceApp {
                 }
             }
             ui.add_space(theme::GAP_M);
-            ui.label(
+            let meta = ui.label(
                 egui::RichText::new(&row.meta)
                     .size(theme::SIZE_SMALL)
                     .color(if row.meta_accent { QUEUE_ACCENT_TEXT } else { TEXT_DIM })
                     .monospace(),
             );
+            self.row_gesture(ui, &meta, MenuTarget::Track { id: row.id }, &row.title);
             if row.suggested {
                 ui.add_space(theme::GAP_XS);
                 queue_chip(ui, "suggested");
@@ -7295,6 +7299,16 @@ impl QueueRowAction {
             _ => "",
         }
     }
+
+    /// The tooltip as drawn: `hint`, and on a disabled button the reason
+    /// first, with `hint` kept under it word for word.
+    pub fn tooltip(self, enabled: bool) -> String {
+        if enabled || self.disabled_hint().is_empty() {
+            self.hint().to_string()
+        } else {
+            format!("{}\n{}", self.disabled_hint(), self.hint())
+        }
+    }
 }
 
 /// What one queue row shows.
@@ -7473,11 +7487,7 @@ fn queue_icon_button(ui: &mut egui::Ui, action: QueueRowAction, enabled: bool) -
         }
     }
     queue_focus_ring(ui, &resp, theme::RADIUS_SMALL);
-    if enabled {
-        resp.on_hover_text(action.hint())
-    } else {
-        resp.on_hover_text(action.disabled_hint())
-    }
+    resp.on_hover_text(action.tooltip(enabled))
 }
 
 /// A small outlined tag, such as "suggested" on a row For you queued.
@@ -9977,6 +9987,24 @@ mod tests {
         assert_eq!(
             QueueRowAction::Menu.hint(),
             "The row's own menu: the release it came from, its artist, and the queue actions."
+        );
+    }
+
+    /// A move button drawn disabled says why, and still carries its own
+    /// tooltip word for word, so the "Drag queue item" provenance stays
+    /// readable on the first and last rows (and on a queue of one).
+    #[test]
+    fn a_disabled_move_button_says_why_and_keeps_its_own_tooltip() {
+        for action in QueueRowAction::ALL {
+            assert_eq!(action.tooltip(true), action.hint());
+        }
+        assert_eq!(
+            QueueRowAction::Up.tooltip(false),
+            "Already first in the queue.\nMove up (a drag does this on the phone: \"Drag queue item\")"
+        );
+        assert_eq!(
+            QueueRowAction::Down.tooltip(false),
+            "Already last in the queue.\nMove down"
         );
     }
 
