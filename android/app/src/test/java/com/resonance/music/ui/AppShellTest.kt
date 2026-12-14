@@ -206,6 +206,25 @@ class AppShellTest {
     }
 
     @Test
+    fun aLongMenuTitleIsShownWhole() {
+        show(Tab.LIBRARY)
+        // a classical work's name runs long; the menu shows all of it, as it
+        // did before the sheet was restyled
+        val title = "Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto — Allegro assai — " +
+            "Allegro assai vivace (alla marcia) — Andante maestoso — Allegro energico, sempre ben marcato"
+        val song = model.repo.library.songs.first()
+        compose.runOnUiThread { model.openMenu(MenuTarget.Track(song.id), title) }
+        compose.waitForIdle()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        val layout = layouts.single()
+        assertTrue("the title wraps instead of being cut", layout.lineCount > 2)
+        assertTrue("no part of the title is cut off", !layout.hasVisualOverflow)
+    }
+
+    @Test
     fun aPressOnTheSheetItselfKeepsTheMenuOpen() {
         show(Tab.LIBRARY)
         openTrackMenu()

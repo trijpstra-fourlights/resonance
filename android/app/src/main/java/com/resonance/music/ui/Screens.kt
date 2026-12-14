@@ -2023,8 +2023,9 @@ fun RowMenuSheet(model: AppModel) {
                     menu.title,
                     color = Palette.text,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    // never cut short: the whole name of the held-down row is
+                    // shown, however long, as it was before (the entries below
+                    // scroll if it leaves them too little room)
                     modifier = Modifier.semantics { heading() }
                 )
                 Spacer(Modifier.height(2.dp))
