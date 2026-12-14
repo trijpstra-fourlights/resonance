@@ -283,12 +283,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Rarity weighting cannot be turned off: a taste few records share always " +
-                        "counts more than a common one. Fatigue subtracts the original app's own " +
-                        "item rating (out of %.0f) and the stretch share caps at %.0f%%.".format(
-                            RATING_CEILING, MAX_EXPLORATION * 100
-                        ),
+                        "counts more than a common one.",
                     color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
+                TechnicalDetails(topic = "rarity and fatigue") {
+                    Text(
+                        ("Fatigue subtracts the original app's own item rating (out of %.0f) and the " +
+                            "stretch share caps at %.0f%%.").format(RATING_CEILING, MAX_EXPLORATION * 100),
+                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

@@ -150,7 +150,9 @@ class PlayerQueueA11yTest {
         val play = compose.onNodeWithContentDescription("Play").assertIsDisplayed().getUnclippedBoundsInRoot()
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         assertTrue("play ends at ${play.bottom}, the screen at ${root.bottom}", play.bottom <= root.bottom)
-        // and the volume and its provenance line are a scroll away, not cut off
+        // and the volume and its provenance line (behind Details) are a scroll
+        // away, not cut off
+        compose.onNodeWithText("Details").performScrollTo().performClick()
         compose.onNodeWithText("The volume rule", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Volume").assertIsDisplayed()
     }
@@ -164,6 +166,7 @@ class PlayerQueueA11yTest {
         for (label in listOf("Play", "Next", "Volume")) {
             compose.onNodeWithContentDescription(label).performScrollTo().assertIsDisplayed()
         }
+        compose.onNodeWithText("Details").performScrollTo().performClick()
         compose.onNodeWithText("The volume rule", substring = true).performScrollTo().assertIsDisplayed()
     }
 
