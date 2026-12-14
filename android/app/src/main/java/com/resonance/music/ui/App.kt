@@ -7,15 +7,18 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -50,8 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,19 +149,19 @@ fun AppRoot(model: AppModel) {
             }
           }
 
+            // The busy line and the notice sit at the bottom of the content
+            // area, which the Scaffold already ends above the mini player and
+            // the bottom bar, so neither is ever covered. Both are live
+            // regions: a screen reader reads them out when they appear.
             val busyText = model.busy
             if (busyText != null) {
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.surfaceHigh)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(busyText, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Toast(Modifier.align(Alignment.BottomCenter)) {
+                    BufferingArc(18.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        busyText, color = Palette.text, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp)
+                    )
                 }
             }
 
@@ -161,17 +171,24 @@ fun AppRoot(model: AppModel) {
                     delay(5_000)
                     if (model.notice == notice) model.notice = null
                 }
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.surfaceHigh)
-                        .clickable { model.notice = null }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                Toast(
+                    Modifier.align(Alignment.BottomCenter),
+                    onClick = { model.notice = null },
+                    onClickLabel = "Dismiss"
                 ) {
-                    Text(notice, color = Palette.text, fontSize = 12.sp)
+                    Text(
+                        notice, color = Palette.text, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp)
+                    )
+                    IconButton(
+                        onClick = { model.notice = null },
+                        modifier = Modifier.size(MinTouchTarget)
+                    ) {
+                        Icon(
+                            Icons.Filled.Close, contentDescription = "Dismiss notice",
+                            tint = Palette.textDim, modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -201,8 +218,17 @@ private fun BottomNav(model: AppModel) {
                     model.tab = tab
                     model.route = Route.Main
                 },
-                icon = { Icon(icon, label, modifier = Modifier.size(21.dp)) },
-                label = { Text(label, fontSize = 10.sp) },
+                // The label under the icon names the tab, so the icon itself
+                // says nothing: a screen reader reads each tab's name once.
+                icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                label = {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (model.tab == tab) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Palette.accentSoft,
                     selectedTextColor = Palette.accentSoft,
@@ -219,7 +245,12 @@ private fun BottomNav(model: AppModel) {
 private fun MiniPlayer(model: AppModel, onClick: () -> Unit) {
     val p = model.playback
     val title = p.currentTitle ?: return
-    Column(Modifier.fillMaxWidth().background(Palette.surface).clickable { onClick() }) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Palette.surface)
+            .clickable(onClickLabel = "Open player") { onClick() }
+    ) {
         val frac = if (p.durationMs > 0) (p.positionMs.toFloat() / p.durationMs).coerceIn(0f, 1f) else 0f
         Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.line)) {
             Box(Modifier.fillMaxWidth(frac).height(2.dp).background(Palette.accent))
@@ -232,11 +263,11 @@ private fun MiniPlayer(model: AppModel, onClick: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    title, color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    title, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    p.currentArtist, color = Palette.textDim, fontSize = 11.sp,
+                    p.currentArtist, color = Palette.textDim, fontSize = 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 // Why this track made no sound, right where the person is looking
@@ -246,29 +277,70 @@ private fun MiniPlayer(model: AppModel, onClick: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         why,
-                        color = Color(0xFFE0A458),
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
+                        color = Palette.warning,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            IconButton(onClick = { p.toggle() }) {
+            // Both controls are full thumb-sized targets and say what they do;
+            // while a track is being fetched the first one says so too.
+            IconButton(
+                onClick = { p.toggle() },
+                modifier = Modifier
+                    .size(MinTouchTarget)
+                    .semantics { if (p.buffering) stateDescription = "Buffering" }
+            ) {
                 if (p.buffering) {
                     BufferingArc(20.dp)
                 } else {
                     Icon(
                         if (p.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        null, tint = Palette.text
+                        contentDescription = if (p.isPlaying) "Pause" else "Play",
+                        tint = Palette.text
                     )
                 }
             }
-            IconButton(onClick = { p.next() }) {
-                Icon(Icons.Filled.SkipNext, null, tint = Palette.text)
+            IconButton(onClick = { p.next() }, modifier = Modifier.size(MinTouchTarget)) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "Next track", tint = Palette.text)
             }
         }
     }
+}
+
+/**
+ * The bar the busy line and a notice are shown in: a raised, rounded strip a
+ * little in from the screen's edges, at least [MinTouchTarget] tall, read out
+ * by a screen reader when it appears. With [onClick] the whole strip is one
+ * press (labelled [onClickLabel]).
+ */
+@Composable
+private fun Toast(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .shadow(6.dp, shape)
+            .clip(shape)
+            .background(Palette.surfaceHigh)
+            .border(1.dp, Palette.line, shape)
+            .then(
+                if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel) { onClick() } else Modifier
+            )
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .heightIn(min = MinTouchTarget)
+            .padding(start = 16.dp, end = if (onClick != null) 4.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 // ── Account ──────────────────────────────────────────────────────────────────
