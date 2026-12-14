@@ -24,6 +24,19 @@ object Palette {
     val textDim = Color(0xFF8D97A8)
     val line = Color(0xFF222B38)
     val good = Color(0xFF4CC38A)
+
+    // The colours the screens still write out as literals, named once so the
+    // UI pass can move them here screen by screen without changing a pixel.
+
+    /** Amber for a reason something did not happen: a playback fault, a
+     *  sign-in error, the sample-library note, the demo banner's heading. */
+    val warning = Color(0xFFE0A458)
+    /** Red for an action that throws something away ("Clear play queue"). */
+    val danger = Color(0xFFE0716B)
+    /** The sample-library banner's brown band behind its text. */
+    val demoBanner = Color(0xFF3A2A16)
+    /** The sample-library banner's body text on [demoBanner]. */
+    val onDemoBanner = Color(0xFFD8C3A5)
 }
 
 private val scheme = darkColorScheme(

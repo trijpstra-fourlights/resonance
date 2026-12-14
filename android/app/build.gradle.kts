@@ -3,6 +3,10 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    // Screenshot tests on the JVM: Robolectric draws the real composables in
+    // native graphics mode and Roborazzi writes/compares the PNGs
+    // (`./screenshots.sh record|verify`, see AGENTS.md).
+    id("io.github.takahirom.roborazzi")
 }
 
 android {
@@ -56,12 +60,22 @@ android {
         // The JVM tests load the host build of the engine (`cargo build -p
         // resonance_taste_ffi`). Gradle runs from android/, so the workspace's
         // target/debug is one directory up.
+        // A git worktree can point CARGO_TARGET_DIR at the main checkout's
+        // target/ instead of building the engine again.
         unitTests.all {
-            it.systemProperty(
-                "jna.library.path",
-                rootProject.projectDir.parentFile.resolve("target/debug").absolutePath
-            )
+            val cargoTarget = System.getenv("CARGO_TARGET_DIR")?.takeIf { it.isNotBlank() }
+                ?.let { file(it) }
+                ?: rootProject.projectDir.parentFile.resolve("target")
+            it.systemProperty("jna.library.path", cargoTarget.resolve("debug").absolutePath)
+            // Where the phone screenshot tests write or read their PNGs
+            // (screenshots.sh passes it); unset means app/build/outputs/roborazzi/phone.
+            (project.findProperty("resonanceShotsDir") as String?)?.let { dir ->
+                it.systemProperty("resonance.shots.dir", dir)
+            }
         }
+        // Robolectric reads the merged manifest and resources: the screenshot
+        // tests draw the real activity theme and the real PlaybackService entry.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -111,6 +125,14 @@ dependencies {
     // A stand-in GitHub for the updater's tests (GitHubReleasesTest): never the
     // real one.
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+
+    // The phone's screenshot tests (ui/screenshots): the real screens drawn by
+    // Robolectric on the JVM, captured by Roborazzi. No emulator needed.
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
 
     // The car check: an instrumentation test opens the media service the way
     // Android Auto's launcher does and reads its browse tree.
