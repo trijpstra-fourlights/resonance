@@ -105,6 +105,57 @@ pub fn card_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(CARD_PADDING))
 }
 
+// ---------------------------------------------------------------------------
+// Readability and keyboard focus
+// ---------------------------------------------------------------------------
+
+/// The accent blue for *small text* on the dark surfaces: links, the version,
+/// the account name, the library lines. `ACCENT` itself (about 3.8:1 on the
+/// panels) and `ACCENT_DIM` (about 3.7:1) are fills and large marks; as 10–12
+/// point text they fall short of WCAG AA's 4.5:1. This lighter step of the
+/// same blue clears it on BG, PANEL, PANEL_HI and the hover fill (`tests`).
+pub const ACCENT_TEXT: egui::Color32 = egui::Color32::from_rgb(0x5A, 0xA4, 0xFF);
+
+/// The ring drawn round a control that has the keyboard focus (Tab / Shift+Tab).
+/// egui marks a focused *button* by drawing it pressed, but the custom
+/// controls (menu rows, links, the transport buttons, the seek bar) draw
+/// themselves and showed nothing; they draw this.
+pub const FOCUS_RING: egui::Stroke = egui::Stroke {
+    width: 2.0,
+    color: ACCENT_TEXT,
+};
+
+/// Draw the keyboard focus ring round `rect` when `resp` has the focus.
+pub fn focus_ring(ui: &egui::Ui, resp: &egui::Response, rounding: f32) {
+    if resp.has_focus() {
+        ui.painter()
+            .rect_stroke(resp.rect.expand(1.0), egui::Rounding::same(rounding), FOCUS_RING);
+    }
+}
+
+/// WCAG 2.x contrast ratio of two opaque colours, from 1.0 (none) to 21.0
+/// (black on white): `(L1 + 0.05) / (L2 + 0.05)` with the lighter colour's
+/// relative luminance on top.
+// Only the tests call it (they hold the palette to AA); kept beside the tokens
+// so a new colour can be checked the same way.
+#[allow(dead_code)]
+pub fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
+    fn channel(c: u8) -> f32 {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    fn luminance(c: egui::Color32) -> f32 {
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
 const QOBUZ_REGULAR: &[u8] = include_bytes!("../assets/fonts/QobuzSans-Regular.ttf");
 const QOBUZ_MEDIUM: &[u8] = include_bytes!("../assets/fonts/QobuzSans-Medium.ttf");
 const QOBUZ_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/QobuzSans-SemiBold.ttf");
@@ -211,5 +262,37 @@ mod tests {
                 .rounding(Rounding::same(6.0))
                 .inner_margin(Margin::same(12.0))
         );
+    }
+
+    /// WCAG 2.x contrast, checked against the published anchors: black on
+    /// white is 21:1 and a colour on itself is 1:1.
+    #[test]
+    fn contrast_ratio_follows_the_wcag_formula() {
+        assert!((contrast_ratio(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast_ratio(Color32::WHITE, Color32::BLACK) - 21.0).abs() < 0.01);
+        assert!((contrast_ratio(HOVER_FILL, HOVER_FILL) - 1.0).abs() < 1e-6);
+        // #767676 on white is the classic "just passes AA" grey (4.54:1).
+        let grey = Color32::from_rgb(0x76, 0x76, 0x76);
+        assert!((contrast_ratio(grey, Color32::WHITE) - 4.54).abs() < 0.01);
+    }
+
+    /// Small text in the shell (version, account, status and library lines)
+    /// must reach WCAG AA (4.5:1) on every surface the shell draws on. The
+    /// accent blue does not (about 3.7:1 on the panels), which is why the shell
+    /// writes small accent text in `ACCENT_TEXT`; the dim text already passes.
+    #[test]
+    fn shell_text_colours_reach_wcag_aa_on_every_shell_surface() {
+        use crate::app::{BG, PANEL, PANEL_HI, TEXT, TEXT_DIM};
+        for surface in [BG, PANEL, PANEL_HI, HOVER_FILL] {
+            for (name, text) in [("ACCENT_TEXT", ACCENT_TEXT), ("TEXT_DIM", TEXT_DIM), ("TEXT", TEXT), ("ERROR_TEXT", ERROR_TEXT)] {
+                let ratio = contrast_ratio(text, surface);
+                assert!(ratio >= 4.5, "{name} on {surface:?} is only {ratio:.2}:1");
+            }
+        }
+        // The keyboard focus ring is a non-text mark: WCAG asks 3:1.
+        for surface in [BG, PANEL, PANEL_HI, HOVER_FILL] {
+            assert!(contrast_ratio(FOCUS_RING.color, surface) >= 3.0);
+        }
+        assert!(FOCUS_RING.width >= 2.0, "a 1 px ring is too easy to miss");
     }
 }

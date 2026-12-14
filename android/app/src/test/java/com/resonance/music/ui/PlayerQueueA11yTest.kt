@@ -1,0 +1,246 @@
+package com.resonance.music.ui
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import com.resonance.music.play.PlaybackService
+import com.resonance.music.ui.screenshots.ScreenshotHarness
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+
+/**
+ * The player and the queue for someone who cannot see the screen or has a
+ * large thumb: every control says what it does, is at least
+ * [MinTouchTarget] square, and does what it says; and the player still fits a
+ * short screen.
+ *
+ * The screens are drawn from a real [AppModel] on the sample library with the
+ * real [PlaybackService] behind it (as the screenshot scenes are); seven sample
+ * tracks are queued and never played.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w393dp-h851dp-xxhdpi")
+class PlayerQueueA11yTest {
+
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(ScreenshotHarness.HostActivityRule()).around(compose)
+
+    private lateinit var app: Application
+    private lateinit var model: AppModel
+    private var service: ServiceController<PlaybackService>? = null
+
+    @Before
+    fun setUp() {
+        app = RuntimeEnvironment.getApplication()
+        ScreenshotHarness.resetSingletons()
+        service = ScreenshotHarness.bindPlaybackService(app)
+        model = ScreenshotHarness.newModel(app)
+        ScreenshotHarness.idleUntil("the player to connect") { model.playback.connected }
+        val songs = model.repo.library.songs.take(7)
+        compose.runOnUiThread { model.playback.enqueue(songs) }
+        ScreenshotHarness.idleUntil("the queue to fill") {
+            model.playback.queue.size == 7 && model.playback.currentTitle != null
+        }
+    }
+
+    @After
+    fun tearDown() {
+        model.playback.release()
+        runCatching { service?.destroy() }
+    }
+
+    private fun SemanticsNodeInteraction.isThumbSized() = this
+        .assertHasClickAction()
+        .assertWidthIsAtLeast(MinTouchTarget)
+        .assertHeightIsAtLeast(MinTouchTarget)
+
+    private fun title(i: Int) = model.playback.rowAt(i)!!.title
+
+    // ── the player ───────────────────────────────────────────────────────────
+
+    @Test
+    fun playerTransportIsLabelledThumbSizedAndWired() {
+        var backs = 0
+        var queues = 0
+        compose.setContent {
+            ResonanceTheme { PlayerScreen(model, onBack = { backs++ }, onOpenQueue = { queues++ }) }
+        }
+
+        for (label in listOf("Back", "Queue", "Previous", "Play", "Next")) {
+            compose.onNodeWithContentDescription(label).assertIsDisplayed().isThumbSized()
+        }
+        compose.onNodeWithText("Now playing").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Queue").performClick()
+        assertEquals(1, backs)
+        assertEquals(1, queues)
+    }
+
+    @Test
+    fun seekAndVolumeSlidersAreNamedAndSayWhereTheyStand() {
+        compose.setContent { ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) } }
+
+        // nothing has been played, so the track's length is not known yet
+        compose.onNodeWithContentDescription("Playback position")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0:00 of an unknown length"))
+        compose.onNodeWithContentDescription("Volume")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100%"))
+    }
+
+    @Test
+    fun positionIsReadAsTimeOfLength() {
+        assertEquals("1:02 of 3:45", positionStateText(62_000, 225_000))
+        assertEquals("0:00 of 3:45", positionStateText(0, 225_000))
+        assertEquals("0:07 of an unknown length", positionStateText(7_400, 0))
+    }
+
+    @Test
+    fun coverKeepsItsSizeOnAnOrdinaryPhone() {
+        compose.setContent { ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) } }
+        compose.onNodeWithTag(PLAYER_COVER_TAG).assertWidthIsEqualTo(260.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun onAShortPhoneTheCoverShrinksSoTheControlsStayOnTheFirstScreen() {
+        compose.setContent { ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) } }
+
+        val cover = compose.onNodeWithTag(PLAYER_COVER_TAG).getUnclippedBoundsInRoot()
+        val height = cover.bottom - cover.top
+        assertTrue("cover is $height on a 640dp screen", height < 260.dp)
+        // the play button is whole on the first screen, under the smaller cover
+        val play = compose.onNodeWithContentDescription("Play").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("play ends at ${play.bottom}, the screen at ${root.bottom}", play.bottom <= root.bottom)
+        // and the volume and its provenance line (behind Details) are a scroll
+        // away, not cut off
+        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.onNodeWithText("The volume rule", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Volume").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-mdpi")
+    fun onATinyScreenEverythingScrollsIntoReach() {
+        compose.setContent { ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) } }
+
+        compose.onNodeWithTag(PLAYER_COVER_TAG).assertWidthIsEqualTo(120.dp)
+        for (label in listOf("Play", "Next", "Volume")) {
+            compose.onNodeWithContentDescription(label).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.onNodeWithText("The volume rule", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    // ── the queue ────────────────────────────────────────────────────────────
+
+    @Test
+    fun queueHeaderIsAHeadingWithAThumbSizedBack() {
+        var backs = 0
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = { backs++ }) } }
+
+        compose.onNodeWithText("Queue").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithContentDescription("Back").isThumbSized().performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun queueRowButtonsAreNamedIconsNotGlyphs() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        for (label in listOf("Move up", "Move down", "Remove from queue", "More options")) {
+            compose.onAllNodesWithContentDescription(label).onFirst().assertIsDisplayed().isThumbSized()
+        }
+        for (glyph in listOf("▲", "▼", "✕", "⋯")) {
+            assertEquals("glyph $glyph still drawn", 0, compose.onAllNodesWithText(glyph).fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
+    fun queueRowButtonsDoWhatTheySay() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+        // the first row of "Upcoming" is queue index 1
+        val second = title(1)
+        val third = title(2)
+
+        compose.onAllNodesWithContentDescription("Move down").onFirst().performClick()
+        ScreenshotHarness.idleUntil("the move") { title(2) == second }
+        assertEquals(third, title(1))
+
+        // the moved row is now the second of "Upcoming"
+        compose.onAllNodesWithContentDescription("Move up")[1].performClick()
+        ScreenshotHarness.idleUntil("the move back") { title(1) == second }
+        assertEquals(third, title(2))
+
+        compose.onAllNodesWithContentDescription("More options").onFirst().performClick()
+        compose.waitForIdle()
+        assertNotNull(model.menu)
+        assertEquals(MenuTarget.Queued(1), model.menu!!.target)
+
+        compose.onAllNodesWithContentDescription("Remove from queue").onFirst().performClick()
+        ScreenshotHarness.idleUntil("the removal") { model.playback.queue.size == 6 }
+    }
+
+    @Test
+    fun clearQueueIsAThumbSizedButtonThatEmptiesTheQueue() {
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        compose.onNodeWithText("Clear play queue")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertHasClickAction()
+            .assertHeightIsAtLeast(MinTouchTarget)
+            .performClick()
+        ScreenshotHarness.idleUntil("the queue to empty") { model.playback.queue.isEmpty() }
+    }
+
+    @Test
+    fun aPlayedRowIsAThumbSizedPlaceToJumpBackTo() {
+        compose.runOnUiThread { model.playback.controller!!.seekTo(3, 0L) }
+        ScreenshotHarness.idleUntil("the queue to move on") { model.playback.queuePosition() == 3 }
+        val played = title(0)
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(played))
+        compose.onNodeWithText(played).assertIsDisplayed()
+            .assertHasClickAction()
+            .assertHeightIsAtLeast(MinTouchTarget)
+    }
+}

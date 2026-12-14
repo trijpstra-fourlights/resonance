@@ -1,0 +1,131 @@
+package com.resonance.music.ui.screenshots
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.media3.session.MediaLibraryService
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.resonance.music.R
+import com.resonance.music.data.Repository
+import com.resonance.music.play.PlaybackService
+import com.resonance.music.ui.AppModel
+import com.resonance.music.update.Updater
+import org.junit.rules.ExternalResource
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+
+/**
+ * What every phone screenshot test needs, in one place: a host activity, a
+ * fresh [AppModel] on the built-in sample library, the real [PlaybackService]
+ * behind the player, and one way to write a PNG.
+ *
+ * Shots are written to [shotsDir] (`app/build/outputs/roborazzi/phone` unless
+ * Gradle passes `-PresonanceShotsDir=…`); `android/screenshots.sh` is the one
+ * command that records or verifies them (AGENTS.md, "Phone screenshots").
+ */
+object ScreenshotHarness {
+
+    /** Where the PNGs go, relative to the `app/` module (Gradle's test working
+     *  directory) unless absolute. */
+    val shotsDir: String =
+        System.getProperty("resonance.shots.dir")?.takeIf { it.isNotBlank() }
+            ?: "build/outputs/roborazzi/phone"
+
+    /** Half the Pixel 5's 1080×2340 pixels: sharp enough to read every line on
+     *  a pull request, small enough to keep a baseline set in the repository. */
+    private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5))
+
+    /** The same, for a screen that prints the wall-clock time (the updates
+     *  card's "next automatic check after HH:mm"): a verify tolerates the few
+     *  pixels of those digits changing between runs. */
+    private val clockOptions = options.copy(
+        compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.002f)
+    )
+
+    /** Write the whole compose root as `<shotsDir>/<name>.png`. */
+    fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>.shoot(
+        name: String,
+        showsClock: Boolean = false
+    ) {
+        waitForIdle()
+        onRoot().captureRoboImage("$shotsDir/$name.png", if (showsClock) clockOptions else options)
+    }
+
+    /**
+     * The app's singletons outlive one Robolectric test (the sandbox's class
+     * loader is shared), and each would keep the previous test's application
+     * and files. Every test starts from a clean process instead.
+     */
+    fun resetSingletons() {
+        for ((owner, field) in listOf(Repository::class.java to "instance", Updater::class.java to "instance")) {
+            owner.getDeclaredField(field).apply { isAccessible = true }.set(null, null)
+        }
+    }
+
+    /**
+     * Connects [com.resonance.music.ui.Playback]'s MediaController to the
+     * app's own [PlaybackService], created in-process by Robolectric, so the
+     * mini player, the player and the queue are drawn from a real Media3
+     * session. Robolectric's default bind answers with no binder at all, which
+     * Media3 turns into a failed connection.
+     *
+     * Returns the service controller (destroy it after the test), or null when
+     * the service could not be created here; the screens then draw as with a
+     * player that has not connected yet.
+     */
+    fun bindPlaybackService(app: Application): ServiceController<PlaybackService>? = runCatching {
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        val binder = controller.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE))
+        shadowOf(app).setComponentNameAndServiceForBindService(
+            ComponentName(app, PlaybackService::class.java),
+            binder
+        )
+        controller
+    }.onFailure {
+        println("ScreenshotHarness: PlaybackService not bound under Robolectric: $it")
+    }.getOrNull()
+
+    /** Run the main looper (where Media3 and the model's coroutines post) until
+     *  [done] holds, or fail after [timeoutMs]. */
+    fun idleUntil(what: String, timeoutMs: Long = 20_000, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val main = shadowOf(Looper.getMainLooper())
+        while (!done()) {
+            main.idle()
+            if (done()) return
+            check(System.currentTimeMillis() < deadline) { "Timed out waiting for $what" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** A model on the sample library: not signed in, so the repository loads
+     *  the invented demo catalogue (`assets/sample_catalog.json`). Returns once
+     *  that load has landed on the main thread. */
+    fun newModel(app: Application): AppModel {
+        val model = AppModel(app)
+        idleUntil("the sample library to load") { model.version > 0 }
+        check(model.repo.demo) { "expected the sample library, got a signed-in catalogue" }
+        return model
+    }
+
+    /** Registers the bare [ComponentActivity] the compose rule launches, with
+     *  the app's own window theme. The app's manifest does not declare it, and
+     *  `ui-test-manifest` would add an exported activity to the shipped debug
+     *  APK, so it is registered with Robolectric's package manager instead. */
+    class HostActivityRule : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            shadowOf(app.packageManager)
+                .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+                .theme = R.style.Theme_Resonance
+        }
+    }
+}
