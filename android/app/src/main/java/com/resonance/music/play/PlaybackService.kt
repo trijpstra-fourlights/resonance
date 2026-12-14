@@ -28,6 +28,8 @@ import com.resonance.music.data.Store
 import com.resonance.music.model.Kind
 import com.resonance.music.model.PlaySource
 import com.resonance.music.model.Song
+import com.resonance.music.update.UpdateSchedule
+import com.resonance.music.update.Updater
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.util.concurrent.Callable
@@ -199,6 +201,12 @@ class PlaybackService : MediaLibraryService() {
                 snapshot()
             }
 
+            /** The updater does not install itself while music plays, nor
+             *  shortly after it stopped (`UpdatePolicy.quietEnough`). */
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                Updater.notePlaying(isPlaying)
+            }
+
             /** The queue ran out on its last item: no transition follows, so
              *  that item's play is written here — heard to its end. */
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -233,6 +241,9 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         ticker.post(snapshotTick)
+        // The app updates itself in the background (update/Updater.kt); a car
+        // or a headset may start only this service, never the activity.
+        UpdateSchedule.ensure(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -244,6 +255,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         ticker.removeCallbacks(snapshotTick)
+        Updater.notePlaying(false)
         // the service is going away with a track loaded: that play ends here
         runCatching {
             snapshot()

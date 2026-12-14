@@ -2414,6 +2414,78 @@
    "unit": "ms",
    "estimated": true,
    "note": "android play/PlaybackService.kt SNAPSHOT_MS — how often the playing item's furthest heard position and duration are read, so the outcome of the item the player leaves is known (onMediaItemTransition arrives after the player moved on); a second is finer than any classify_listen boundary (SKIP_EARLY_S = 30). This rebuild's own choice. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "update check interval (phone)",
+   "group": "updates",
+   "value": 14400000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt CHECK_INTERVAL_MS — the time between two automatic checks of the repository's GitHub releases; four hours, as asked. Measured from when the last check of any kind began (a check from Settings moves it too). This rebuild's own choice: the original app is updated by the Play Store and carries no updater. the person's request of 2026-12-14 (\"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this.\"); MECHANICS.md §72"
+  },
+  {
+   "name": "update window start (phone)",
+   "group": "updates",
+   "value": 8,
+   "unit": "hour of day, local",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt WINDOW_START_HOUR — automatic checks (and installs the app starts on its own) run from 08:00 local; a check due earlier waits for it. As asked. the person's request of 2026-12-14 (\"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this.\"); MECHANICS.md §72"
+  },
+  {
+   "name": "update window end (phone)",
+   "group": "updates",
+   "value": 22,
+   "unit": "hour of day, local",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt WINDOW_END_HOUR — automatic checks stop at 22:00 local (22:00 itself is outside); a check due later waits for 08:00 the next morning. As asked. the person's request of 2026-12-14 (\"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this.\"); MECHANICS.md §72"
+  },
+  {
+   "name": "update check debounce on opening Settings (phone)",
+   "group": "updates",
+   "value": 900000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt SETTINGS_DEBOUNCE_MS — opening the Settings screen asks GitHub at most once per this long, however often it is opened; the same stored clock the tick reads, so the two doors cannot repeat each other. This rebuild's own choice. the person's request of 2026-12-14 (\"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this.\"); MECHANICS.md §72"
+  },
+  {
+   "name": "update check debounce on Check now (phone)",
+   "group": "updates",
+   "value": 10000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt MANUAL_DEBOUNCE_MS — the Settings screen's Check now button only refuses a second tap this soon. This rebuild's own choice. MECHANICS.md §72"
+  },
+  {
+   "name": "update tick period (phone)",
+   "group": "updates",
+   "value": 3600000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt TICK_MS — WorkManager's periodic tick (update/UpdateWorker.kt); each tick decides whether a check is due, so a check lands at most about an hour after it is due, and an update held back by the music is tried again within the hour. This rebuild's own choice. MECHANICS.md §72"
+  },
+  {
+   "name": "update tick slack (phone)",
+   "group": "updates",
+   "value": 900000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt SCHEDULE_SLACK_MS — a periodic WorkManager run may come anywhere inside its period, so a tick this much short of four hours still counts as four hours (otherwise a check could slip a whole extra tick). This rebuild's own choice. MECHANICS.md §72"
+  },
+  {
+   "name": "quiet time before a self-install (phone)",
+   "group": "updates",
+   "value": 600000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt QUIET_BEFORE_INSTALL_MS — an update the app installs on its own ends its process and a paused queue with it, so the player has to have been stopped this long first (UpdatePolicy.quietEnough, fed by PlaybackService.onIsPlayingChanged). A tap on Install ignores it. This rebuild's own choice. MECHANICS.md §72"
+  },
+  {
+   "name": "releases read per update check (phone)",
+   "group": "updates",
+   "value": 20,
+   "unit": "releases",
+   "estimated": true,
+   "note": "android update/UpdatePolicy.kt RELEASES_PER_PAGE — GET /repos/trijpstra-fourlights/resonance/releases?per_page=20; the rolling dev prerelease and the tagged releases come newest first, so one short page holds the newest of each. This rebuild's own choice. MECHANICS.md §72"
   }
  ]
 }

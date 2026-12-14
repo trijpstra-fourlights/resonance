@@ -7736,3 +7736,137 @@ code and fixed (test first where it is behaviour).
   `recordListen`. (Reviewed by eye: no Android SDK in this container.)
 * **Two phone constants without a row**: `TASTE_QUEUE_CAP` (500) and
   `SNAPSHOT_MS` (1000 ms) now have `estimated` rows in `mechanics.json`.
+
+## 72. The phone app updates itself from the GitHub releases (2026-12-14, built on 1.31.0)
+
+The person's request, 2026-12-14: *"add auto-update for the android apk based
+on polling the github releases once per 4 hours between 8 am and 10pm. And
+whenever the settings is opened as well. Make sure to properly debounce this.
+If a new APK is there, use the android internal update mechanism to update
+it."*
+
+Nothing in this section is read out of the original APK: the original is
+installed and updated by the Play Store and carries no updater of its own.
+Every number below is **this rebuild's own choice, estimated** (the asked-for
+four hours and 08:00–22:00 included, since they are the person's words rather
+than a value in the package), and each has an `estimated` row in
+`mechanics.json`, group `updates`. Feature row: `phone-updates-itself` in
+`features.json` / `FEATURES.md`, carried by the phone only.
+
+### 72.1 Two choices the person made
+
+* **The token.** `trijpstra-fourlights/resonance` is private, so the releases
+  API answers `404` without credentials. Asked how the phone should get them
+  (a token typed into Settings, one built in by CI, or a public repository),
+  the person chose **a token typed into Settings**: a fine-grained personal
+  access token with *Contents: read* on the repository. It is kept in
+  `EncryptedSharedPreferences` (key in the Android Keystore), never shown again
+  once saved, and only ever sent to `api.github.com` (`update/UpdateToken.kt`).
+  A token built into the APK was not chosen because anyone holding the APK
+  could read it out and with it the private source.
+* **The channel.** Only the rolling `dev` prerelease existed on that day
+  (`Dev build 1.31.3`); no `vX.Y.Z` tag had been pushed. The person chose a
+  **"Dev builds" switch** (default on): on, the newest release of any kind is
+  an update; off, only tagged releases are (`Releases.pick`, `includeDev`).
+
+### 72.2 When GitHub is asked (`update/UpdatePolicy.kt`)
+
+| Door | Rule | Constant |
+| --- | --- | --- |
+| Background tick | WorkManager periodic work every hour, network required (`UpdateWorker`, `UpdateSchedule.ensure`, `ExistingPeriodicWorkPolicy.UPDATE` so an app start never pushes it back). A tick asks GitHub only inside 08:00–22:00 local and when the last check began at least 4 h ago (less 15 min slack, because a periodic run may land anywhere in its period). | `TICK_MS` 3 600 000, `CHECK_INTERVAL_MS` 14 400 000, `WINDOW_START_HOUR` 8, `WINDOW_END_HOUR` 22, `SCHEDULE_SLACK_MS` 900 000 |
+| Opening Settings | Once per visit (`LaunchedEffect(Unit)` in `SettingsScreen`, not inside the lazy list, whose items are composed again on every scroll), at any hour, but at most once per 15 min. | `SETTINGS_DEBOUNCE_MS` 900 000 |
+| "Check now" | Only a double tap is refused. | `MANUAL_DEBOUNCE_MS` 10 000 |
+| Token saved / "Dev builds" switched | Waits for a running check and is not debounced: the running check used the old setting. | — |
+
+**Debouncing, properly.** All three doors read and write one stored clock —
+the time the last check *began*, in the app's own preferences — so a process
+restart does not reset it and one door cannot make another repeat the call (a
+check from Settings at 11:00 moves the next tick check to 15:00). A second
+guard makes it **single-flight**: one `Mutex` per process; a door knocked while
+a check runs does nothing (its answer is the running check's). A stamp in the
+future (the clock was moved back) counts as no stamp, so a wrong clock cannot
+block updates for ever. The list itself is asked for conditionally
+(`If-None-Match` with the stored `ETag`), and an unchanged list is a `304` that
+GitHub does not count against the rate limit. An hourly tick rather than one
+alarm per check was chosen so nothing has to be re-planned when Settings moves
+the clock: the next tick simply finds the check due four hours after *that*
+one. The cost is that an automatic check lands up to about an hour after it is
+due.
+
+### 72.3 What is downloaded and checked (`update/Releases.kt`, `update/GitHubReleases.kt`)
+
+* `GET /repos/trijpstra-fourlights/resonance/releases?per_page=20` (`RELEASES_PER_PAGE`).
+  Drafts, releases with no finished (`state: uploaded`) APK and unreadable
+  entries are skipped. The version comes from the asset name the release
+  workflow writes, `resonance-X.Y.Z-android.apk`, not from the tag (the `dev`
+  tag names none), and becomes the version code by the rule `build-all.sh`
+  writes (`X*10000 + Y*100 + Z`, `src/version.rs` `PHONE_VERSION_CODE`). The
+  newest one above the installed `versionCode` is the update.
+* Assets are fetched from their **API** address with
+  `Accept: application/octet-stream`; GitHub redirects to signed storage and
+  OkHttp drops `Authorization` when a redirect changes host, so the token never
+  leaves `api.github.com` (`GitHubReleasesTest` pins this against two stand-in
+  servers).
+* The APK is written to `cache/updates/<name>.part` and renamed into place only
+  when its size equals the release's, its SHA-256 equals the line for it in the
+  release's `SHA256SUMS`, and `PackageManager.getPackageArchiveInfo` reads it as
+  this package at exactly that version code. A file already downloaded is
+  reused only when its stored checksum still matches.
+* **Wi-Fi only on its own.** A check on a metered network stops at "*X* is
+  out"; a tap on *Install* downloads on any network.
+
+### 72.4 Installing it (`update/ApkInstaller.kt`, `update/InstallResultReceiver.kt`)
+
+Android's own update mechanism: a `PackageInstaller` session
+(`MODE_FULL_INSTALL`, `setAppPackageName` = this package,
+`INSTALL_REASON_USER`), the APK written as `base.apk`, committed with a
+mutable explicit `PendingIntent` to `InstallResultReceiver`. Android itself
+refuses a file signed with another key (the CI debug keystore
+`ANDROID_DEBUG_KEYSTORE_B64` is what keeps successive APKs one signer).
+
+* **Not while music plays.** Installing ends the app's process and a paused
+  queue with it, so an install the app starts on its own waits until the
+  player has been stopped for 10 min (`QUIET_BEFORE_INSTALL_MS`,
+  `UpdatePolicy.quietEnough`, fed by `PlaybackService.onIsPlayingChanged`); the
+  next hourly tick tries again. Only inside 08:00–22:00 when the tick does it.
+* **Prompt or not.** In the background the session asks for
+  `USER_ACTION_NOT_REQUIRED` (Android 12+), which Android grants once this app
+  is the installer of record of itself — from the second update it installed
+  on. The first update over a hand- or `adb`-installed copy, and every update
+  on Android 11 and earlier, answer `STATUS_PENDING_USER_ACTION`: the system's
+  own prompt is opened at once when the app is on screen, and otherwise put in
+  an "App updates" notification (Android does not let a background app open a
+  screen). With the person in Settings the prompt is asked for
+  (`USER_ACTION_REQUIRED`), so the app does not vanish from under them.
+* **Not nagging.** The same version is not started again on its own sooner
+  than its door's spacing (4 h for the tick, 15 min for Settings,
+  `UpdatePolicy.mayAutoInstall`); a version turned down at the prompt
+  (`STATUS_FAILURE_ABORTED`) is never offered again on its own — a newer one
+  is, and *Install* still installs it. Older sessions are abandoned before a
+  new one starts; abandoning answers "aborted", so answers are matched to the
+  current session id (`EXTRA_SESSION_ID`) and the old ones ignored.
+* **After.** `ACTION_MY_PACKAGE_REPLACED` reaches the new copy
+  (`PackageReplacedReceiver`): the APK is deleted, and when the update went in
+  with the app off screen a notification names the new version.
+* Permissions added: `REQUEST_INSTALL_PACKAGES` (Android asks the person for
+  "Install unknown apps" the first time; Settings offers the page directly) and
+  `ACCESS_NETWORK_STATE` (the Wi-Fi rule). Dependency added:
+  `androidx.work:work-runtime-ktx` 2.10.0; test dependency
+  `com.squareup.okhttp3:mockwebserver` 4.12.0.
+
+### 72.5 How it was checked
+
+* JVM tests, red first: `UpdatePolicyTest` (window edges, each door's
+  debounce, clock moved back, summer time, the quiet rule, the no-nag rule),
+  `ReleasesTest` (the asset names, drafts, unfinished uploads, dev versus
+  tagged, `SHA256SUMS` lines) and `GitHubReleasesTest` (headers, `304`, each
+  refusal's sentence, the token not following the redirect, checksum and size
+  mismatches leaving nothing on disk). There is no Android SDK in the
+  container this was written in, so these three were run there in a plain
+  Kotlin/JVM project over the same files (34 tests, all passing); CI runs them
+  with the rest of `testDebugUnitTest`.
+* The non-Compose files of `update/` were compiled against Robolectric's
+  `android-all` 15 framework jar (with the WorkManager and security-crypto
+  calls stubbed) to catch platform API misuse: no errors, no warnings.
+* The Settings card (`ui/UpdatesCard.kt`) and the activity/service hooks were
+  reviewed by eye; no device or emulator run was possible here.

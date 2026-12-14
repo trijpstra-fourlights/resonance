@@ -91,6 +91,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // The hourly update tick (update/UpdateWorker.kt): kept across restarts
+    // and reboots, and run only with a network.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // The shared engine: the `:taste` library module (UniFFI bindings, the
@@ -105,6 +108,9 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // A stand-in GitHub for the updater's tests (GitHubReleasesTest): never the
+    // real one.
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     // The car check: an instrumentation test opens the media service the way
     // Android Auto's launcher does and reads its browse tree.

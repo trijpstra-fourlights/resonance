@@ -837,6 +837,25 @@
         ]
       },
       "note": "The person's report of 2026-12-14 (Dutch, translated): \"the taste recommender still seems to suggest a lot from my saved albums/tracks. I want it to have a better 'flow' and adapt better to the time of day. All in all, the goal is to get as few skips etc. from the user as possible, and to have the taste playlists played as often as possible (that means we're doing well).\" What was wrong: library seeds (0.70) outweighed a play started from a taste playlist (0.60); a skip was a positive signal (x0.55); the desktop never saved `completed` and the phone read the new item's position, so nothing was ever known to be finished; the candidate pool was mostly the library with no cap; the output had no order beyond score; and no time-of-day signal existed. All of it lives in the shared engine (resonance_taste: ListenOutcome, classify_listen, time_of_day_factor, TasteProfile::build_for, LIBRARY_SHARE, FLOW_WEIGHT, sequence_for_flow), reached by the desktop directly (src/listen.rs, src/plays.rs outcome rows, `--taste-stats`) and by the phone through the FFI (classifyListen, Engine.setNowHour, Repository.recordListen, data/PlayLog.kt). Every number is this rebuild's own choice, estimated; see MECHANICS.md §71 and the `estimated` rows in mechanics.json."
+    },
+    {
+      "id": "phone-updates-itself",
+      "name": "The phone app updates itself from the GitHub releases",
+      "plain": "The phone app asks the repository's GitHub releases for a newer build every four hours between 08:00 and 22:00, and when Settings is opened (at most once per quarter of an hour; never two checks at once). A newer APK is downloaded on Wi-Fi, checked against the release's SHA256SUMS, its package name and its version, and handed to Android's own installer once the music has been stopped a while. A 'Dev builds' switch decides whether the rolling dev build counts, and the token the private repository needs is typed into Settings and kept encrypted on the phone.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-14; the version is raised by the next release PR)",
+      "carried_by": [
+        "phone"
+      ],
+      "markers": {
+        "phone": [
+          "class Updater",
+          "object ApkInstaller",
+          "const val CHECK_INTERVAL_MS",
+          "fun UpdatesCard",
+          "Trigger.SETTINGS_OPENED"
+        ]
+      },
+      "note": "The person's request of 2026-12-14: \"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this. If a new APK is there, use the android internal update mechanism to update it.\" Asked for the phone only. Not carried by the desktop: the desktop builds are plain executables with no platform installer to hand an update to, and the person did not ask for it there; if they do, this row is where that starts. The person chose (2026-12-14) to type a fine-grained token with Contents: read into Settings rather than build one into the APK (the repository is private), and a Dev builds switch over following only tagged releases. Android's PackageInstaller session API is the install path (update/ApkInstaller.kt); the timing lives in update/UpdatePolicy.kt, the orchestration in update/Updater.kt, the hourly WorkManager tick in update/UpdateWorker.kt. Every number is this rebuild's own choice, estimated; see MECHANICS.md §72 and the `updates` rows in mechanics.json."
     }
   ]
 }

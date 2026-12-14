@@ -76,7 +76,16 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// copies through the shared engine (`classify_listen`, `build_for`,
 /// `LIBRARY_SHARE`); see `MECHANICS.md` §71. The registry now holds 40 rows: 37
 /// every copy carries, and 3 carried by one copy on purpose.
-pub const REQUIRED_FEATURES: usize = 40;
+/// 40 → 41 on 2026-12-14: "the phone app updates itself from the GitHub
+/// releases" — the person's request that day: *"add auto-update for the
+/// android apk based on polling the github releases once per 4 hours between
+/// 8 am and 10pm. And whenever the settings is opened as well. Make sure to
+/// properly debounce this. If a new APK is there, use the android internal
+/// update mechanism to update it."* Carried by the phone only (the desktop
+/// builds have no platform installer, and it was asked for the phone); see
+/// `MECHANICS.md` §72. The registry now holds 41 rows: 37 every copy carries,
+/// and 4 carried by one copy on purpose.
+pub const REQUIRED_FEATURES: usize = 41;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {
