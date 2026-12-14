@@ -88,8 +88,31 @@ class Updater private constructor(context: Context) {
     private val running = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Bumped by every change of the person's own settings (token, "Dev
+     *  builds"): a check that began under the old ones stops before it writes
+     *  its pick, downloads or installs, and the forced check queued behind it
+     *  answers instead. */
+    @Volatile
+    private var generation = 0
+
+    // Built from plain preferences only, so the first `get` (on the main
+    // thread, from Settings) never waits on the Keystore or the disk; the rest
+    // is read on the updater's own thread.
     private val _status = MutableStateFlow(restored())
     val status: StateFlow<UpdateStatus> = _status.asStateFlow()
+
+    init {
+        scope.launch {
+            running.withLock {
+                runCatching {
+                    forgetInstalled()
+                    val hasToken = token.get() != null
+                    prefs.edit().putBoolean(K_HAS_TOKEN, hasToken).apply()
+                    publish(_status.value.copy(hasToken = hasToken, available = storedPick()?.version))
+                }
+            }
+        }
+    }
 
     // ── the doors ────────────────────────────────────────────────────────────
 
@@ -114,23 +137,38 @@ class Updater private constructor(context: Context) {
         }
     }
 
-    /** Keeps a new token (see [UpdateToken]) and checks with it straight away. */
+    /** Keeps a new token (see [UpdateToken]) and checks with it straight
+     *  away. False, with nothing written, when [value] cannot be a token; the
+     *  encrypted write itself happens on the updater's own thread. */
     fun saveToken(value: String): Boolean {
-        if (!token.set(value)) return false
-        forgetList()
-        publish(_status.value.copy(hasToken = true))
-        refresh()
+        if (!UpdateToken.acceptable(value)) return false
+        generation++
+        scope.launch {
+            if (token.set(value)) {
+                forgetList()
+                prefs.edit().putBoolean(K_HAS_TOKEN, true).apply()
+                publish(_status.value.copy(hasToken = true))
+                check(Trigger.MANUAL, force = true)
+            } else {
+                settle(UpdatePhase.FAILED, "The token could not be stored on this phone.")
+            }
+        }
         return true
     }
 
     fun forgetToken() {
-        token.clear()
-        forgetList()
+        generation++
+        prefs.edit().putBoolean(K_HAS_TOKEN, false).apply()
         publish(_status.value.copy(hasToken = false))
+        scope.launch {
+            token.clear()
+            forgetList()
+        }
     }
 
     /** "Dev builds": whether the rolling `dev` prerelease counts as an update. */
     fun setIncludeDev(on: Boolean) {
+        generation++
         prefs.edit().putBoolean(K_INCLUDE_DEV, on).remove(K_PICK).apply()
         publish(_status.value.copy(includeDev = on, available = null))
         refresh()
@@ -164,6 +202,7 @@ class Updater private constructor(context: Context) {
     }
 
     private fun checkLocked(trigger: Trigger, force: Boolean) {
+        val gen = generation
         val now = System.currentTimeMillis()
         val zone = TimeZone.getDefault()
         val decision = if (force) Decision.CHECK else UpdatePolicy.decide(trigger, now, prefs.getLong(K_LAST_CHECK, 0L), zone)
@@ -192,6 +231,7 @@ class Updater private constructor(context: Context) {
             }
             is Found.Newer -> {
                 val r = found.release
+                if (gen != generation) return
                 prefs.edit().putString(K_PICK, toJson(r).toString()).apply()
                 val onFile = readyApk(r)
                 if (onFile == null && isMetered()) {
@@ -203,7 +243,10 @@ class Updater private constructor(context: Context) {
                     return
                 }
                 val apk = onFile ?: fetch(r)
-                installIfAllowed(trigger, now, r, apk)
+                if (gen != generation) return
+                // the clock again: the download may have taken minutes, and a
+                // play in them has to count (UpdatePolicy.quietEnough)
+                installIfAllowed(trigger, System.currentTimeMillis(), r, apk)
             }
         }
     }
@@ -248,10 +291,11 @@ class Updater private constructor(context: Context) {
      *  one, and against its own package name and version either way. */
     private fun fetch(r: ApkRelease): File {
         val t = token.get()
-        val expected = r.sumsUrl?.let { url ->
-            Releases.sha256From(github.fetchText(url, t), r.apkName)
-                ?: throw IOException("SHA256SUMS on ${r.tag} names no ${r.apkName}")
-        }
+        // Every release the workflow publishes carries SHA256SUMS; one that
+        // does not is not installed rather than installed unchecked.
+        val sumsUrl = r.sumsUrl ?: throw IOException("${r.tag} carries no SHA256SUMS to check the APK against")
+        val expected = Releases.sha256From(github.fetchText(sumsUrl, t), r.apkName)
+            ?: throw IOException("SHA256SUMS on ${r.tag} names no ${r.apkName}")
         clearDownloads(keep = null)
         dir.mkdirs()
         val file = File(dir, r.apkName)
@@ -322,6 +366,7 @@ class Updater private constructor(context: Context) {
             return
         }
         val apk = readyApk(r) ?: fetch(r)
+        if (storedPick() != r) return // a setting changed while it downloaded
         prefs.edit().remove(K_DECLINED).apply()
         startInstall(r, apk, System.currentTimeMillis())
     }
@@ -454,7 +499,6 @@ class Updater private constructor(context: Context) {
     }
 
     private fun restored(): UpdateStatus {
-        forgetInstalled()
         val pick = storedPick()
         val phase = prefs.getString(K_PHASE, null)
             ?.let { runCatching { UpdatePhase.valueOf(it) }.getOrNull() }
@@ -465,7 +509,7 @@ class Updater private constructor(context: Context) {
             line = prefs.getString(K_LINE, null).orEmpty(),
             available = pick?.version,
             lastCheckAt = prefs.getLong(K_LAST_CHECK, 0L),
-            hasToken = token.get() != null,
+            hasToken = prefs.getBoolean(K_HAS_TOKEN, false),
             includeDev = includeDev()
         )
     }
@@ -486,6 +530,7 @@ class Updater private constructor(context: Context) {
         private const val K_LINE = "status_line"
         private const val K_PHASE = "status_phase"
         private const val K_SESSION = "install_session"
+        private const val K_HAS_TOKEN = "has_token"
         private const val SESSION_REPLACING = -2
 
         private val FINAL_PHASES = setOf(UpdatePhase.UP_TO_DATE, UpdatePhase.AVAILABLE, UpdatePhase.READY, UpdatePhase.FAILED)

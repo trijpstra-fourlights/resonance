@@ -110,11 +110,12 @@ object UpdatePolicy {
     /** Whether nothing has played for [QUIET_BEFORE_INSTALL_MS]: an update the
      *  app installs on its own ends the app's process, and with it a paused
      *  queue the person may be about to resume. [lastPlayingMs] is 0 when
-     *  nothing played since the process started. */
+     *  nothing played since the process started; a play stamped after [nowMs]
+     *  (a clock read before a long download) is a play just now, not none. */
     fun quietEnough(nowMs: Long, playing: Boolean, lastPlayingMs: Long): Boolean {
         if (playing) return false
-        val since = sinceLast(nowMs, lastPlayingMs) ?: return true
-        return since >= QUIET_BEFORE_INSTALL_MS
+        if (lastPlayingMs <= 0L) return true
+        return nowMs - lastPlayingMs >= QUIET_BEFORE_INSTALL_MS
     }
 
     /**

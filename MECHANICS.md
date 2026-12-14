@@ -7809,7 +7809,7 @@ due.
   servers).
 * The APK is written to `cache/updates/<name>.part` and renamed into place only
   when its size equals the release's, its SHA-256 equals the line for it in the
-  release's `SHA256SUMS`, and `PackageManager.getPackageArchiveInfo` reads it as
+  release's `SHA256SUMS` (a release without one is not installed at all), and `PackageManager.getPackageArchiveInfo` reads it as
   this package at exactly that version code. A file already downloaded is
   reused only when its stored checksum still matches.
 * **Wi-Fi only on its own.** A check on a metered network stops at "*X* is
@@ -7830,14 +7830,27 @@ refuses a file signed with another key (the CI debug keystore
   `UpdatePolicy.quietEnough`, fed by `PlaybackService.onIsPlayingChanged`); the
   next hourly tick tries again. Only inside 08:00–22:00 when the tick does it.
 * **Prompt or not.** In the background the session asks for
-  `USER_ACTION_NOT_REQUIRED` (Android 12+), which Android grants once this app
-  is the installer of record of itself — from the second update it installed
-  on. The first update over a hand- or `adb`-installed copy, and every update
-  on Android 11 and earlier, answer `STATUS_PENDING_USER_ACTION`: the system's
-  own prompt is opened at once when the app is on screen, and otherwise put in
-  an "App updates" notification (Android does not let a background app open a
-  screen). With the person in Settings the prompt is asked for
-  (`USER_ACTION_REQUIRED`), so the app does not vanish from under them.
+  `USER_ACTION_NOT_REQUIRED` (Android 12+). Android honours it only for an
+  installer holding `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (declared in the
+  manifest; a normal permission granted at install — the first review of this
+  change found it missing, which would have made every background update
+  prompt), with "Install unknown apps" allowed, and on Android 12–13 only once
+  this app is the installer of record of itself (from the second update it
+  installed on); Android 14 and later also accept a self-update as such.
+  Otherwise, and on every update on Android 11 and earlier, the answer is
+  `STATUS_PENDING_USER_ACTION`: the system's own prompt is opened at once when
+  one of the app's screens is showing, and otherwise put in an "App updates"
+  notification (Android does not let a background app open a screen). With one
+  of the app's screens showing, the prompt is always asked for
+  (`USER_ACTION_REQUIRED`), so the app does not vanish from under the person.
+* **A setting changed mid-check.** Saving a token, forgetting it or switching
+  "Dev builds" bumps a generation counter; a check that began under the old
+  settings stops before it stores its pick, downloads or installs, and the
+  forced check queued behind it answers instead.
+* **The clock is read again before installing**, not taken from the start of
+  the check: a play during a long download has to count, and a play stamped
+  after the clock the caller read counts as a play just now
+  (`quietEnough`).
 * **Not nagging.** The same version is not started again on its own sooner
   than its door's spacing (4 h for the tick, 15 min for Settings,
   `UpdatePolicy.mayAutoInstall`); a version turned down at the prompt
@@ -7850,7 +7863,11 @@ refuses a file signed with another key (the CI debug keystore
   with the app off screen a notification names the new version.
 * Permissions added: `REQUEST_INSTALL_PACKAGES` (Android asks the person for
   "Install unknown apps" the first time; Settings offers the page directly) and
-  `ACCESS_NETWORK_STATE` (the Wi-Fi rule). Dependency added:
+  `ACCESS_NETWORK_STATE` (the Wi-Fi rule) and
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (no prompt in the background).
+* The token, the encrypted store and the first restore of the updater's state
+  are touched only on the updater's own IO thread, never while Settings is
+  being drawn; whether a token is kept is mirrored as a plain flag. Dependency added:
   `androidx.work:work-runtime-ktx` 2.10.0; test dependency
   `com.squareup.okhttp3:mockwebserver` 4.12.0.
 
@@ -7861,9 +7878,15 @@ refuses a file signed with another key (the CI debug keystore
   `ReleasesTest` (the asset names, drafts, unfinished uploads, dev versus
   tagged, `SHA256SUMS` lines) and `GitHubReleasesTest` (headers, `304`, each
   refusal's sentence, the token not following the redirect, checksum and size
-  mismatches leaving nothing on disk). There is no Android SDK in the
+  mismatches leaving nothing on disk; 34 tests). An adversarial review (five reviewers,
+  each checked by a verifier trying to refute it) confirmed seven findings,
+  all fixed: the missing `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, the install
+  decision using the clock from before the download, a "Dev builds" switch not
+  stopping a check already running, the encrypted store opened on the main
+  thread, releases without `SHA256SUMS` installed unchecked, and two wording
+  mismatches. There is no Android SDK in the
   container this was written in, so these three were run there in a plain
-  Kotlin/JVM project over the same files (34 tests, all passing); CI runs them
+  Kotlin/JVM project over the same files (all passing); CI runs them
   with the rest of `testDebugUnitTest`.
 * The non-Compose files of `update/` were compiled against Robolectric's
   `android-all` 15 framework jar (with the WorkManager and security-crypto

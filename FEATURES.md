@@ -32,7 +32,7 @@ row is not deleted: it gains a note saying so, with the date. Removing the code
 of a listed feature without touching this file makes the build fail, which is
 the point.
 
-## Every copy carries these — thirty-seven of the forty rows
+## Every copy carries these — thirty-seven of the forty-one rows
 
 | Feature | What it is | Desktop (Rust) | Phone + car (Kotlin) |
 | --- | --- | --- | --- |

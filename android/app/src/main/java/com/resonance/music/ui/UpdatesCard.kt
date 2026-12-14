@@ -177,7 +177,7 @@ fun UpdatesCard(model: AppModel) {
                     tokenText = ""
                     model.notify("Token saved; checking for updates")
                 } else {
-                    model.notify("That token could not be saved")
+                    model.notify("That does not look like a token (empty, or with spaces in it)")
                 }
             }) {
                 Text("Save token", color = Palette.accentSoft, fontSize = 12.sp)

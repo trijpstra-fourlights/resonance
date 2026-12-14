@@ -17,12 +17,15 @@ import java.io.File
  *   so Android refuses it outright if the file is any other app; and Android
  *   itself refuses an APK not signed with the same key as the installed copy.
  * * In the background ([requireUserAction] false, Android 12 and later) the
- *   session asks to go through without a prompt. Android allows that once this
- *   app is the installer of record of itself — i.e. from the second update it
- *   installed on; the first one (over a copy installed by hand or by `adb`)
- *   still asks, and so does every update on Android 11 and earlier.
- * * In the foreground (the person is in Settings) the prompt is asked for, so
- *   the app does not vanish from under them without a word.
+ *   session asks to go through without a prompt. That needs the
+ *   `UPDATE_PACKAGES_WITHOUT_USER_ACTION` permission (in the manifest, granted
+ *   at install) and "Install unknown apps" allowed for Resonance, and Android
+ *   12–13 grant it only once this app is the installer of record of itself —
+ *   from the second update it installed on; Android 14 and later also take a
+ *   self-update as such. Otherwise, and on every update on Android 11 and
+ *   earlier, Android asks.
+ * * With one of the app's screens showing, the prompt is asked for, so the app
+ *   does not vanish from under the person without a word.
  *
  * Android answers on [InstallResultReceiver]: a prompt to show, success, or a
  * failure with its reason.

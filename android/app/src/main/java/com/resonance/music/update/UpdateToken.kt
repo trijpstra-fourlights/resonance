@@ -30,11 +30,12 @@ class UpdateToken(context: Context) {
     /** The saved token, or null when none is kept (or the store is unreadable). */
     fun get(): String? = runCatching { prefs()?.getString(KEY, null) }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    /** Keeps [value] (trimmed). False when it is empty, carries white space
-     *  inside it, or the encrypted store could not be written. */
+    /** Keeps [value] (trimmed). False when it is not [acceptable] or the
+     *  encrypted store could not be written. Touches the Keystore: call it off
+     *  the main thread. */
     fun set(value: String): Boolean {
         val t = value.trim()
-        if (t.isEmpty() || t.any { it.isWhitespace() }) return false
+        if (!acceptable(t)) return false
         val p = prefs() ?: return false
         return runCatching { p.edit().putString(KEY, t).commit() }.getOrDefault(false)
     }
@@ -68,8 +69,15 @@ class UpdateToken(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
 
-    private companion object {
-        const val FILE = "resonance_update_secret"
-        const val KEY = "github_token"
+    companion object {
+        /** Whether [value] can be a token at all: not empty, no white space
+         *  inside it. Checked before anything is written. */
+        fun acceptable(value: String): Boolean {
+            val t = value.trim()
+            return t.isNotEmpty() && t.none { it.isWhitespace() }
+        }
+
+        private const val FILE = "resonance_update_secret"
+        private const val KEY = "github_token"
     }
 }

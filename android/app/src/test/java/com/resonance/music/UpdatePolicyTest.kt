@@ -171,6 +171,10 @@ class UpdatePolicyTest {
             UpdatePolicy.quietEnough(now, playing = false, lastPlayingMs = now - UpdatePolicy.QUIET_BEFORE_INSTALL_MS)
         )
         assertTrue("nothing played since the app started", UpdatePolicy.quietEnough(now, false, 0L))
+        assertFalse(
+            "a play stamped after the clock the caller read is a play just now, not none",
+            UpdatePolicy.quietEnough(now, playing = false, lastPlayingMs = now + 30_000)
+        )
     }
 
     @Test
