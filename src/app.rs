@@ -1637,29 +1637,40 @@ impl ResonanceApp {
     }
 
     /// "Clear play queue" was pressed: ask "Clear queue?" first. Nothing is
-    /// cleared here, and with nothing queued nothing is asked.
+    /// cleared here, and with nothing queued and nothing playing nothing is
+    /// asked.
     pub fn ask_queue_clear(&mut self) {
-        self.queue_clear_ask.press(self.queue.len());
+        let playing = self.queue_clear_stops_a_play();
+        self.queue_clear_ask.press(self.queue.len(), playing);
+    }
+
+    /// Whether `queue_clear` would stop a play: one running, or one paused
+    /// whose listen is still open. A track played straight from a search
+    /// result, a library row or a row menu plays without entering the queue,
+    /// so this can be true with the queue empty.
+    fn queue_clear_stops_a_play(&self) -> bool {
+        self.playing || self.listen.is_some()
     }
 
     /// The "Clear queue?" question was answered: "Clear queue" empties the
     /// queue exactly as the button used to at once (`queue_clear`); Cancel
     /// leaves everything as it was.
     pub fn answer_queue_clear(&mut self, answer: QueueClearAnswer) {
-        if self.queue_clear_ask.answer(answer, self.queue.len()) {
+        let (queued, playing) = (self.queue.len(), self.queue_clear_stops_a_play());
+        if self.queue_clear_ask.answer(answer, queued, playing) {
             self.queue_clear();
         }
     }
 
     /// Draw the open "Clear queue?" question over the window and act on its
-    /// answer. A question left open after the queue was emptied some other
-    /// way is put away without a word.
+    /// answer. A question left open after the queue was emptied (and the play
+    /// stopped) some other way is put away without a word.
     fn queue_clear_question(&mut self, ctx: &egui::Context) {
         let keys = std::mem::take(&mut self.queue_clear_keys);
         if !self.queue_clear_ask.is_open() {
             return;
         }
-        if self.queue.is_empty() {
+        if !queue_clear_enabled(self.queue.len(), self.queue_clear_stops_a_play()) {
             self.answer_queue_clear(QueueClearAnswer::Cancel);
             return;
         }
@@ -8255,13 +8266,15 @@ impl ResonanceApp {
                 // Throws the whole queue away, so it stands apart at the far end
                 // of the controls and is drawn in the warning colour. It asks
                 // "Clear queue?" first, as the original does; with nothing in
-                // the queue it is drawn disabled and does nothing.
+                // the queue and nothing playing it is drawn disabled and does
+                // nothing (a track played straight from a search result plays
+                // with the queue empty, and this still stops it).
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // The original's own wording for this button and its
                     // confirmation: `player_queue_clear_title` = "Clear queue?",
                     // `options_action_empty` = "Clear play queue",
                     // `player_queue_clear_positive_button` = "Clear queue".
-                    let enabled = queue_clear_enabled(self.queue.len());
+                    let enabled = queue_clear_enabled(self.queue.len(), self.queue_clear_stops_a_play());
                     // Disabled, egui's own fade alone is too faint on the dark
                     // page to read as "off", so the warning colour is halved too.
                     let (text, edge) = if enabled { (1.0, 0.6) } else { (0.45, 0.3) };
@@ -8892,10 +8905,11 @@ pub enum QueueClearAnswer {
 }
 
 impl QueueClearAsk {
-    /// "Clear play queue" was pressed with `queued` tracks in the queue: the
-    /// question opens, unless there is nothing to clear. It clears nothing.
-    pub fn press(&mut self, queued: usize) {
-        if queue_clear_enabled(queued) {
+    /// "Clear play queue" was pressed with `queued` tracks in the queue and a
+    /// play `playing` (or not) in the player bar: the question opens, unless
+    /// there is nothing to clear or stop. It clears nothing.
+    pub fn press(&mut self, queued: usize, playing: bool) {
+        if queue_clear_enabled(queued, playing) {
             self.open = true;
         }
     }
@@ -8906,16 +8920,19 @@ impl QueueClearAsk {
 
     /// Put the question away with `answer`. True only when the queue is to be
     /// cleared now: the question was open, the answer was "Clear queue", and
-    /// there is still something in the queue.
-    pub fn answer(&mut self, answer: QueueClearAnswer, queued: usize) -> bool {
+    /// there is still something in the queue or playing.
+    pub fn answer(&mut self, answer: QueueClearAnswer, queued: usize, playing: bool) -> bool {
         let was_open = std::mem::take(&mut self.open);
-        was_open && answer == QueueClearAnswer::Clear && queue_clear_enabled(queued)
+        was_open && answer == QueueClearAnswer::Clear && queue_clear_enabled(queued, playing)
     }
 }
 
-/// Whether "Clear play queue" has anything to clear.
-pub fn queue_clear_enabled(queued: usize) -> bool {
-    queued > 0
+/// Whether "Clear play queue" has anything to do: tracks to clear, or a play
+/// to stop. `queue_clear` stops whatever plays, and a track played straight
+/// from a search result or a library row plays with the queue empty, so an
+/// empty queue alone does not disable it.
+pub fn queue_clear_enabled(queued: usize, playing: bool) -> bool {
+    queued > 0 || playing
 }
 
 /// The question's title and its destructive button, in the original's words.
@@ -8939,6 +8956,12 @@ pub fn queue_clear_tooltip(enabled: bool) -> String {
 /// left out because this window has no player to close: the track stays
 /// loaded in the player bar, stopped, where Play starts it again.
 pub fn queue_clear_body(queued: usize) -> String {
+    if queued == 0 {
+        // Enabled with nothing queued only while a play runs (see
+        // `queue_clear_enabled`): all it still does is stop that play.
+        return "Your queue is already empty; this will stop playback. The current track stays in the player bar, stopped."
+            .to_string();
+    }
     let what = if queued == 1 {
         "the one track".to_string()
     } else {
@@ -12759,14 +12782,43 @@ mod tests {
     fn clear_play_queue_asks_first_and_an_empty_queue_asks_nothing() {
         let mut ask = QueueClearAsk::default();
         assert!(!ask.is_open());
-        ask.press(7);
+        ask.press(7, false);
         assert!(ask.is_open(), "the press opens the question");
 
         let mut empty = QueueClearAsk::default();
-        empty.press(0);
+        empty.press(0, false);
         assert!(!empty.is_open(), "nothing to clear, nothing to ask");
-        assert!(queue_clear_enabled(1));
-        assert!(!queue_clear_enabled(0));
+        assert!(queue_clear_enabled(1, false));
+        assert!(!queue_clear_enabled(0, false));
+    }
+
+    /// A track played straight from a search result, a library row or a row
+    /// menu plays without entering the queue, so the queue can be empty while
+    /// the player bar still plays. "Clear play queue" stopped that play before
+    /// it asked (`queue_clear` stops whatever plays, queue or not), so it stays
+    /// enabled then, asks, and "Clear queue" still stops it; only with nothing
+    /// queued and nothing playing is it disabled.
+    #[test]
+    fn an_empty_queue_with_a_track_still_playing_can_still_be_stopped() {
+        assert!(queue_clear_enabled(0, true), "something plays: something to stop");
+        assert!(queue_clear_enabled(3, false));
+        assert!(!queue_clear_enabled(0, false), "nothing queued, nothing playing");
+
+        let mut ask = QueueClearAsk::default();
+        ask.press(0, true);
+        assert!(ask.is_open(), "the press asks");
+        assert!(ask.answer(QueueClearAnswer::Clear, 0, true), "Clear queue stops the play");
+
+        ask.press(0, true);
+        assert!(!ask.answer(QueueClearAnswer::Cancel, 0, true), "Cancel leaves it playing");
+
+        ask.press(0, true);
+        assert!(!ask.answer(QueueClearAnswer::Clear, 0, false), "it stopped some other way");
+
+        assert_eq!(
+            queue_clear_body(0),
+            "Your queue is already empty; this will stop playback. The current track stays in the player bar, stopped."
+        );
     }
 
     /// Cancel keeps the queue; "Clear queue" clears it; either answer puts the
@@ -12775,20 +12827,20 @@ mod tests {
     #[test]
     fn only_clear_queue_answers_the_question_with_a_clear() {
         let mut ask = QueueClearAsk::default();
-        ask.press(7);
-        assert!(!ask.answer(QueueClearAnswer::Cancel, 7), "Cancel keeps the queue");
+        ask.press(7, true);
+        assert!(!ask.answer(QueueClearAnswer::Cancel, 7, true), "Cancel keeps the queue");
         assert!(!ask.is_open());
 
-        ask.press(7);
-        assert!(ask.answer(QueueClearAnswer::Clear, 7), "Clear queue clears it");
+        ask.press(7, true);
+        assert!(ask.answer(QueueClearAnswer::Clear, 7, true), "Clear queue clears it");
         assert!(!ask.is_open());
 
-        ask.press(7);
-        assert!(!ask.answer(QueueClearAnswer::Clear, 0), "already empty");
+        ask.press(7, true);
+        assert!(!ask.answer(QueueClearAnswer::Clear, 0, false), "already empty");
         assert!(!ask.is_open());
 
         // A question that is not open has nothing to answer.
-        assert!(!ask.answer(QueueClearAnswer::Clear, 7));
+        assert!(!ask.answer(QueueClearAnswer::Clear, 7, true));
     }
 
     /// The question's words: the original's title and button, and a body that
