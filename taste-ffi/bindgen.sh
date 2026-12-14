@@ -19,6 +19,9 @@
 #                                 bindings after an FFI change)
 #
 # Run from anywhere; it works in the Cargo workspace (the repo root) itself.
+# The library is read back from where cargo built it: $CARGO_TARGET_DIR/debug
+# when CARGO_TARGET_DIR is set (a relative one counts from the repo root),
+# target/debug otherwise.
 set -e
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,7 +42,7 @@ cargo build --quiet -p resonance_taste_ffi
 
 generate() {
     cargo run --quiet -p resonance_taste_ffi --features cli --bin uniffi-bindgen -- \
-        generate --library target/debug/libresonance_taste_ffi.so \
+        generate --library "${CARGO_TARGET_DIR:-target}/debug/libresonance_taste_ffi.so" \
         --language kotlin --no-format --out-dir "$1"
 }
 
