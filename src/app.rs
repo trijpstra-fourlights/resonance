@@ -67,6 +67,13 @@ pub const SUGGESTION_PAGES_KEPT: usize = resonance_taste::SUGGESTION_PAGES_KEPT;
 /// own brake, so it is marked **estimated** — and it is the answer to the
 /// person's "make sure you don't hammer the Qobuz API".
 pub const UPSTREAM_MIN_GAP_S: u64 = 30;
+
+/// How many pulled upstream records are kept for re-merging after a library
+/// re-read (`ResonanceApp::upstream_rows`). One pull is at most twenty
+/// `album/suggest` seeds plus twenty artist radios, a few hundred records; a
+/// few pulls' worth is kept, the oldest dropped first. This rebuild's own
+/// choice (estimated), a memory bound rather than a taste number.
+pub const UPSTREAM_ROWS_KEPT: usize = 4000;
 /// How many entries of the original's *"Top rated items"* list the engine panel
 /// shows (`settings_lab_top_rated_items_title`, res/values strings). The original
 /// returns the whole rated history; fitting it on one panel is this rebuild's own
@@ -583,6 +590,25 @@ pub struct ResonanceApp {
     /// When the last outside-candidates pull was made, so the same pull is not
     /// repeated within `UPSTREAM_MIN_GAP_S` (see `start_upstream_fetch_with`).
     pub upstream_last: Option<std::time::Instant>,
+    /// Every record the upstream pulls brought in this session, kept so a
+    /// re-read library does not lose them. `apply_library` rebuilds the
+    /// catalogue from the library alone, and up to 1.31 that silently dropped
+    /// every merged upstream record — the very music the person does not hold
+    /// yet — while `UPSTREAM_MIN_GAP_S` then held the refetch back, so a batch
+    /// built right after a library refresh came almost all from the library
+    /// (the report of 2026-12-14: "it still suggests a lot from my saved
+    /// albums/tracks"). They are merged back in before the plays are restored.
+    pub upstream_rows: Vec<qobuz::RemoteTrack>,
+    /// The play running now and how long it has really been heard
+    /// (`listen.rs`), so the play can be marked completed, partial or skipped
+    /// when it ends, however it ends.
+    pub listen: Option<crate::listen::OpenListen>,
+    /// The local hour of day the taste profile was last built for
+    /// (`TasteProfile::build_for`; the report of 2026-12-14 asked the taste
+    /// playlist to "adapt better to the time of day"). `update` looks at the
+    /// clock at most once a minute and re-ranks when the hour turns.
+    pub now_hour: Option<u8>,
+    hour_checked: Option<std::time::Instant>,
 
     /// Version tracking: this build's number, its release notes, and what this
     /// copy of the program has run before. `unseen` is what the What's new
@@ -773,6 +799,10 @@ impl ResonanceApp {
             upstream_rx: None,
             upstream_status: String::new(),
             upstream_last: None,
+            upstream_rows: Vec::new(),
+            listen: None,
+            now_hour: crate::plays::local_hour(crate::plays::now_unix()),
+            hour_checked: None,
             version,
         };
 
@@ -821,8 +851,56 @@ impl ResonanceApp {
         app
     }
 
+    /// The taste profile for the hour it is now: a play started near this
+    /// hour of the day weighs more than one started twelve hours away
+    /// (`resonance_taste::time_of_day_factor`, `TIME_OF_DAY_WEIGHT`).
     pub fn profile(&self) -> TasteProfile {
-        TasteProfile::build(&self.cat, &self.history)
+        TasteProfile::build_for(&self.cat, &self.history, self.now_hour)
+    }
+
+    /// Look at the clock — at most once a minute, from `update` — and re-rank
+    /// when the local hour has turned, so the batch on screen follows the time
+    /// of day. Only the suggestions are rebuilt: the queue and what is playing
+    /// are not touched.
+    fn check_hour(&mut self) {
+        if let Some(t) = self.hour_checked {
+            if t.elapsed().as_secs() < 60 {
+                return;
+            }
+        }
+        self.hour_checked = Some(std::time::Instant::now());
+        let hour = crate::plays::local_hour(crate::plays::now_unix());
+        if hour != self.now_hour {
+            self.now_hour = hour;
+            if self.lib_state == LibState::Ready && !self.cat.is_empty() {
+                self.refresh_suggestions();
+            }
+        }
+    }
+
+    /// End the play that is running, however it ends — the track finished,
+    /// Next or Previous, another queue row, another track started, the queue
+    /// emptied, the library re-read. The play is classified by how long it was
+    /// really heard (`resonance_taste::classify_listen`), its history row is
+    /// marked completed or skipped, and the outcome line is added to the saved
+    /// log so the next start knows it too (`plays::append_outcome`). Up to 1.31
+    /// a skip left no trace at all and counted as a half-weight liking (the
+    /// report of 2026-12-14).
+    fn end_listen(&mut self) {
+        let Some(open) = self.listen.take() else {
+            return;
+        };
+        let closed = open.close(&mut self.history);
+        if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+            crate::plays::append_outcome(
+                &uid,
+                &open.qobuz_id,
+                open.started_at,
+                closed.outcome,
+                closed.listened_s,
+                open.hour,
+            );
+        }
     }
 
     pub fn refresh_suggestions(&mut self) {
@@ -1101,6 +1179,26 @@ impl ResonanceApp {
     }
 
     pub fn play_track(&mut self, id: usize, suggested: bool, source: PlaySource) {
+        // Starting the track whose play is still open (Previous at the head of
+        // the queue, a click on the "Current" row) is a restart, not a skip of
+        // it: the same play carries on from the top, with no new start line
+        // and no outcome yet (`listen::is_restart`, review of 2026-12-14).
+        if crate::listen::is_restart(self.listen.as_ref(), id) {
+            self.position_s = 0.0;
+            self.playing = true;
+            self.begin_playback(id);
+            return;
+        }
+        // Whatever was playing ends here (Next, Previous, a queue row, another
+        // track picked): its outcome is settled before the new play starts.
+        self.end_listen();
+        // The queue's own flags are not touched here. Up to 1.31 a suggested
+        // play pushed a `queue_suggested` flag with no queue entry behind it,
+        // so the flag list drifted out of step with the queue and later rows
+        // read the wrong source; `suggested` only chooses the source now.
+        let _ = suggested;
+        let at = crate::plays::now_unix();
+        let hour = crate::plays::local_hour(at);
         self.now_playing = Some(id);
         self.position_s = 0.0;
         self.playing = true;
@@ -1115,6 +1213,8 @@ impl ResonanceApp {
             age_s: 0,
             completed: false,
             source,
+            skipped: false,
+            local_hour: hour,
         });
         // Keep the play for the next start: the taste profile is built from
         // what is actually played, so losing it at exit would reset taste.
@@ -1122,14 +1222,21 @@ impl ResonanceApp {
             self.qobuz.as_ref().and_then(|s| s.user_id.clone()),
             self.cat.tracks.get(id),
         ) {
-            crate::plays::append(&uid, &track.qobuz_id, false, source.key());
+            crate::plays::append(&uid, &track.qobuz_id, at, source.key(), hour);
         }
-        if suggested {
-            self.queue_suggested.push(true);
+        if let Some(track) = self.cat.tracks.get(id) {
+            self.listen = Some(crate::listen::OpenListen::new(
+                id,
+                track.qobuz_id.clone(),
+                at,
+                hour,
+                track.duration_s,
+            ));
         }
-        if self.history.len() > 2000 {
-            self.history.drain(0..500);
-        }
+        // The cap drops the oldest real plays, not the front of the list —
+        // which after a library read is the restored log, newest first
+        // (`listen::trim_history`, review of 2026-12-14).
+        crate::listen::trim_history(&mut self.history, 2000, 500);
         self.begin_playback(id);
         self.refresh_suggestions();
     }
@@ -1250,6 +1357,9 @@ impl ResonanceApp {
     /// (`player_queue_clear_title`), whose content is "This will empty your
     /// queue, stop playback, and close the player."
     pub fn queue_clear(&mut self) {
+        // "stop playback": the play ends here, and how long it was heard says
+        // what kind of end it was
+        self.end_listen();
         self.queue.clear();
         self.queue_suggested.clear();
         self.queue_played.clear();
@@ -1263,17 +1373,18 @@ impl ResonanceApp {
             return;
         }
         self.position_s += dt;
+        if let Some(l) = &mut self.listen {
+            l.tick(dt);
+        }
         let done = match self.now_playing {
             Some(id) => self.position_s >= self.cat.tracks[id].duration_s as f32,
             None => false,
         };
         if done {
-            // mark the finished row as completed in the history
-            if let Some(id) = self.now_playing {
-                if let Some(e) = self.history.iter_mut().rev().find(|e| e.track_id == id) {
-                    e.completed = true;
-                }
-            }
+            // The play reached its end: settle its outcome from how long it
+            // was really heard (a bar dragged to the end is not a full play),
+            // mark the row and save the outcome line.
+            self.end_listen();
             if let Some(id) = self.now_playing {
                 self.position_s = self.cat.tracks[id].duration_s as f32;
             }
@@ -3327,10 +3438,22 @@ fn loading_skeleton(ui: &mut egui::Ui, rows: usize) {
 }
 
 impl eframe::App for ResonanceApp {
+    /// The window is closing: the play that is running ends here too, so the
+    /// last play of every session gets its outcome line (`end_listen`) instead
+    /// of being restored next start as an unjudged half-weight liking — a
+    /// track skipped just before closing would otherwise count *for* its
+    /// artist and genre (review of 2026-12-14).
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.end_listen();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame_count += 1;
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         self.advance(dt);
+        // The time-of-day signal: re-rank when the local hour turns (looked at
+        // once a minute at most).
+        self.check_hour();
         // A browser sign-in in progress is checked every frame; it is a
         // non-blocking peek at the loopback listener.
         self.poll_signin();
@@ -3622,8 +3745,17 @@ impl ResonanceApp {
     /// engine are all rebuilt from it, and the profile is seeded with what the
     /// account holds. Everything on every screen comes from this point.
     fn apply_library(&mut self, lib: qobuz::QobuzLibrary) {
+        // The play running on the old catalogue ends here (its outcome line is
+        // saved, so the restore below reads it back).
+        self.end_listen();
         self.library = lib;
         self.cat = Catalog::from_qobuz(&self.library);
+        // The upstream records this session already pulled go back in before
+        // anything is ranked or restored (see `upstream_rows`), so a re-read
+        // library neither loses them nor drops the plays made of them.
+        if !self.upstream_rows.is_empty() {
+            self.cat.add_upstream_tracks(&self.upstream_rows);
+        }
         self.rebuild_index();
         self.rec = Recommender::with_settings(
             &self.cat,
@@ -3798,8 +3930,20 @@ impl ResonanceApp {
         match arrived {
             Some(Ok((tracks, notes))) => {
                 self.upstream_rx = None;
+                let before = self.cat.tracks.len();
                 let added = self.cat.add_upstream_tracks(&tracks);
+                // kept for the next library re-read (`apply_library`)
+                self.upstream_rows.extend(tracks.iter().cloned());
+                if self.upstream_rows.len() > UPSTREAM_ROWS_KEPT {
+                    let cut = self.upstream_rows.len() - UPSTREAM_ROWS_KEPT;
+                    self.upstream_rows.drain(0..cut);
+                }
                 if added > 0 {
+                    // Plays saved by earlier runs of records this pull just
+                    // brought back could not be matched when the library was
+                    // read; they are restored now, so a taste-playlist play
+                    // of an upstream record is not lost on every start.
+                    self.restore_saved_plays_from(before);
                     // the catalogue grew, so the index and the idf follow it
                     self.rebuild_index();
                     self.rec = Recommender::with_settings(
@@ -3834,6 +3978,15 @@ impl ResonanceApp {
     /// track id. Library-seed rows for the same records are dropped, so a
     /// record that was played is weighted as a play rather than as a seed.
     fn restore_saved_plays(&mut self) {
+        self.restore_saved_plays_from(0);
+    }
+
+    /// The same restore for the catalogue rows from `from_index` on — 0 after
+    /// the library is read, the old catalogue length after an upstream pull
+    /// added records (whose ids could not be matched before). Each row carries
+    /// its outcome (completed / skipped, from the log's outcome lines) and the
+    /// local hour it started, for the time-of-day signal.
+    fn restore_saved_plays_from(&mut self, from_index: usize) {
         let uid = match self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
             Some(u) => u,
             None => return,
@@ -3842,23 +3995,12 @@ impl ResonanceApp {
         if rows.is_empty() {
             return;
         }
-        let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-        for (i, t) in self.cat.tracks.iter().enumerate() {
-            index.entry(t.qobuz_id.as_str()).or_insert(i);
-        }
-        let now = crate::plays::now_unix();
-        let restored: Vec<PlayEvent> = rows
-            .iter()
-            .filter_map(|r| {
-                let id = *index.get(r.track.as_str())?;
-                Some(PlayEvent {
-                    track_id: id,
-                    age_s: now.saturating_sub(r.at),
-                    completed: r.completed,
-                    source: PlaySource::from_key(&r.source),
-                })
-            })
-            .collect();
+        let restored: Vec<PlayEvent> = crate::plays::restore_events(
+            &rows,
+            self.cat.tracks.iter().map(|t| t.qobuz_id.as_str()),
+            from_index,
+            crate::plays::now_unix(),
+        );
         if restored.is_empty() {
             return;
         }
@@ -3878,9 +4020,12 @@ impl ResonanceApp {
     /// account holds, marked `LibrarySeed` so it is never counted as a play.
     /// Real plays are added on top as they happen.
     fn seed_history_from_library(&self) -> Vec<PlayEvent> {
+        // Only what the account holds: the upstream records merged back in by
+        // `apply_library` are candidates, never seeds.
         self.cat
             .tracks
             .iter()
+            .filter(|t| t.in_library)
             .enumerate()
             .map(|(i, t)| PlayEvent {
                 track_id: t.id,
@@ -3889,6 +4034,8 @@ impl ResonanceApp {
                 age_s: 3_600 + (i as u64) * 13_000,
                 completed: false,
                 source: PlaySource::LibrarySeed,
+                skipped: false,
+                local_hour: None,
             })
             .collect()
     }
@@ -4247,6 +4394,9 @@ impl ResonanceApp {
                 crate::rating_prefs::rating_settings(),
             );
             self.history.clear();
+            // the pulled records and the running play belonged to that account
+            self.upstream_rows.clear();
+            self.listen = None;
             self.suggestions.clear();
             self.favourites.clear();
             self.queue.clear();
@@ -7502,6 +7652,39 @@ impl ResonanceApp {
                     wrapped(ui,
                         &format!("Diversity pass: −{:.2} × the closest match to something already picked, and −{:.2} for every earlier pick by the same artist (at most {} per artist in a batch).", resonance_taste::DIVERSITY_WEIGHT, resonance_taste::ARTIST_REPEAT_PENALTY, resonance_taste::MAX_PER_ARTIST),
                         11.0, TEXT_DIM, 396.0);
+                    // The report of 2026-12-14: fewer saved records, a
+                    // batch that flows, the hour of the day, and skips.
+                    wrapped(ui,
+                        &format!(
+                            "Library share: at most {:.0}% of a batch is music your library already holds (Settings → library share); the rest is music you do not have yet, and only when nothing else is left is a batch filled from the library. Your saved records seed the profile at {:.2} each, fading as you play: after {:.0} plays here they count half.",
+                            resonance_taste::LIBRARY_SHARE * 100.0,
+                            resonance_taste::LIBRARY_SEED_WEIGHT,
+                            resonance_taste::SEED_FADE_PLAYS
+                        ),
+                        11.0, TEXT_DIM, 396.0);
+                    wrapped(ui,
+                        &format!(
+                            "Flow ({:.2}): the batch is put in a listening order — each track close to the one before it in genre, era, label and length, starting from what you played last, never one artist twice in a row — while no track moves more than {} places from its rank.",
+                            resonance_taste::FLOW_WEIGHT,
+                            resonance_taste::FLOW_WINDOW - 1
+                        ),
+                        11.0, TEXT_DIM, 396.0);
+                    wrapped(ui,
+                        &format!(
+                            "Time of day: a play started near this hour weighs up to {:.0}% more than one started twelve hours away (TIME_OF_DAY_WEIGHT {:.1}), so the morning batch leans on what you play in the morning.",
+                            resonance_taste::TIME_OF_DAY_WEIGHT / (1.0 - resonance_taste::TIME_OF_DAY_WEIGHT) * 100.0,
+                            resonance_taste::TIME_OF_DAY_WEIGHT
+                        ),
+                        11.0, TEXT_DIM, 396.0);
+                    wrapped(ui,
+                        &format!(
+                            "Skips: a track left before {} s or before half of it is a skip, not a liking. A skipped track drops by up to −{:.2}, its artist by −{:.2} and its genre by −{:.2}, scaled by how often you skipped against how often you finished them; a track played to the end from a taste playlist counts as much as one you picked yourself.",
+                            resonance_taste::SKIP_EARLY_S,
+                            resonance_taste::SKIPPED_TRACK_PENALTY,
+                            resonance_taste::SKIPPED_ARTIST_PENALTY,
+                            resonance_taste::SKIPPED_GENRE_PENALTY
+                        ),
+                        11.0, TEXT_DIM, 396.0);
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new("THE ALBUM SUGGESTER").size(11.5).strong().color(TEXT));
                     wrapped(ui,
@@ -7737,6 +7920,22 @@ impl ResonanceApp {
                     &mut self.settings.tuning.album_already_played_penalty,
                     0.0..=1.0,
                     "How hard a release whose tracks are worn out is pushed down the album shelf.",
+                );
+                // The report of 2026-12-14: less of what the account already
+                // holds, and a batch that flows.
+                c |= tuning_slider(
+                    ui,
+                    "library share",
+                    &mut self.settings.tuning.library_share,
+                    0.0..=1.0,
+                    "The most of a batch (tracks and albums) that may be music your library already holds. The rest is music you do not have yet; a batch is only filled from the library past this when nothing else is left.",
+                );
+                c |= tuning_slider(
+                    ui,
+                    "flow",
+                    &mut self.settings.tuning.flow,
+                    0.0..=1.0,
+                    "How strongly a track batch is put in a listening order — each track close in genre, era, label and length to the one before it, never the same artist twice in a row — against keeping the best-scored tracks first. 0 keeps the score order.",
                 );
                 c |= tuning_count(
                     ui,

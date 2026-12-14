@@ -22,6 +22,7 @@ mod catalog;
 mod dial;
 mod features;
 mod handoff;
+mod listen;
 mod paths;
 mod plays;
 mod qobuz;
@@ -78,6 +79,8 @@ fn usage() {
     println!("  --version                which version this copy is, and what changed in it");
     println!("  --version-history        every release, newest first");
     println!("  --settings               the suggestion settings and the templates kept here");
+    println!("  --taste-stats            how the taste playlists are doing: plays from taste surfaces, skip and");
+    println!("                           completion rates, split by source and by block of the day (saved play log)");
     println!("  --rating-settings        the original's seven item-rating settings in force, read out of");
     println!("                           ITEM_RATING_SETTINGS_PREFS as the phone app reads them");
     println!("  --export-settings <file> [name]  write the settings in use to a shareable file");
@@ -203,6 +206,13 @@ enum Action {
     VersionHistory,
     /// The engine's own settings and the templates kept here, without a window.
     SettingsReport,
+    /// How the taste playlists are doing, read off the saved play log: the
+    /// share of plays started from a taste surface, the skip rate of those
+    /// plays against library plays, the completion rate, and the same per
+    /// block of the day — the numbers behind the report of 2026-12-14 ("as
+    /// few skips as possible, and the taste playlists played as often as
+    /// possible").
+    TasteStats,
     /// The original's item-rating settings in force, read out of
     /// `ITEM_RATING_SETTINGS_PREFS` as `Lsu0;->U` reads them on the phone.
     RatingSettings,
@@ -291,6 +301,7 @@ fn main() -> eframe::Result<()> {
             "--version-check" | "--versions-check" => action = Some(Action::VersionCheck),
             "--must-keep" | "--feature-list" => action = Some(Action::MustKeep),
             "--settings" | "--config" => action = Some(Action::SettingsReport),
+            "--taste-stats" => action = Some(Action::TasteStats),
             "--rating-settings" | "--rating-prefs" => action = Some(Action::RatingSettings),
             "--export-settings" => {
                 let path = take(&mut i, "--export-settings");
@@ -465,6 +476,7 @@ fn run_action(action: Action) {
         Action::SettingsReport => {
             print!("{}", settings::report(&settings::Settings::load()));
         }
+        Action::TasteStats => cmd_taste_stats(),
         Action::RatingSettings => {
             print!("{}", rating_prefs::rating_settings_report());
         }
@@ -667,6 +679,51 @@ fn cmd_search_check(query: String) {
 /// This is the check for the person's first report ("albums suggested that have
 /// only a single track"). It is the same `qobuz::upstream_tracks` the window
 /// runs, over the same saved library, so what it prints is what the shelf gets.
+/// `--taste-stats`: the saved play log, summed up (`plays::taste_stats`). The
+/// signed-in account's log; with no session saved, the most recently written
+/// log in the play-history folder, so the numbers can still be read.
+fn cmd_taste_stats() {
+    let (who, user) = match qobuz::Session::load().and_then(|s| s.user_id) {
+        Some(u) => (format!("account {u}"), u),
+        None => match newest_play_log() {
+            Some((name, user)) => (format!("{name} (no session saved; the newest log)"), user),
+            None => {
+                eprintln!(
+                    "no saved play log — sign in and play something in the window, then run this again"
+                );
+                std::process::exit(1);
+            }
+        },
+    };
+    let rows = plays::load(&user);
+    println!("{who} · {}", plays::path(&user).display());
+    print!("{}", plays::stats_report(&plays::taste_stats(&rows)));
+}
+
+/// The newest `plays-<user>.jsonl` in the play-history folder, as (file name,
+/// user part).
+fn newest_play_log() -> Option<(String, String)> {
+    let dir = paths::data_dir();
+    let mut best: Option<(std::time::SystemTime, String, String)> = None;
+    for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(user) = name
+            .strip_prefix("plays-")
+            .and_then(|n| n.strip_suffix(".jsonl"))
+        else {
+            continue;
+        };
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        if best.as_ref().map(|b| modified > b.0).unwrap_or(true) {
+            best = Some((modified, name.clone(), user.to_string()));
+        }
+    }
+    best.map(|(_, n, u)| (n, u))
+}
+
 fn cmd_suggest_check(n: usize) {
     let (lib, user, saved_at) = match qobuz::newest_library_cache() {
         Some(found) => found,
@@ -683,24 +740,19 @@ fn cmd_suggest_check(n: usize) {
     // play log, and — when nothing has been played here yet — one library-seed
     // row per record the account holds, which is what the profile is built from
     // before anything is played (a seed row is not counted as a play).
+    // Each restored row carries how the play ended (completed / skipped, from
+    // the log's outcome lines) and the local hour it started — the same
+    // mapping the window uses (`plays::restore_events`).
     let mut history: Vec<taste::PlayEvent> = Vec::new();
-    let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for (i, t) in cat.tracks.iter().enumerate() {
-        index.entry(t.qobuz_id.as_str()).or_insert(i);
-    }
     let now = plays::now_unix();
     if let Some(session) = qobuz::Session::load() {
         if let Some(uid) = session.user_id {
-            for r in plays::load(&uid) {
-                if let Some(id) = index.get(r.track.as_str()) {
-                    history.push(taste::PlayEvent {
-                        track_id: *id,
-                        age_s: now.saturating_sub(r.at),
-                        completed: r.completed,
-                        source: taste::PlaySource::from_key(&r.source),
-                    });
-                }
-            }
+            history = plays::restore_events(
+                &plays::load(&uid),
+                cat.tracks.iter().map(|t| t.qobuz_id.as_str()),
+                0,
+                now,
+            );
         }
     }
     let played_here = history.iter().filter(|e| !e.is_library_seed()).count();
@@ -711,13 +763,18 @@ fn cmd_suggest_check(n: usize) {
                 age_s: 0,
                 completed: false,
                 source: taste::PlaySource::LibrarySeed,
+                skipped: false,
+                local_hour: None,
             });
         }
     }
 
     let settings = settings::Settings::load();
     let tuning = settings.tuning.clone();
-    let profile = taste::TasteProfile::build(&cat, &history);
+    // Built for the hour it is now, as the window builds it: plays started
+    // near this hour of the day weigh more (`taste::time_of_day_factor`).
+    let now_hour = plays::local_hour(now);
+    let profile = taste::TasteProfile::build_for(&cat, &history, now_hour);
     let seen = taste::launch_and_play_counts(&history);
     let rec =
         taste::Recommender::with_settings(&cat, tuning.clone(), rating_prefs::rating_settings());
@@ -740,6 +797,14 @@ fn cmd_suggest_check(n: usize) {
     println!(
         "  stretch share in force: {:.0}% of each batch, and a stretch is only ever a record this history has never touched",
         tuning.exploration_share * 100.0
+    );
+    println!(
+        "  library share: at most {:.0}% of a batch is music the account holds · flow {:.2} · ranked for local hour {}",
+        tuning.library_share() * 100.0,
+        tuning.flow(),
+        now_hour
+            .map(|h| format!("{h:02}"))
+            .unwrap_or_else(|| "unknown".to_string())
     );
 
     let no_skips = std::collections::HashSet::new();

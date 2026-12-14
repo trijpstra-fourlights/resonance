@@ -27,6 +27,25 @@ pub struct PlayEvent {
     pub age_s: u64,
     pub completed: bool,
     pub source: PlaySource,
+    /// The person moved on early — `classify_listen` said
+    /// [`ListenOutcome::Skipped`] for this play. A skipped row is always also
+    /// `completed == false`. It teaches the engine what *not* to offer (the
+    /// profile's `skipped_*` aversions) and adds nothing to the positive taste:
+    /// the person's report of 2026-12-14 names "as few skips as possible" as the
+    /// goal, so a skip may no longer count as a lighter liking (it used to weigh
+    /// ×0.55, exactly like a half-heard track). `#[serde(default)]` so a play
+    /// log, a fixture or a phone row written before the field existed still
+    /// reads, as "not skipped".
+    #[serde(default)]
+    pub skipped: bool,
+    /// The local hour of day (0..=23) the play started at, computed by the
+    /// *caller* from its own clock and time zone — the crate stays pure and
+    /// never reads a clock. `None` when unknown (an old row, a library seed).
+    /// [`TasteProfile::build_for`] uses it to weigh plays made around the
+    /// current hour more (see [`time_of_day_factor`]). `#[serde(default)]` for
+    /// the same reason as `skipped`.
+    #[serde(default)]
+    pub local_hour: Option<u8>,
 }
 
 impl PlayEvent {
@@ -58,6 +77,405 @@ impl PlaySource {
             _ => PlaySource::Library,
         }
     }
+}
+
+// ── Listening outcomes, time of day, flow (this rebuild's own, 2026-12-14) ───
+// The person's report of 2026-12-14 (Dutch, translated): *"the taste
+// recommender still seems to suggest a lot from my saved albums/tracks. I want
+// it to have a better 'flow' and adapt better to the time of day. All in all,
+// the goal is to get as few skips etc. from the user as possible, and to have
+// the taste playlists played as often as possible (that means we're doing
+// well)."* None of the numbers below is read out of the original APK — its
+// ranking is remote (`dynamic/suggest`) and it has no skip, flow or clock rule
+// of its own that this rebuild could copy. Every one is **this rebuild's own
+// choice, estimated**, and is listed as such in `mechanics.json`.
+
+/// A play shorter than this many seconds is a **skip**, whatever the track's
+/// length: thirty seconds is the point at which a listener has heard the intro
+/// and chosen to leave. Also the usual music-industry threshold for "a play
+/// counts". This rebuild's own choice, estimated.
+pub const SKIP_EARLY_S: u32 = 30;
+/// A play that ends before this share of the track is a **skip** too: the
+/// person left in the first half. This rebuild's own choice, estimated.
+pub const SKIP_FRACTION: f32 = 0.5;
+/// A play that reaches this share of the track counts as **completed**: the
+/// outro, the applause or a long fade is not something a person must sit
+/// through for the play to count as finished. This rebuild's own choice,
+/// estimated.
+pub const COMPLETED_FRACTION: f32 = 0.85;
+/// A play that ends within this many seconds of the track's end is
+/// **completed** whatever its share — it is the rule that makes a short track
+/// (a 40-second interlude) count as finished when the player moves on a beat
+/// early. This rebuild's own choice, estimated.
+pub const COMPLETED_TAIL_S: u32 = 10;
+/// With no duration known (0), a play of at least this many seconds counts as
+/// completed: four minutes is about a whole pop track. Below `SKIP_EARLY_S` it
+/// is a skip; in between it is partial. This rebuild's own choice, estimated.
+pub const UNKNOWN_DURATION_COMPLETED_S: u32 = 240;
+
+/// What one play turned out to be, decided by [`classify_listen`] — the one
+/// rule the desktop app and the phone share, so a skip on either copy teaches
+/// the engine the same thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListenOutcome {
+    /// Listened to the end (or near enough: `COMPLETED_FRACTION`,
+    /// `COMPLETED_TAIL_S`). Written as `completed = true`.
+    Completed,
+    /// Neither: heard a good part of it, but not the end. Written as
+    /// `completed = false, skipped = false` — the lighter positive signal the
+    /// engine has always given a half-heard track (`PARTIAL_PLAY_WEIGHT`).
+    Partial,
+    /// Moved on early (`SKIP_EARLY_S`, `SKIP_FRACTION`). Written as
+    /// `completed = false, skipped = true`: no positive weight at all, and an
+    /// aversion against the track, its artist and its genre.
+    Skipped,
+}
+
+impl ListenOutcome {
+    /// The word written into a saved play log.
+    pub fn key(&self) -> &'static str {
+        match self {
+            ListenOutcome::Completed => "completed",
+            ListenOutcome::Partial => "partial",
+            ListenOutcome::Skipped => "skipped",
+        }
+    }
+
+    /// The reverse; an unknown word is `None` (a row that says nothing about
+    /// its outcome stays a plain start row).
+    pub fn from_key(key: &str) -> Option<ListenOutcome> {
+        match key {
+            "completed" => Some(ListenOutcome::Completed),
+            "partial" => Some(ListenOutcome::Partial),
+            "skipped" => Some(ListenOutcome::Skipped),
+            _ => None,
+        }
+    }
+
+    /// `(completed, skipped)` as a `PlayEvent` carries them.
+    pub fn flags(&self) -> (bool, bool) {
+        match self {
+            ListenOutcome::Completed => (true, false),
+            ListenOutcome::Partial => (false, false),
+            ListenOutcome::Skipped => (false, true),
+        }
+    }
+}
+
+/// Classify one play from how long it was listened to and how long the track
+/// is, both in whole seconds. One rule for both copies (desktop `app.rs`, phone
+/// `PlaybackService` through the FFI's `classifyListen`):
+///
+/// * **duration unknown (0)**: completed at `UNKNOWN_DURATION_COMPLETED_S` or
+///   more, skipped under `SKIP_EARLY_S`, otherwise partial;
+/// * **completed** when `listened ≥ duration · COMPLETED_FRACTION` or
+///   `listened ≥ duration − COMPLETED_TAIL_S` — checked first, so a short track
+///   heard to its end is never called a skip by the 30-second rule;
+/// * **skipped** when `listened < SKIP_EARLY_S` or
+///   `listened < duration · SKIP_FRACTION`;
+/// * **partial** otherwise.
+pub fn classify_listen(listened_s: u32, duration_s: u32) -> ListenOutcome {
+    if duration_s == 0 {
+        return if listened_s >= UNKNOWN_DURATION_COMPLETED_S {
+            ListenOutcome::Completed
+        } else if listened_s < SKIP_EARLY_S {
+            ListenOutcome::Skipped
+        } else {
+            ListenOutcome::Partial
+        };
+    }
+    // f32 throughout, so 255 s of a 300 s track is exactly the 0.85 line
+    let listened = listened_s as f32;
+    let duration = duration_s as f32;
+    if listened >= duration * COMPLETED_FRACTION
+        || listened_s >= duration_s.saturating_sub(COMPLETED_TAIL_S)
+    {
+        ListenOutcome::Completed
+    } else if listened_s < SKIP_EARLY_S || listened < duration * SKIP_FRACTION {
+        ListenOutcome::Skipped
+    } else {
+        ListenOutcome::Partial
+    }
+}
+
+/// How much the time of day weighs: at `TIME_OF_DAY_WEIGHT = 0.6` a play made
+/// twelve hours away from now counts 0.4 of one made at this very hour, and an
+/// hour of unknown time counts fully. Strong enough that the morning playlist
+/// leans to what the person plays in the morning, weak enough that a taste
+/// formed in the evening still reaches the morning. This rebuild's own choice,
+/// estimated — the person asked for the list to "adapt better to the time of
+/// day" (report of 2026-12-14).
+pub const TIME_OF_DAY_WEIGHT: f32 = 0.6;
+
+/// The factor a play's weight is multiplied by for the time of day:
+/// `(1 − TIME_OF_DAY_WEIGHT) + TIME_OF_DAY_WEIGHT · k(d)`, where `d` is the
+/// circular distance in hours between the play's local hour and now (0..=12)
+/// and `k(d) = cos(π·d/12)·0.5 + 0.5` — 1 at the same hour, 0.5 six hours away,
+/// 0 twelve hours away. Smooth, so 23:00 and 01:00 are neighbours. An hour
+/// above 23 is read modulo 24.
+pub fn time_of_day_factor(event_hour: u8, now_hour: u8) -> f32 {
+    let a = (event_hour % 24) as i32;
+    let b = (now_hour % 24) as i32;
+    let raw = (a - b).abs();
+    let d = raw.min(24 - raw) as f32; // 0..=12
+    let k = (std::f32::consts::PI * d / 12.0).cos() * 0.5 + 0.5;
+    (1.0 - TIME_OF_DAY_WEIGHT) + TIME_OF_DAY_WEIGHT * k
+}
+
+/// The time-of-day factor of one history row at `now_hour`: 1 when either hour
+/// is unknown.
+fn event_time_factor(e: &PlayEvent, now_hour: Option<u8>) -> f64 {
+    match (e.local_hour, now_hour) {
+        (Some(h), Some(n)) => time_of_day_factor(h, n) as f64,
+        _ => 1.0,
+    }
+}
+
+/// A play started from the account's own library (or a playlist of it).
+pub const SOURCE_WEIGHT_LIBRARY: f32 = 1.0;
+/// A play started from a search result: the person went looking, but it was
+/// not their own collection; slightly lighter. The 0.85 the engine has always
+/// used, now named.
+pub const SOURCE_WEIGHT_SEARCH: f32 = 0.85;
+/// A play started from a **taste surface** (the For-you / taste playlist, the
+/// suggestion shelf, Autoplay). Raised from the old inline 0.60 to 1.0 on
+/// 2026-12-14: a taste-playlist track the person let play to the end is the
+/// strongest evidence the engine has — it is exactly the outcome the person
+/// named as the goal ("the taste playlists played as often as possible"). This
+/// rebuild's own choice, estimated.
+pub const SOURCE_WEIGHT_SUGGESTION: f32 = 1.0;
+/// The weight of a play that was neither completed nor skipped — heard in part.
+/// The inline 0.55 the engine has always used for "not completed", now named
+/// and no longer applied to skips (a skip weighs zero). This rebuild's own
+/// choice, estimated.
+pub const PARTIAL_PLAY_WEIGHT: f32 = 0.55;
+/// How fast library seeds fade as real listening accumulates: a seed weighs
+/// `LIBRARY_SEED_WEIGHT · SEED_FADE_PLAYS / (SEED_FADE_PLAYS + real plays)` —
+/// the full 0.70 with no plays, half of it after 40 real plays, a quarter after
+/// 120. The report of 2026-12-14 was that the taste list "still suggests a lot
+/// from my saved albums": the seeds (one per saved track, with fixed ages that
+/// never advance) outweighed the person's actual listening for ever. This
+/// rebuild's own choice, estimated.
+pub const SEED_FADE_PLAYS: f32 = 40.0;
+
+/// The weight of one library-seed row, given how many real plays the history
+/// holds (rows that are neither seeds nor skips). See `SEED_FADE_PLAYS`.
+pub fn library_seed_weight(real_plays: usize) -> f32 {
+    LIBRARY_SEED_WEIGHT * SEED_FADE_PLAYS / (SEED_FADE_PLAYS + real_plays as f32)
+}
+
+/// The weight of a play by where it was started from (`SOURCE_WEIGHT_*`). A
+/// library seed is not a play; it is weighed by [`library_seed_weight`], and
+/// this returns the unfaded `LIBRARY_SEED_WEIGHT` for it.
+pub fn source_weight(source: PlaySource) -> f32 {
+    match source {
+        PlaySource::Library => SOURCE_WEIGHT_LIBRARY,
+        PlaySource::Search => SOURCE_WEIGHT_SEARCH,
+        PlaySource::Suggestion => SOURCE_WEIGHT_SUGGESTION,
+        PlaySource::LibrarySeed => LIBRARY_SEED_WEIGHT,
+    }
+}
+
+/// How hard a track the person skipped is pushed down the track shelf,
+/// multiplied by its saturated skip aversion (`TasteProfile::skipped_track`,
+/// 0..1). At 1.0 a track skipped a few times just now falls below almost any
+/// fresh candidate: the person said no to it. This rebuild's own choice,
+/// estimated.
+pub const SKIPPED_TRACK_PENALTY: f32 = 1.0;
+/// How hard a track is pushed down when its **artist** is one the person keeps
+/// skipping, × the artist's aversion (0..1). The same number as the album
+/// wheel's `WAVED_AWAY_ARTIST_PENALTY`, so a skip and a wave teach alike. This
+/// rebuild's own choice, estimated.
+pub const SKIPPED_ARTIST_PENALTY: f32 = 0.45;
+/// The softer half: a track drops when its **genre** is one the person keeps
+/// skipping, × the genre's aversion. Mirrors `WAVED_AWAY_GENRE_PENALTY`. This
+/// rebuild's own choice, estimated.
+pub const SKIPPED_GENRE_PENALTY: f32 = 0.15;
+/// On the album shelf a release carries the strongest skip aversion of its
+/// tracks, times this share of `SKIPPED_TRACK_PENALTY`: one skipped song does
+/// not condemn a whole record. This rebuild's own choice, estimated.
+pub const ALBUM_SKIPPED_TRACK_SHARE: f32 = 0.5;
+
+/// The most of a batch that may be tracks the account already holds
+/// (`Track::in_library`). The report of 2026-12-14 — "still suggests a lot from
+/// my saved albums/tracks" — is answered with a cap: a quarter of a taste batch
+/// may come from the person's own library, the rest is music they do not hold.
+/// When the catalogue has too little else, the cap is lifted for the remainder
+/// rather than hand over a short batch. `Tuning::library_share` carries it.
+/// This rebuild's own choice, estimated.
+pub const LIBRARY_SHARE: f32 = 0.25;
+/// How much the order of a batch follows **flow** (smooth transitions from one
+/// track to the next) against the raw score rank. 0 leaves the score order; 1
+/// orders purely by transition within the look-ahead window. 0.6 favours
+/// transitions while keeping the best picks near the front.
+/// `Tuning::flow` carries it. This rebuild's own choice, estimated.
+pub const FLOW_WEIGHT: f32 = 0.6;
+/// How far ahead the flow pass looks: the next track is chosen among the first
+/// eight remaining picks in rank order, and no pick lands more than
+/// `FLOW_WINDOW − 1` places after its rank. This rebuild's own choice,
+/// estimated.
+pub const FLOW_WINDOW: usize = 8;
+
+/// The five parts of a transition between two tracks, summing to 1. Content
+/// only — the two records' own metadata, never the taste profile — so the
+/// question is "does B follow A well", not "does the person like B".
+pub const TRANSITION_SAME_GENRE: f32 = 0.35;
+pub const TRANSITION_SAME_PARENT: f32 = 0.20;
+pub const TRANSITION_ERA: f32 = 0.20;
+pub const TRANSITION_SAME_LABEL: f32 = 0.10;
+pub const TRANSITION_DURATION: f32 = 0.15;
+/// Two records this many years apart (or more) share no era at all.
+pub const TRANSITION_ERA_SPAN_YEARS: f32 = 20.0;
+
+/// How well track `b` follows track `a`, 0..1: `0.35·[same genre] +
+/// 0.20·[same parent genre] + 0.20·era closeness + 0.10·[same label] +
+/// 0.15·duration closeness`, where era closeness is
+/// `1 − min(|year_a − year_b|, 20)/20` (0 when a year is unknown) and duration
+/// closeness `1 − min(|Δduration| / max(duration), 1)` (0 when both are
+/// unknown). An empty genre or label never matches. An index outside the
+/// catalogue scores 0.
+pub fn transition_similarity(cat: &impl Catalogue, a: usize, b: usize) -> f32 {
+    let tracks = cat.tracks();
+    let (Some(x), Some(y)) = (tracks.get(a), tracks.get(b)) else {
+        return 0.0;
+    };
+    let same = |p: &str, q: &str| !p.is_empty() && p != NO_GENRE && p == q;
+    let mut sim = 0.0f32;
+    if same(&x.genre, &y.genre) {
+        sim += TRANSITION_SAME_GENRE;
+    }
+    if same(&x.parent_genre, &y.parent_genre) {
+        sim += TRANSITION_SAME_PARENT;
+    }
+    if x.year > 0 && y.year > 0 {
+        let gap = (x.year as f32 - y.year as f32).abs().min(TRANSITION_ERA_SPAN_YEARS);
+        sim += TRANSITION_ERA * (1.0 - gap / TRANSITION_ERA_SPAN_YEARS);
+    }
+    if !x.label.is_empty() && x.label == y.label {
+        sim += TRANSITION_SAME_LABEL;
+    }
+    let longest = x.duration_s.max(y.duration_s);
+    if longest > 0 {
+        let gap = (x.duration_s as f32 - y.duration_s as f32).abs() / longest as f32;
+        sim += TRANSITION_DURATION * (1.0 - gap.min(1.0));
+    }
+    sim
+}
+
+/// The track a batch's flow continues from (see [`sequence_for_flow`]): the
+/// newest row of `history` that is a real play — not a library seed — that the
+/// person did not skip, and whose track is in the catalogue.
+///
+/// Two rules beyond the spec's plain "newest non-seed row" (review of
+/// 2026-12-14, this rebuild's own choice):
+///
+/// * A skipped row is not an anchor. A skip is the person moving *away* from
+///   that record; opening the next batch with the pick most like it would steer
+///   the first transition back toward what was just rejected, against the
+///   "as few skips as possible" goal of the report.
+/// * Rows of equal age go to the one appended last. The desktop pushes every
+///   play of the running session with `age_s == 0` (it does not re-age them), so
+///   `Iterator::min_by_key`, which keeps the *first* of equal minima, pinned the
+///   anchor to the session's first play. This is the same tie rule as the
+///   desktop's `listen::mark_outcome` (the later index wins).
+pub(crate) fn flow_anchor(history: &[PlayEvent], n_tracks: usize) -> Option<usize> {
+    history
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.is_library_seed() && !e.skipped && e.track_id < n_tracks)
+        .max_by_key(|(i, e)| (std::cmp::Reverse(e.age_s), *i))
+        .map(|(_, e)| e.track_id)
+}
+
+/// Put a batch in a listening order: a greedy, windowed chain that favours
+/// smooth transitions while keeping the best picks near the front.
+///
+/// `rank_pos` is each pick's position in the incoming (score) order. Starting
+/// from `anchor` (the track playing or played last, if any), each step looks at
+/// the first `FLOW_WINDOW` remaining picks in rank order and takes the argmax of
+/// `flow · transition_similarity(prev, c) − (1 − flow) · (rank_pos(c) −
+/// rank_pos(first remaining)) / FLOW_WINDOW`. With nothing before it (no anchor,
+/// first step) the first remaining pick is taken. Two tracks by the same artist
+/// are never adjacent unless every pick in the window is by that artist. A pick
+/// is never moved more than `FLOW_WINDOW − 1` places after its rank: when the
+/// first remaining pick reaches that bound it is taken. `flow ≤ 0` returns the
+/// batch unchanged; `flow` above 1 is read as 1.
+pub fn sequence_for_flow(
+    cat: &impl Catalogue,
+    picks: Vec<Suggestion>,
+    anchor: Option<usize>,
+    flow: f32,
+) -> Vec<Suggestion> {
+    if flow.is_nan() || flow <= 0.0 || picks.len() < 2 {
+        return picks;
+    }
+    let flow = flow.min(1.0);
+    let tracks = cat.tracks();
+    let artist_of = |t: usize| tracks.get(t).map(|x| x.artist_id);
+    // (rank in the incoming order, pick), still in rank order
+    let mut remaining: Vec<(usize, Suggestion)> = picks.into_iter().enumerate().collect();
+    let mut out: Vec<Suggestion> = Vec::with_capacity(remaining.len());
+    let mut prev: Option<usize> = anchor.filter(|t| *t < tracks.len());
+    while !remaining.is_empty() {
+        let first_rank = remaining[0].0;
+        // the bound: no pick lands more than FLOW_WINDOW − 1 places after its rank
+        let forced = out.len() + 1 >= first_rank + FLOW_WINDOW;
+        let choice = match prev {
+            _ if forced => 0,
+            None => 0,
+            Some(p) => {
+                let window = remaining.len().min(FLOW_WINDOW);
+                let prev_artist = artist_of(p);
+                let other_artist: Vec<usize> = (0..window)
+                    .filter(|&i| artist_of(remaining[i].1.track_id) != prev_artist)
+                    .collect();
+                let candidates: Vec<usize> =
+                    if other_artist.is_empty() { (0..window).collect() } else { other_artist };
+                // Look ahead: prefer a candidate after which the rest can still
+                // be laid out with no artist twice in a row, so a greedy step
+                // does not strand two tracks by one artist at the end.
+                let arrangeable: Vec<usize> = candidates
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        let picked = artist_of(remaining[i].1.track_id);
+                        let mut counts: HashMap<Option<usize>, usize> = HashMap::new();
+                        for (j, (_, r)) in remaining.iter().enumerate() {
+                            if j != i {
+                                *counts.entry(artist_of(r.track_id)).or_insert(0) += 1;
+                            }
+                        }
+                        let m = remaining.len() - 1;
+                        counts.iter().all(|(a, c)| {
+                            if *a == picked {
+                                *c <= m / 2
+                            } else {
+                                *c <= m.div_ceil(2)
+                            }
+                        })
+                    })
+                    .collect();
+                let candidates = if arrangeable.is_empty() { candidates } else { arrangeable };
+                let mut best = candidates[0];
+                let mut best_v = f32::MIN;
+                for i in candidates {
+                    let (rank, s) = &remaining[i];
+                    let v = flow * transition_similarity(cat, p, s.track_id)
+                        - (1.0 - flow) * (rank - first_rank) as f32 / FLOW_WINDOW as f32;
+                    if v > best_v + 1e-6 {
+                        best_v = v;
+                        best = i;
+                    }
+                }
+                best
+            }
+        };
+        let (_, s) = remaining.remove(choice);
+        prev = Some(s.track_id);
+        out.push(s);
+    }
+    out
 }
 
 /// The 7-day window the original's ItemRatingSettings names (`rollingDayCount`).
@@ -768,6 +1186,16 @@ pub struct Tuning {
     /// release it came from — so one suggestion is something to listen to for an
     /// hour rather than a single song.
     pub album_level_new_discoveries: bool,
+    /// The most of a batch (tracks on the track shelf, releases on the album
+    /// shelf) that may be music the account already holds — `LIBRARY_SHARE` by
+    /// default. 0 asks for nothing from the library while anything else is
+    /// left; 1 lifts the cap. A batch is never handed over short for it: when
+    /// the catalogue holds too little else, the remainder comes from the library.
+    pub library_share: f32,
+    /// How much a batch's order follows smooth transitions rather than the raw
+    /// score rank (`sequence_for_flow`) — `FLOW_WEIGHT` by default; 0 keeps the
+    /// score order.
+    pub flow: f32,
 }
 
 impl Default for Tuning {
@@ -784,6 +1212,8 @@ impl Default for Tuning {
             max_albums_per_artist: MAX_ALBUMS_PER_ARTIST,
             include_eps_in_albums: false,
             album_level_new_discoveries: true,
+            library_share: LIBRARY_SHARE,
+            flow: FLOW_WEIGHT,
         }
     }
 }
@@ -793,6 +1223,30 @@ impl Default for Tuning {
 impl Tuning {
     pub fn exploration(&self) -> f32 {
         self.exploration_share.clamp(0.0, MAX_EXPLORATION)
+    }
+
+    /// The library share, clamped to 0..1 (a NaN reads as the default).
+    pub fn library_share(&self) -> f32 {
+        if self.library_share.is_nan() {
+            LIBRARY_SHARE
+        } else {
+            self.library_share.clamp(0.0, 1.0)
+        }
+    }
+
+    /// The flow weight, clamped to 0..1 (a NaN reads as no flow).
+    pub fn flow(&self) -> f32 {
+        if self.flow.is_nan() {
+            0.0
+        } else {
+            self.flow.clamp(0.0, 1.0)
+        }
+    }
+
+    /// The most library records a batch of `n` may hold:
+    /// `ceil(n · library_share)`.
+    pub fn max_library(&self, n: usize) -> usize {
+        ((n as f32) * self.library_share()).ceil() as usize
     }
 }
 
@@ -805,6 +1259,21 @@ pub struct TasteProfile {
     pub era: HashMap<u16, f32>,
     pub plays: usize,
     pub window_plays: usize,
+    /// How much the person avoids each artist, 0..1, learned from skips (see
+    /// `TasteProfile::build_for`): `(1 − e^{−s}) · s / (s + c)`, where `s` is
+    /// the recency- and time-of-day-weighted sum of the artist's **skipped**
+    /// plays and `c` the same sum over its **completed** plays. Saturating, not
+    /// L2-normalised, so it reads as a share: an artist skipped three times and
+    /// never finished is near 0.95; one finished five times and skipped once is
+    /// near 0.1. A key is present for every artist with at least one skip.
+    #[serde(default)]
+    pub skipped_artist: HashMap<usize, f32>,
+    /// The same aversion per genre.
+    #[serde(default)]
+    pub skipped_genre: HashMap<String, f32>,
+    /// The same aversion per track (catalogue index).
+    #[serde(default)]
+    pub skipped_track: HashMap<usize, f32>,
 }
 
 /// Recency on the original's own clock: `Lw27;->a` uses
@@ -813,6 +1282,16 @@ pub struct TasteProfile {
 fn recency(age_s: u64) -> f64 {
     let decay = (LAUNCH_DECAY_DAYS * 86_400) as f64;
     (-(age_s as f64) / decay).exp()
+}
+
+/// `(1 − e^{−s}) · s / (s + c)` for every key with skip evidence (`s > 0`);
+/// see [`TasteProfile::build_for`].
+fn aversions<K: std::hash::Hash + Eq>(evidence: HashMap<K, (f64, f64)>) -> HashMap<K, f32> {
+    evidence
+        .into_iter()
+        .filter(|(_, (s, _))| *s > 0.0)
+        .map(|(k, (s, c))| (k, ((1.0 - (-s).exp()) * s / (s + c)) as f32))
+        .collect()
 }
 
 fn l2_normalise(m: &mut HashMap<String, f32>) {
@@ -838,38 +1317,83 @@ impl TasteProfile {
     /// in the catalogue is skipped rather than indexed — the phone's `getOrNull`
     /// rule, adopted by the core.
     pub fn build(cat: &impl Catalogue, history: &[PlayEvent]) -> TasteProfile {
+        Self::build_for(cat, history, None)
+    }
+
+    /// The profile as it stands at `now_hour` — the caller's local hour of day,
+    /// 0..=23, or `None` for no time-of-day context (then this is exactly
+    /// [`TasteProfile::build`]). The crate never reads a clock: the desktop app
+    /// and the phone pass the hour in. Each row's weight is:
+    ///
+    /// * a **library seed**: `recency · library_seed_weight(real plays)` — the
+    ///   seed fades as real listening accumulates (`SEED_FADE_PLAYS`);
+    /// * a **skipped** play: nothing at all on the positive side. It feeds the
+    ///   `skipped_*` aversions instead (below), and it is neither a play nor a
+    ///   repeat in the frequency term;
+    /// * any other play: `recency · completion · source_weight · frequency`,
+    ///   where completion is 1 for a finished play and `PARTIAL_PLAY_WEIGHT`
+    ///   for a partial one, and `source_weight` is `SOURCE_WEIGHT_*`;
+    ///
+    /// and every row is then multiplied by [`time_of_day_factor`] when both its
+    /// `local_hour` and `now_hour` are known.
+    ///
+    /// The aversions are `(1 − e^{−s}) · s / (s + c)` per artist, genre and
+    /// track, where `s` sums `recency · time-of-day` over the key's skipped rows
+    /// and `c` the same over its **completed** rows. The first factor saturates
+    /// (three fresh skips ≈ 0.95), the second lets positive evidence cancel —
+    /// an artist the person finishes five times for every skip is barely held
+    /// against them (≈ 0.1). This is the spec's "simpler acceptable rule"
+    /// (skips over skips plus completes, recency-weighted, saturated), chosen
+    /// because it needs no second pass over the normalised affinities and reads
+    /// the same on any history length.
+    pub fn build_for(cat: &impl Catalogue, history: &[PlayEvent], now_hour: Option<u8>) -> TasteProfile {
         let mut p = TasteProfile::default();
         let window = ROLLING_WINDOW_DAYS * 86_400;
         let tracks = cat.tracks();
 
-        // frequency, damped: 1 + ln(1 + plays) — over real plays only
+        // frequency, damped: 1 + ln(1 + plays) — over real, unskipped plays only
         let mut freq: HashMap<usize, f64> = HashMap::new();
-        for e in history.iter().filter(|e| !e.is_library_seed()) {
+        for e in history.iter().filter(|e| !e.is_library_seed() && !e.skipped) {
             *freq.entry(e.track_id).or_insert(0.0) += 1.0;
         }
+        let real_plays = history.iter().filter(|e| !e.is_library_seed() && !e.skipped).count();
+        let seed_weight = library_seed_weight(real_plays) as f64;
+
+        // skip (s) and completion (c) evidence per artist, genre and track
+        let mut skip_artist: HashMap<usize, (f64, f64)> = HashMap::new();
+        let mut skip_genre: HashMap<String, (f64, f64)> = HashMap::new();
+        let mut skip_track: HashMap<usize, (f64, f64)> = HashMap::new();
 
         for e in history {
             let Some(t) = tracks.get(e.track_id) else {
                 continue;
             };
+            let tod = event_time_factor(e, now_hour);
             let w: f64 = if e.is_library_seed() {
                 // a record that came with the account's library: no completion
-                // and no frequency, just the recency clock and a lighter weight
-                recency(e.age_s) * LIBRARY_SEED_WEIGHT as f64
+                // and no frequency, just the recency clock and a weight that
+                // fades as the person's own listening grows
+                recency(e.age_s) * seed_weight * tod
+            } else if e.skipped {
+                let s = recency(e.age_s) * tod;
+                skip_artist.entry(t.artist_id).or_insert((0.0, 0.0)).0 += s;
+                skip_genre.entry(t.genre.clone()).or_insert((0.0, 0.0)).0 += s;
+                skip_track.entry(e.track_id).or_insert((0.0, 0.0)).0 += s;
+                continue;
             } else {
-                let source_weight = match e.source {
-                    PlaySource::Library => 1.0,
-                    PlaySource::Search => 0.85,
-                    PlaySource::Suggestion => 0.60,
-                    PlaySource::LibrarySeed => LIBRARY_SEED_WEIGHT as f64,
-                };
-                let completed = if e.completed { 1.0 } else { 0.55 };
+                let completed = if e.completed { 1.0 } else { PARTIAL_PLAY_WEIGHT as f64 };
+                if e.completed {
+                    let c = recency(e.age_s) * tod;
+                    skip_artist.entry(t.artist_id).or_insert((0.0, 0.0)).1 += c;
+                    skip_genre.entry(t.genre.clone()).or_insert((0.0, 0.0)).1 += c;
+                    skip_track.entry(e.track_id).or_insert((0.0, 0.0)).1 += c;
+                }
                 let f = 1.0 + freq.get(&e.track_id).copied().unwrap_or(0.0).ln_1p();
                 p.plays += 1;
                 if e.age_s <= window {
                     p.window_plays += 1;
                 }
-                recency(e.age_s) * completed * source_weight * f
+                recency(e.age_s) * completed * source_weight(e.source) as f64 * f * tod
             };
             let w = w as f32;
 
@@ -880,6 +1404,10 @@ impl TasteProfile {
             // era: the decade the record belongs to
             *p.era.entry((t.year / 10) * 10).or_insert(0.0) += w;
         }
+
+        p.skipped_artist = aversions(skip_artist);
+        p.skipped_genre = aversions(skip_genre);
+        p.skipped_track = aversions(skip_track);
 
         l2_normalise(&mut p.genre);
         l2_normalise(&mut p.parent);
@@ -1118,14 +1646,52 @@ impl Recommender {
         skip: &HashSet<usize>,
         dismissed: &HashSet<usize>,
     ) -> Vec<Suggestion> {
+        self.cold_start_avoiding(cat, &TasteProfile::default(), n, skip, dismissed)
+    }
+
+    /// [`Recommender::cold_start`], hearing the skips of a profile that is
+    /// otherwise empty.
+    ///
+    /// Review of 2026-12-14: skips are no positive evidence, so a history made
+    /// only of skips (a new account, or an empty library, whose first taste
+    /// picks were all skipped) leaves [`TasteProfile::is_empty`] true and lands
+    /// here. Ordered only by the catalogue's popularity, the very tracks just
+    /// skipped came straight back at the top of the next batch. So, ahead of the
+    /// cold start's own order: a track in `profile.skipped_track` goes last, and
+    /// a track whose artist is in `profile.skipped_artist` goes after every
+    /// track by an artist not skipped. Both are moved back rather than dropped,
+    /// so a small catalogue still hands over a full batch (the "never handed
+    /// over short" rule of the warm pass). With an empty profile this is exactly
+    /// the plain cold start.
+    pub fn cold_start_avoiding(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        n: usize,
+        skip: &HashSet<usize>,
+        dismissed: &HashSet<usize>,
+    ) -> Vec<Suggestion> {
         let tracks = cat.tracks();
+        let skipped_track = |t: usize| profile.skipped_track.get(&t).is_some_and(|v| *v > 0.0);
+        let skipped_artist = |t: usize| {
+            profile.skipped_artist.get(&tracks[t].artist_id).is_some_and(|v| *v > 0.0)
+        };
         let mut ids: Vec<usize> = (0..tracks.len())
             .filter(|&t| {
                 !(EXCLUDE_QUEUED_TRACKS && skip.contains(&t))
                     && !dismissed.contains(&tracks[t].album_id)
             })
             .collect();
-        ids.sort_by(|a, b| tracks[*b].plays.cmp(&tracks[*a].plays));
+        // Music the account does not hold first (2026-12-14: the taste list is
+        // for discovery, not for the saved library), then the catalogue's own
+        // popularity. A stable sort, so equals keep the catalogue's order.
+        ids.sort_by(|a, b| {
+            skipped_track(*a)
+                .cmp(&skipped_track(*b))
+                .then_with(|| skipped_artist(*a).cmp(&skipped_artist(*b)))
+                .then_with(|| tracks[*a].in_library.cmp(&tracks[*b].in_library))
+                .then_with(|| tracks[*b].plays.cmp(&tracks[*a].plays))
+        });
         ids.truncate(n);
         ids.into_iter()
             .map(|t| Suggestion {
@@ -1159,7 +1725,7 @@ impl Recommender {
         dismissed: &HashSet<usize>,
     ) -> Vec<Suggestion> {
         if profile.is_empty() {
-            return self.cold_start(cat, n, skip, dismissed);
+            return self.cold_start_avoiding(cat, profile, n, skip, dismissed);
         }
         let tracks = cat.tracks();
         if !dismissed.is_empty() && tracks.iter().all(|t| dismissed.contains(&t.album_id)) {
@@ -1233,6 +1799,13 @@ impl Recommender {
             if familiarity > 0.0 {
                 score -= self.tuning.already_played_penalty * familiarity;
             }
+            // What the person skipped (2026-12-14): the track itself, its artist
+            // and its genre drop by their learned aversions — a skip is the
+            // person saying no, exactly as a sleeve waved off the wheel is.
+            score -= SKIPPED_TRACK_PENALTY * profile.skipped_track.get(&t).copied().unwrap_or(0.0)
+                + SKIPPED_ARTIST_PENALTY
+                    * profile.skipped_artist.get(&tr.artist_id).copied().unwrap_or(0.0)
+                + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&tr.genre).copied().unwrap_or(0.0);
             let novelty = (1.0 - v.artist.max(v.genre)).clamp(0.0, 1.0);
             score += self.tuning.novelty_weight * novelty;
 
@@ -1263,18 +1836,162 @@ impl Recommender {
         // ranking instead of the near end, so the list is not the same 40 records.
         let explore_n = ((n as f32) * self.tuning.exploration()).round() as usize;
         let keep_n = n.saturating_sub(explore_n);
+        // The library share (2026-12-14): at most this many of the batch may be
+        // tracks the account already holds, in every pass but the last.
+        let max_library = self.tuning.max_library(n);
 
         let mut chosen: Vec<Suggestion> = Vec::new();
         let mut chosen_vecs: Vec<Vec5> = Vec::new();
 
         // greedy maximal-marginal-relevance pass over the head of the ranking
-        let head: Vec<Suggestion> = scored.iter().take(600).cloned().collect();
-        let mut pool: Vec<Suggestion> = head;
-        while chosen.len() < keep_n && !pool.is_empty() {
+        self.mmr_tracks(cat, profile, &scored, &mut chosen, &mut chosen_vecs, keep_n, Some(max_library));
+
+        // The stretch slice: the share of the batch (up to the whole list at the
+        // slider's ceiling) drawn from *outside* the profile.
+        //
+        // "Outside" is a claim about the person's own listening, not about the
+        // score: a stretch is a track they have **never launched**, by an artist
+        // their history has **never played**. This is the fix for the report of
+        // 2026-11-13 — *"I'm getting suggestions as 'stretch' that are from
+        // albums that I played the most of almost all so not sure what is
+        // happening there"*. The pass used to rank the whole catalogue by
+        // distance from the profile and take the far end; whenever that distance
+        // tied, the order fell back to the score order, whose head is the
+        // engine's own favourites.
+        //
+        // Since 2026-12-14 a stretch is also never a track the account already
+        // holds: the stretch is discovery, and the report of that day was that
+        // the list leaned on the person's saved records.
+        let mut stretch_ids: HashSet<usize> = HashSet::new();
+        if explore_n > 0 {
+            let mut stretch: Vec<(f32, Suggestion)> = Vec::new();
+            for s in scored.iter() {
+                if chosen.iter().any(|c| c.track_id == s.track_id) {
+                    continue;
+                }
+                if tracks[s.track_id].in_library {
+                    continue;
+                }
+                if seen.contains_key(&s.track_id)
+                    || !artist_outside_the_listening(profile, tracks[s.track_id].artist_id)
+                {
+                    continue;
+                }
+                let v = track_vec(cat, &self.idf, profile, s.track_id);
+                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
+                let key = (1.0 - near) + self.tuning.upstream_track_bonus;
+                stretch.push((key, s.clone()));
+            }
+            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut stretch_artists: Vec<usize> = Vec::new();
+            for (_, mut s) in stretch {
+                if chosen.len() >= n {
+                    break;
+                }
+                let artist = tracks[s.track_id].artist_id;
+                if stretch_artists.contains(&artist) {
+                    continue;
+                }
+                stretch_artists.push(artist);
+                s.exploratory = true;
+                s.reasons = vec![if tracks[s.track_id].in_library {
+                    Reason::StretchOutside
+                } else {
+                    Reason::StretchFromQobuzTrack
+                }];
+                stretch_ids.insert(s.track_id);
+                chosen.push(s);
+            }
+        }
+
+        // Whatever the stretch pool could not fill is filled from the near list,
+        // in the near order, and is left unmarked: the batch is never handed over
+        // short (the rule `Lfr4;->a` follows for a filtered reply — the ones that
+        // may not be offered are replaced rather than dropped), and a record the
+        // person plays is never dressed up with the word "stretch". The library
+        // share still holds here.
+        if chosen.len() < n {
+            let mut per_artist: HashMap<usize, usize> = HashMap::new();
+            for c in chosen.iter() {
+                *per_artist.entry(tracks[c.track_id].artist_id).or_insert(0) += 1;
+            }
+            let mut library = chosen.iter().filter(|c| tracks[c.track_id].in_library).count();
+            for s in scored.iter() {
+                if chosen.len() >= n {
+                    break;
+                }
+                if chosen.iter().any(|c| c.track_id == s.track_id) {
+                    continue;
+                }
+                let artist = tracks[s.track_id].artist_id;
+                if per_artist.get(&artist).copied().unwrap_or(0) >= self.tuning.max_per_artist {
+                    continue;
+                }
+                let in_library = tracks[s.track_id].in_library;
+                if in_library && library >= max_library {
+                    continue;
+                }
+                if in_library {
+                    library += 1;
+                }
+                *per_artist.entry(artist).or_insert(0) += 1;
+                chosen.push(s.clone());
+            }
+        }
+
+        // The last pass: the catalogue holds too little the account does not
+        // already own, so the library share is lifted for the remainder rather
+        // than hand over a short batch — through the same diversity pass, so a
+        // library-only catalogue still gets a varied list.
+        if chosen.len() < n {
+            self.mmr_tracks(cat, profile, &scored, &mut chosen, &mut chosen_vecs, n, None);
+        }
+
+        chosen.truncate(n);
+
+        // Flow (2026-12-14): the stretch picks are spread through the batch
+        // rather than left as a block at its end, then the whole batch is put in
+        // a listening order that continues from the track played last.
+        let chosen = spread_stretch(chosen, &stretch_ids);
+        let anchor = flow_anchor(history, tracks.len());
+        sequence_for_flow(cat, chosen, anchor, self.tuning.flow())
+    }
+
+    /// The track shelf's maximal-marginal-relevance pass: add picks from the
+    /// head of `scored` (the first 600 not yet chosen) until `chosen` holds
+    /// `target`, each time taking the candidate whose score, less its
+    /// redundancy with what is already chosen and the artist-repeat penalty, is
+    /// highest. `max_per_artist` is a hard ceiling; `library_cap`, when given,
+    /// is one too for tracks the account already holds.
+    #[allow(clippy::too_many_arguments)]
+    fn mmr_tracks(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        scored: &[Suggestion],
+        chosen: &mut Vec<Suggestion>,
+        chosen_vecs: &mut Vec<Vec5>,
+        target: usize,
+        library_cap: Option<usize>,
+    ) {
+        let tracks = cat.tracks();
+        let mut pool: Vec<Suggestion> = scored
+            .iter()
+            .filter(|s| !chosen.iter().any(|c| c.track_id == s.track_id))
+            .take(600)
+            .cloned()
+            .collect();
+        let mut library = chosen.iter().filter(|c| tracks[c.track_id].in_library).count();
+        while chosen.len() < target && !pool.is_empty() {
             let mut best_i = 0usize;
             let mut best = f32::MIN;
             let mut picked = None;
             for (i, s) in pool.iter().enumerate() {
+                if let Some(cap) = library_cap {
+                    if tracks[s.track_id].in_library && library >= cap {
+                        continue;
+                    }
+                }
                 let same_artist = chosen
                     .iter()
                     .filter(|c| tracks[c.track_id].artist_id == tracks[s.track_id].artist_id)
@@ -1300,90 +2017,14 @@ impl Recommender {
                 break;
             }
             let mut s = pool.remove(best_i);
+            if tracks[s.track_id].in_library {
+                library += 1;
+            }
             let v = track_vec(cat, &self.idf, profile, s.track_id);
             s.score = best;
             chosen.push(s);
             chosen_vecs.push(v);
         }
-
-        // The stretch slice: the share of the batch (up to the whole list at the
-        // slider's ceiling) drawn from *outside* the profile.
-        //
-        // "Outside" is a claim about the person's own listening, not about the
-        // score: a stretch is a track they have **never launched**, by an artist
-        // their history has **never played**. This is the fix for the report of
-        // 2026-11-13 — *"I'm getting suggestions as 'stretch' that are from
-        // albums that I played the most of almost all so not sure what is
-        // happening there"*. The pass used to rank the whole catalogue by
-        // distance from the profile and take the far end; whenever that distance
-        // tied, the order fell back to the score order, whose head is the
-        // engine's own favourites.
-        if explore_n > 0 {
-            let mut stretch: Vec<(f32, Suggestion)> = Vec::new();
-            for s in scored.iter() {
-                if chosen.iter().any(|c| c.track_id == s.track_id) {
-                    continue;
-                }
-                if seen.contains_key(&s.track_id)
-                    || !artist_outside_the_listening(profile, tracks[s.track_id].artist_id)
-                {
-                    continue;
-                }
-                let v = track_vec(cat, &self.idf, profile, s.track_id);
-                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
-                let outside = if tracks[s.track_id].in_library { 0.0 } else { 1.0 };
-                let key = (1.0 - near) + self.tuning.upstream_track_bonus * outside;
-                stretch.push((key, s.clone()));
-            }
-            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut stretch_artists: Vec<usize> = Vec::new();
-            for (_, mut s) in stretch {
-                if chosen.len() >= n {
-                    break;
-                }
-                let artist = tracks[s.track_id].artist_id;
-                if stretch_artists.contains(&artist) {
-                    continue;
-                }
-                stretch_artists.push(artist);
-                s.exploratory = true;
-                s.reasons = vec![if tracks[s.track_id].in_library {
-                    Reason::StretchOutside
-                } else {
-                    Reason::StretchFromQobuzTrack
-                }];
-                chosen.push(s);
-            }
-        }
-
-        // Whatever the stretch pool could not fill is filled from the near list,
-        // in the near order, and is left unmarked: the batch is never handed over
-        // short (the rule `Lfr4;->a` follows for a filtered reply — the ones that
-        // may not be offered are replaced rather than dropped), and a record the
-        // person plays is never dressed up with the word "stretch".
-        if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(tracks[c.track_id].artist_id).or_insert(0) += 1;
-            }
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if chosen.iter().any(|c| c.track_id == s.track_id) {
-                    continue;
-                }
-                let artist = tracks[s.track_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0) >= self.tuning.max_per_artist {
-                    continue;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
-        }
-
-        chosen.truncate(n);
-        chosen
     }
 
     /// The album suggester: the same profile, the same rarity weighting and the
@@ -1536,6 +2177,19 @@ impl Recommender {
             if al.track_ids.is_empty() {
                 score -= ALBUM_UNPLAYABLE_PENALTY;
             }
+            // What the person skipped (2026-12-14): the release's artist and
+            // genre drop by their learned aversions, and the release carries
+            // the strongest aversion of its own tracks at a reduced share — one
+            // skipped song does not condemn a whole record.
+            let worst_track = al
+                .track_ids
+                .iter()
+                .filter_map(|t| profile.skipped_track.get(t).copied())
+                .fold(0.0f32, f32::max);
+            score -= ALBUM_SKIPPED_TRACK_SHARE * SKIPPED_TRACK_PENALTY * worst_track
+                + SKIPPED_ARTIST_PENALTY
+                    * profile.skipped_artist.get(&al.artist_id).copied().unwrap_or(0.0)
+                + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&al.genre).copied().unwrap_or(0.0);
 
             scored.push(AlbumSuggestion {
                 album_id: a,
@@ -1558,16 +2212,139 @@ impl Recommender {
 
         let explore_n = ((n as f32) * self.tuning.exploration()).round() as usize;
         let keep_n = n.saturating_sub(explore_n);
+        // The library share (2026-12-14), over releases: a release the account
+        // already holds (any that is not `album_is_upstream`) counts against it.
+        let max_library = self.tuning.max_library(n);
 
         let mut chosen: Vec<AlbumSuggestion> = Vec::new();
         let mut chosen_vecs: Vec<Vec5> = Vec::new();
-        let head: Vec<AlbumSuggestion> = scored.iter().take(400).cloned().collect();
-        let mut pool: Vec<AlbumSuggestion> = head;
-        while chosen.len() < keep_n && !pool.is_empty() {
+        self.mmr_albums(cat, profile, &scored, &mut chosen, &mut chosen_vecs, keep_n, Some(max_library));
+
+        // The stretch slice, as on the track side: the share of the batch drawn
+        // from *outside* the person's own listening — a release they have never
+        // played a track of, by an artist their history has never played. The
+        // library share holds here too.
+        if explore_n > 0 {
+            let mut stretch: Vec<(f32, AlbumSuggestion)> = Vec::new();
+            for s in scored.iter() {
+                if chosen.iter().any(|c| c.album_id == s.album_id) {
+                    continue;
+                }
+                if album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
+                    || !artist_outside_the_listening(profile, albums[s.album_id].artist_id)
+                {
+                    continue;
+                }
+                let v = album_vec(cat, &self.idf, profile, s.album_id);
+                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
+                let outside = if album_is_upstream(cat, s.album_id) { 1.0 } else { 0.0 };
+                let key = (1.0 - near) + self.tuning.album_upstream_bonus * outside;
+                stretch.push((key, s.clone()));
+            }
+            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut stretch_artists: Vec<usize> = Vec::new();
+            let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
+            for (_, mut s) in stretch {
+                if chosen.len() >= n {
+                    break;
+                }
+                let artist = albums[s.album_id].artist_id;
+                if stretch_artists.contains(&artist) {
+                    continue;
+                }
+                let held = !album_is_upstream(cat, s.album_id);
+                if held && library >= max_library {
+                    continue;
+                }
+                if held {
+                    library += 1;
+                }
+                stretch_artists.push(artist);
+                s.exploratory = true;
+                s.reasons = vec![if album_is_upstream(cat, s.album_id) {
+                    Reason::StretchFromQobuzRelease
+                } else {
+                    Reason::StretchOutside
+                }];
+                chosen.push(s);
+            }
+        }
+
+        // The rest of the shelf comes from the near list and is left unmarked,
+        // exactly as on the track side, under the same library share.
+        if chosen.len() < n {
+            let mut per_artist: HashMap<usize, usize> = HashMap::new();
+            for c in chosen.iter() {
+                *per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
+            }
+            let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
+            for s in scored.iter() {
+                if chosen.len() >= n {
+                    break;
+                }
+                if chosen.iter().any(|c| c.album_id == s.album_id) {
+                    continue;
+                }
+                let artist = albums[s.album_id].artist_id;
+                if per_artist.get(&artist).copied().unwrap_or(0)
+                    >= self.tuning.max_albums_per_artist
+                {
+                    continue;
+                }
+                let held = !album_is_upstream(cat, s.album_id);
+                if held && library >= max_library {
+                    continue;
+                }
+                if held {
+                    library += 1;
+                }
+                *per_artist.entry(artist).or_insert(0) += 1;
+                chosen.push(s.clone());
+            }
+        }
+
+        // Never short: with too few releases the account does not hold, the
+        // library share is lifted for the remainder.
+        if chosen.len() < n {
+            self.mmr_albums(cat, profile, &scored, &mut chosen, &mut chosen_vecs, n, None);
+        }
+
+        chosen.truncate(n);
+        chosen
+    }
+
+    /// The album shelf's diversity pass — the same as [`Recommender::mmr_tracks`]
+    /// over releases, with `max_albums_per_artist` as the per-artist ceiling and
+    /// `library_cap` (when given) over releases the account already holds.
+    #[allow(clippy::too_many_arguments)]
+    fn mmr_albums(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        scored: &[AlbumSuggestion],
+        chosen: &mut Vec<AlbumSuggestion>,
+        chosen_vecs: &mut Vec<Vec5>,
+        target: usize,
+        library_cap: Option<usize>,
+    ) {
+        let albums = cat.albums();
+        let mut pool: Vec<AlbumSuggestion> = scored
+            .iter()
+            .filter(|s| !chosen.iter().any(|c| c.album_id == s.album_id))
+            .take(400)
+            .cloned()
+            .collect();
+        let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
+        while chosen.len() < target && !pool.is_empty() {
             let mut best_i = 0usize;
             let mut best = f32::MIN;
             let mut picked = false;
             for (i, s) in pool.iter().enumerate() {
+                if let Some(cap) = library_cap {
+                    if library >= cap && !album_is_upstream(cat, s.album_id) {
+                        continue;
+                    }
+                }
                 let same_artist = chosen
                     .iter()
                     .filter(|c| albums[c.album_id].artist_id == albums[s.album_id].artist_id)
@@ -1590,80 +2367,14 @@ impl Recommender {
                 break;
             }
             let mut s = pool.remove(best_i);
+            if !album_is_upstream(cat, s.album_id) {
+                library += 1;
+            }
             let v = album_vec(cat, &self.idf, profile, s.album_id);
             s.score = best;
             chosen.push(s);
             chosen_vecs.push(v);
         }
-
-        // The stretch slice, as on the track side: the share of the batch drawn
-        // from *outside* the person's own listening — a release they have never
-        // played a track of, by an artist their history has never played.
-        if explore_n > 0 {
-            let mut stretch: Vec<(f32, AlbumSuggestion)> = Vec::new();
-            for s in scored.iter() {
-                if chosen.iter().any(|c| c.album_id == s.album_id) {
-                    continue;
-                }
-                if album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
-                    || !artist_outside_the_listening(profile, albums[s.album_id].artist_id)
-                {
-                    continue;
-                }
-                let v = album_vec(cat, &self.idf, profile, s.album_id);
-                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
-                let outside = if album_is_upstream(cat, s.album_id) { 1.0 } else { 0.0 };
-                let key = (1.0 - near) + self.tuning.album_upstream_bonus * outside;
-                stretch.push((key, s.clone()));
-            }
-            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut stretch_artists: Vec<usize> = Vec::new();
-            for (_, mut s) in stretch {
-                if chosen.len() >= n {
-                    break;
-                }
-                let artist = albums[s.album_id].artist_id;
-                if stretch_artists.contains(&artist) {
-                    continue;
-                }
-                stretch_artists.push(artist);
-                s.exploratory = true;
-                s.reasons = vec![if album_is_upstream(cat, s.album_id) {
-                    Reason::StretchFromQobuzRelease
-                } else {
-                    Reason::StretchOutside
-                }];
-                chosen.push(s);
-            }
-        }
-
-        // The rest of the shelf comes from the near list and is left unmarked,
-        // exactly as on the track side.
-        if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
-            }
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if chosen.iter().any(|c| c.album_id == s.album_id) {
-                    continue;
-                }
-                let artist = albums[s.album_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0)
-                    >= self.tuning.max_albums_per_artist
-                {
-                    continue;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
-        }
-
-        chosen.truncate(n);
-        chosen
     }
 
     /// The *track* shelf as the phone shows it: each pick of a batch, with a
@@ -1789,6 +2500,43 @@ fn album_familiarity(
     f
 }
 
+/// Spread the stretch picks evenly through a batch instead of leaving them as
+/// a block at its end (2026-12-14, "flow"): with `k` stretch picks in a batch
+/// of `m`, the `j`-th lands at position `⌊(2j + 1)·m / 2k⌋`, and the other picks
+/// keep their order around them. Both groups keep their own rank order, so the
+/// flow pass that follows still reads "position = rank".
+fn spread_stretch(chosen: Vec<Suggestion>, stretch: &HashSet<usize>) -> Vec<Suggestion> {
+    let m = chosen.len();
+    let (mut out_stretch, mut main): (Vec<Suggestion>, Vec<Suggestion>) =
+        chosen.into_iter().partition(|s| stretch.contains(&s.track_id));
+    let k = out_stretch.len();
+    if k == 0 || main.is_empty() {
+        main.append(&mut out_stretch);
+        return main;
+    }
+    let targets: Vec<usize> = (0..k).map(|j| (2 * j + 1) * m / (2 * k)).collect();
+    let mut st = out_stretch.into_iter();
+    let mut mn = main.into_iter();
+    let mut next_target = 0usize;
+    let mut out = Vec::with_capacity(m);
+    for pos in 0..m {
+        if next_target < k && targets[next_target] <= pos {
+            next_target += 1;
+            if let Some(s) = st.next() {
+                out.push(s);
+                continue;
+            }
+        }
+        match mn.next() {
+            Some(s) => out.push(s),
+            None => out.extend(st.next()),
+        }
+    }
+    out.extend(st);
+    out.extend(mn);
+    out
+}
+
 /// Has the person's own listening ever touched this artist? The one rule the
 /// word **stretch** rests on: neither shelf calls a record a stretch, and neither
 /// stretch slice offers one, by an artist their history has already played.
@@ -1802,8 +2550,13 @@ fn album_familiarity(
 /// artist somebody plays most scored as the *most unusual* music in the
 /// catalogue. Familiarity is the person's own, so it is asked of the person's own
 /// history and never of a rarity count.
+///
+/// A **skipped** artist is not outside the listening either (2026-12-14): a
+/// skip adds nothing to `profile.artist` any more, so without this an artist
+/// the person keeps skipping would read as never heard and be offered straight
+/// back as a "stretch". The person has heard them and moved on.
 pub fn artist_outside_the_listening(profile: &TasteProfile, artist_id: usize) -> bool {
-    !profile.artist.contains_key(&artist_id)
+    !profile.artist.contains_key(&artist_id) && !profile.skipped_artist.contains_key(&artist_id)
 }
 
 /// A release is "upstream" (not in the account's library at all) when it has

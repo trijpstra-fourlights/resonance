@@ -1,6 +1,25 @@
 package com.resonance.music
 
 import com.resonance.music.taste.ALBUM_DIAL_SIZE
+import com.resonance.music.taste.ALBUM_SKIPPED_TRACK_SHARE
+import com.resonance.music.taste.COMPLETED_FRACTION
+import com.resonance.music.taste.COMPLETED_TAIL_S
+import com.resonance.music.taste.FLOW_WEIGHT
+import com.resonance.music.taste.FLOW_WINDOW
+import com.resonance.music.taste.LIBRARY_SEED_WEIGHT
+import com.resonance.music.taste.LIBRARY_SHARE
+import com.resonance.music.taste.PARTIAL_PLAY_WEIGHT
+import com.resonance.music.taste.SEED_FADE_PLAYS
+import com.resonance.music.taste.SKIPPED_ARTIST_PENALTY
+import com.resonance.music.taste.SKIPPED_GENRE_PENALTY
+import com.resonance.music.taste.SKIPPED_TRACK_PENALTY
+import com.resonance.music.taste.SKIP_EARLY_S
+import com.resonance.music.taste.SKIP_FRACTION
+import com.resonance.music.taste.SOURCE_WEIGHT_LIBRARY
+import com.resonance.music.taste.SOURCE_WEIGHT_SEARCH
+import com.resonance.music.taste.SOURCE_WEIGHT_SUGGESTION
+import com.resonance.music.taste.TIME_OF_DAY_WEIGHT
+import com.resonance.music.taste.UNKNOWN_DURATION_COMPLETED_S
 import com.resonance.music.taste.ALBUM_SUGGESTION_LIMIT
 import com.resonance.music.taste.ALREADY_PLAYED_PENALTY
 import com.resonance.music.taste.ARTISTS_TO_UNLOCK
@@ -70,5 +89,32 @@ class TasteConstantsTest {
         assertEquals(NOVELTY_WEIGHT, c.noveltyWeight, 0.0f)
         assertEquals(DIVERSITY_WEIGHT, c.diversityWeight, 0.0f)
         assertEquals(UPSTREAM_NOVELTY_WEIGHT, c.upstreamNoveltyWeight, 0.0f)
+        assertEquals(LIBRARY_SEED_WEIGHT, c.librarySeedWeight, 0.0f)
+    }
+
+    /** The numbers of the taste rework of 2026-12-14 (skips, flow, the time of
+     *  day, the library share): every one this rebuild's own choice, estimated,
+     *  carried by the engine and named again here. */
+    @Test
+    fun the_skip_flow_and_hour_constants_are_the_shared_ones() {
+        val c = constants()
+        assertEquals(LIBRARY_SHARE, c.libraryShare, 0.0f)
+        assertEquals(FLOW_WEIGHT, c.flowWeight, 0.0f)
+        assertEquals(FLOW_WINDOW, c.flowWindow)
+        assertEquals(TIME_OF_DAY_WEIGHT, c.timeOfDayWeight, 0.0f)
+        assertEquals(SKIPPED_TRACK_PENALTY, c.skippedTrackPenalty, 0.0f)
+        assertEquals(SKIPPED_ARTIST_PENALTY, c.skippedArtistPenalty, 0.0f)
+        assertEquals(SKIPPED_GENRE_PENALTY, c.skippedGenrePenalty, 0.0f)
+        assertEquals(ALBUM_SKIPPED_TRACK_SHARE, c.albumSkippedTrackShare, 0.0f)
+        assertEquals(SOURCE_WEIGHT_LIBRARY, c.sourceWeightLibrary, 0.0f)
+        assertEquals(SOURCE_WEIGHT_SEARCH, c.sourceWeightSearch, 0.0f)
+        assertEquals(SOURCE_WEIGHT_SUGGESTION, c.sourceWeightSuggestion, 0.0f)
+        assertEquals(PARTIAL_PLAY_WEIGHT, c.partialPlayWeight, 0.0f)
+        assertEquals(SEED_FADE_PLAYS, c.seedFadePlays, 0.0f)
+        assertEquals(SKIP_EARLY_S, c.skipEarlyS)
+        assertEquals(SKIP_FRACTION, c.skipFraction, 0.0f)
+        assertEquals(COMPLETED_FRACTION, c.completedFraction, 0.0f)
+        assertEquals(COMPLETED_TAIL_S, c.completedTailS)
+        assertEquals(UNKNOWN_DURATION_COMPLETED_S, c.unknownDurationCompletedS)
     }
 }

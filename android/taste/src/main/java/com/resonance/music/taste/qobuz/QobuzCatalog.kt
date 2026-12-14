@@ -23,7 +23,8 @@ package com.resonance.music.taste.qobuz
 //     reason;
 //   * the `toQobuz` extensions turn every answer back into Qobuz ids.
 //
-// No IO, no clock: the caller passes `nowEpochMs`.
+// No IO, no clock: the caller passes `nowEpochMs` (and, for the local hour of
+// each play, the time zone — the phone's own by default).
 
 import com.resonance.music.taste.ffi.Album
 import com.resonance.music.taste.ffi.Artist
@@ -31,6 +32,8 @@ import com.resonance.music.taste.ffi.CatalogData
 import com.resonance.music.taste.ffi.PlayEvent
 import com.resonance.music.taste.ffi.PlaySource
 import com.resonance.music.taste.ffi.Track
+import java.util.Calendar
+import java.util.TimeZone
 
 /** One track as the host app knows it, e.g. from `favorite/getUserFavorites`,
  *  `album/get` or `radio/artist`. `inLibrary` is true for the account's own
@@ -81,13 +84,20 @@ data class QobuzArtistInput(
 )
 
 /** One play, stored by the host by Qobuz id and wall-clock time — never by an
- *  engine position, which changes whenever the catalogue is rebuilt. Skips are
- *  plays with `completed = false`. */
+ *  engine position, which changes whenever the catalogue is rebuilt.
+ *
+ *  [skipped] (added 2026-12-14) marks a play the listener moved on from early —
+ *  decide it with the engine's own `classifyListen(listenedS, durationS)`, so
+ *  every app that takes the engine calls a skip the same thing. A skip adds
+ *  nothing to the taste and pushes the track, its artist and its genre down;
+ *  a play with `completed = false` and `skipped = false` is a partial play.
+ *  Defaulted, so a host written before it keeps compiling. */
 data class PlayRecord(
     val trackQobuzId: String,
     val playedAtEpochMs: Long,
     val completed: Boolean,
-    val source: PlaySource
+    val source: PlaySource,
+    val skipped: Boolean = false
 )
 
 /** Collects tracks, albums and artists by Qobuz id and builds one
@@ -271,19 +281,36 @@ class QobuzCatalog internal constructor(val data: CatalogData) {
     /** The play history in the engine's terms for *this* catalogue, newest
      *  first. Rows whose track the catalogue does not hold are dropped, and
      *  `ageS` is `max(0, (now − playedAt) / 1000)`, so a clock that moved
-     *  backwards never yields a negative age. */
-    fun history(records: Iterable<PlayRecord>, nowEpochMs: Long): List<PlayEvent> =
+     *  backwards never yields a negative age.
+     *
+     *  Each event also carries the record's `skipped`, and the local hour of
+     *  day (0..23) it was played at in [timeZone] — the listener's own by
+     *  default; `null` leaves the hour out. Tell the engine the hour it is now
+     *  with `Engine.setNowHour` and plays made around it weigh more. A
+     *  `LIBRARY_SEED` row gets no hour (its time is made up). */
+    fun history(
+        records: Iterable<PlayRecord>,
+        nowEpochMs: Long,
+        timeZone: TimeZone? = TimeZone.getDefault()
+    ): List<PlayEvent> =
         records.mapNotNull { r ->
             val id = trackPos[r.trackQobuzId] ?: return@mapNotNull null
             PlayEvent(
                 trackId = id,
                 ageS = ((nowEpochMs - r.playedAtEpochMs) / 1000L).coerceAtLeast(0L),
-                completed = r.completed,
-                source = r.source
+                completed = r.completed && !r.skipped,
+                source = r.source,
+                skipped = r.skipped,
+                localHour = if (timeZone == null || r.source == PlaySource.LIBRARY_SEED) null
+                else localHour(r.playedAtEpochMs, timeZone)
             )
         }.sortedBy { it.ageS }
 
     private companion object {
+        /** `java.util.Calendar`, not `java.time`: the module's `minSdk` is 23. */
+        fun localHour(epochMs: Long, zone: TimeZone): Int =
+            Calendar.getInstance(zone).apply { timeInMillis = epochMs }.get(Calendar.HOUR_OF_DAY)
+
         fun indexOf(ids: List<String>): Map<String, Int> {
             val m = HashMap<String, Int>(ids.size * 2)
             ids.forEachIndexed { i, id -> if (id.isNotBlank()) m.putIfAbsent(id, i) }

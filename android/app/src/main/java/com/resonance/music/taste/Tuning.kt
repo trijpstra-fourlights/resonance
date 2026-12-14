@@ -37,7 +37,19 @@ data class Tuning(
      *  release it came from — so one suggestion is something to listen to for an
      *  hour rather than a single song. Tracks the account already holds stay
      *  tracks. On by default. */
-    val albumLevelNewDiscoveries: Boolean = true
+    val albumLevelNewDiscoveries: Boolean = true,
+    /** The most of a batch (and of the album shelf) that may be music the
+     *  account already holds, 0..1 — the engine's [LIBRARY_SHARE], a quarter.
+     *  Added 2026-12-14: the person reported that the taste list "still
+     *  suggests a lot from my saved albums/tracks". The cap is lifted only when
+     *  the catalogue has too little else, so a batch is never short. The
+     *  desktop's `taste::Tuning::library_share`. */
+    val libraryShare: Float = LIBRARY_SHARE,
+    /** How much a batch's order follows smooth transitions from one track to
+     *  the next against the raw score rank, 0..1 — the engine's [FLOW_WEIGHT].
+     *  0 keeps the score order. Added 2026-12-14 for the same report ("I want
+     *  it to have a better 'flow'"). The desktop's `taste::Tuning::flow`. */
+    val flow: Float = FLOW_WEIGHT
 ) {
     /** The stretch share, clamped the way the slider and the engine expect it. */
     fun share(): Float = explorationShare.coerceIn(0f, 1f)
@@ -60,7 +72,9 @@ data class Tuning(
             Knob("Diversity weight", { t -> t.diversityWeight }, { t, v -> t.copy(diversityWeight = v) }, 0f..1f),
             Knob("New-to-you track bonus", { t -> t.upstreamTrackBonus }, { t, v -> t.copy(upstreamTrackBonus = v) }, 0f..1f),
             Knob("Album already-played penalty", { t -> t.albumAlreadyPlayedPenalty }, { t, v -> t.copy(albumAlreadyPlayedPenalty = v) }, 0f..1f),
-            Knob("New-to-you album bonus", { t -> t.albumUpstreamBonus }, { t, v -> t.copy(albumUpstreamBonus = v) }, 0f..1f)
+            Knob("New-to-you album bonus", { t -> t.albumUpstreamBonus }, { t, v -> t.copy(albumUpstreamBonus = v) }, 0f..1f),
+            Knob("Library share", { t -> t.libraryShare }, { t, v -> t.copy(libraryShare = v) }, 0f..1f),
+            Knob("Flow", { t -> t.flow }, { t, v -> t.copy(flow = v) }, 0f..1f)
         )
     }
 }

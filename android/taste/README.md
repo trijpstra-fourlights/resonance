@@ -162,25 +162,41 @@ names a `PlaySource`, which sets how much the play counts towards the profile:
 |---|---|---|
 | `LIBRARY` | 1.0 | the listener chose it from their own library |
 | `SEARCH` | 0.85 | the listener searched for it |
-| `SUGGESTION` | 0.60 | the listener played something the engine offered |
-| `LIBRARY_SEED` | 0.70 | not a play: a library item used to shape a cold profile (see §5) |
+| `SUGGESTION` | 1.0 | the listener played something the engine offered (0.60 before 1.32) |
+| `LIBRARY_SEED` | 0.70, fading | not a play: a library item used to shape a cold profile (see §5) |
 
-A play with `completed = false` counts ×0.55. A **skip is just a play with
-`completed = false`**; there is no separate skip signal. Every row is also
-weighted by recency, `exp(−age / 7 days)`, and repeated plays of one track are
-damped (`1 + ln(1 + plays)`). `LIBRARY_SEED` rows get recency × 0.70 only and are
-never counted as plays.
+**Skips are their own signal** (since 1.32). Decide what a play was with the
+engine's `classifyListen(listenedS, durationS)` — `COMPLETED`, `PARTIAL` or
+`SKIPPED` (under 30 s, or under half the track, is a skip; 85 % of it, or within
+10 s of its end, is completed) — and store it on the `PlayRecord`: `completed =
+true` for a completed play, `skipped = true` for a skip. A partial play
+(`completed = false, skipped = false`) counts ×0.55. A skip counts **nothing**
+towards the taste; instead it pushes the track, its artist and its genre down
+later batches (an aversion that saturates and is cancelled by completed plays
+of the same artist or genre). Every row is also weighted by recency,
+`exp(−age / 7 days)`, and repeated plays of one track are damped
+(`1 + ln(1 + plays)`). `LIBRARY_SEED` rows get recency × 0.70 only, fading as
+real plays accumulate (`0.70 · 40 / (40 + real plays)`), and are never counted
+as plays.
+
+**The time of day.** `QobuzCatalog.history` gives each event the local hour it
+was played at (the device's time zone by default). Call
+`engine.setNowHour(hour)` with the hour it is now (0..23) before ranking, and
+plays made around that hour weigh more — up to 2.5× a play made twelve hours
+away. `setNowHour(null)` leaves the clock out. The engine has no clock of its
+own.
 
 **The rating is computed, not given.** `topRated` and `itemRating` derive a score
 from how recently, how often and how completely an item was played. That is the
 original Qobuz app's `Lw27;->a` formula; there is no user star rating.
 
-**Dismissed albums are the only negative signal.** Passing a release's album
+**Dismissed albums are the other negative signal** (beside skips). Passing a release's album
 position in `dismissed` hides that release, and its tracks, everywhere. On the
 album shelf, other releases by the same artist or in the same genre are pushed
 down too, and the ones sharing the artist carry the `LessLikeWavedAway` reason.
 This only lasts while the release stays in the list, so store the dismissals
-and pass them on every call. Nothing else counts against an item.
+and pass them on every call. Nothing but a dismissal and a skip counts against
+an item.
 
 **`skip`** (on `suggest`, `shelfEntries`, `coldStart`) is unrelated to skipped
 plays. It is the set of tracks to leave out of this batch: what is already in the
@@ -204,6 +220,8 @@ from the engine's own `constants()`:
 | `maxAlbumsPerArtist` | 1 | releases per artist in one album batch |
 | `includeEpsInAlbums` | false | offer EPs on the album shelf (singles never) |
 | `albumLevelNewDiscoveries` | true | `shelfEntries` offers a new discovery as its whole release |
+| `libraryShare` | 0.25 | the most of a batch (and of the album shelf) the account already holds; lifted only when the catalogue has too little else |
+| `flow` | 0.60 | how much the batch's order follows smooth transitions (genre, era, label, length) against the score rank; 0 keeps the score order |
 
 `RatingSettings` defaults: a 7-day rolling window and a 7-day launch decay, at
 most 5 launches and 30 plays, and the weights 4 (recency), 2 (launches) and

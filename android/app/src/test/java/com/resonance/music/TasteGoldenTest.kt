@@ -3,6 +3,8 @@ package com.resonance.music
 import com.resonance.music.model.Catalog
 import com.resonance.music.model.PlayEvent
 import com.resonance.music.model.PlaySource
+import com.resonance.music.taste.FLOW_WEIGHT
+import com.resonance.music.taste.LIBRARY_SHARE
 import com.resonance.music.taste.Recommender
 import com.resonance.music.taste.TasteProfile
 import com.resonance.music.taste.Tuning
@@ -77,7 +79,11 @@ class TasteGoldenTest {
                 e.getInt("track_id"),
                 e.getLong("age_s"),
                 e.getBoolean("completed"),
-                PlaySource.valueOf(e.getString("source").uppercase())
+                PlaySource.valueOf(e.getString("source").uppercase()),
+                // both optional in the fixture (`#[serde(default)]` on the
+                // Rust side), added 2026-12-14
+                skipped = e.optBoolean("skipped", false),
+                localHour = if (e.isNull("local_hour")) null else e.getInt("local_hour")
             )
         }
     }
@@ -95,7 +101,11 @@ class TasteGoldenTest {
             albumUpstreamBonus = t.getDouble("album_upstream_bonus").toFloat(),
             maxAlbumsPerArtist = t.getInt("max_albums_per_artist"),
             includeEpsInAlbums = t.getBoolean("include_eps_in_albums"),
-            albumLevelNewDiscoveries = t.getBoolean("album_level_new_discoveries")
+            albumLevelNewDiscoveries = t.getBoolean("album_level_new_discoveries"),
+            // optional in the fixture (the Rust `Tuning` is `#[serde(default)]`):
+            // absent means the engine's own defaults, as on the Rust side
+            libraryShare = t.optDouble("library_share", LIBRARY_SHARE.toDouble()).toFloat(),
+            flow = t.optDouble("flow", FLOW_WEIGHT.toDouble()).toFloat()
         )
     }
 
@@ -119,7 +129,13 @@ class TasteGoldenTest {
         val skip = ints(root, "skip").toSet()
         val dismissed = ints(root, "dismissed").toSet()
         val dismissedAlbums = ints(root, "dismissed_albums").toSet()
-        val profile = TasteProfile.build(cat, history)
+        // the fixture's own hour (`now_hour`, added 2026-12-14): the Rust golden
+        // builds its profile with `TasteProfile::build_for(.., now_hour)`, so the
+        // phone hands the engine the same hour instead of its clock, and the
+        // fixture's `local_hour` / `skipped` rows pin the FFI mapping of both
+        // `PlayEvent` fields. Absent means no clock, as on the Rust side.
+        val nowHour: Int? = if (root.isNull("now_hour")) null else root.getInt("now_hour")
+        val profile = TasteProfile.build(cat, history, nowHour = nowHour)
 
         // profile
         val expectedProfile = expected.getJSONObject("profile")
@@ -153,7 +169,7 @@ class TasteGoldenTest {
         }
 
         // suggestions
-        val rec = Recommender(cat)
+        val rec = Recommender(cat) { nowHour }
         val expectedSuggest = expected.getJSONArray("suggest")
         val suggest = rec.suggest(
             profile, history, root.getInt("suggest_n"), tune, dismissed, skip

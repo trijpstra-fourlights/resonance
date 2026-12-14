@@ -788,6 +788,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -803,7 +809,9 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 // when the library is loaded.
 internal interface IntegrityCheckingUniffiLib : Library {
     // Integrity check functions only
-    fun uniffi_resonance_taste_ffi_checksum_func_constants(
+    fun uniffi_resonance_taste_ffi_checksum_func_classify_listen(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_constants(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_item_rating(
 ): Short
@@ -823,6 +831,8 @@ fun uniffi_resonance_taste_ffi_checksum_func_seed_track_ids(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_suggestion_window(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_func_time_of_day_factor(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start_albums(
@@ -830,6 +840,8 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start_albums(
 fun uniffi_resonance_taste_ffi_checksum_method_engine_mix(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_profile(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_set_now_hour(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_rating(
 ): Short
@@ -936,6 +948,8 @@ fun uniffi_resonance_taste_ffi_fn_method_engine_mix(`ptr`: Pointer,`history`: Ru
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_profile(`ptr`: Pointer,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_set_now_hour(`ptr`: Pointer,`hour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_rating(`ptr`: Pointer,`rating`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_tuning(`ptr`: Pointer,`tuning`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -984,6 +998,8 @@ fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_wait_ms(`ptr`: Pointer,`
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_searchthrottle_waiting(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_classify_listen(`listenedS`: Int,`durationS`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_constants(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_item_rating(`rating`: RustBuffer.ByValue,`ageS`: Long,`launches`: Int,`plays`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1004,6 +1020,8 @@ fun uniffi_resonance_taste_ffi_fn_func_seed_track_ids(`history`: RustBuffer.ByVa
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_suggestion_window(`queueLen`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_time_of_day_factor(`eventHour`: Int,`nowHour`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Float
 fun ffi_resonance_taste_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun ffi_resonance_taste_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1130,6 +1148,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_classify_listen() != 6523.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_func_constants() != 60602.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1160,6 +1181,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_func_suggestion_window() != 21889.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_time_of_day_factor() != 50541.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_cold_start() != 9372.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1170,6 +1194,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_profile() != 22242.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_now_hour() != 54864.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_rating() != 34666.toShort()) {
@@ -1682,6 +1709,16 @@ public interface EngineInterface {
     
     fun `profile`(`history`: List<PlayEvent>): Profile
     
+    /**
+     * Tell the engine the phone's current local hour (0..=23), or `null` to
+     * forget it. Plays made around this hour weigh more in every profile
+     * built afterwards (the engine's `time_of_day_factor`); an hour outside
+     * 0..=23 is treated as unknown. The phone calls it before each ranking —
+     * the person asked for the taste list to "adapt better to the time of
+     * day" (report of 2026-12-14).
+     */
+    fun `setNowHour`(`hour`: kotlin.Int?)
+    
     fun `setRating`(`rating`: RatingSettings)
     
     fun `setTuning`(`tuning`: Tuning)
@@ -1839,6 +1876,25 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Tell the engine the phone's current local hour (0..=23), or `null` to
+     * forget it. Plays made around this hour weigh more in every profile
+     * built afterwards (the engine's `time_of_day_factor`); an hour outside
+     * 0..=23 is treated as unknown. The phone calls it before each ranking —
+     * the person asked for the taste list to "adapt better to the time of
+     * day" (report of 2026-12-14).
+     */override fun `setNowHour`(`hour`: kotlin.Int?)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_now_hour(
+        it, FfiConverterOptionalInt.lower(`hour`),_status)
+}
+    }
+    
     
 
     override fun `setRating`(`rating`: RatingSettings)
@@ -2879,7 +2935,26 @@ data class Constants (
     var `albumUpstreamBonus`: kotlin.Float, 
     var `albumUnplayablePenalty`: kotlin.Float, 
     var `wavedAwayArtistPenalty`: kotlin.Float, 
-    var `wavedAwayGenrePenalty`: kotlin.Float
+    var `wavedAwayGenrePenalty`: kotlin.Float, 
+    var `libraryShare`: kotlin.Float, 
+    var `flowWeight`: kotlin.Float, 
+    var `flowWindow`: kotlin.Int, 
+    var `timeOfDayWeight`: kotlin.Float, 
+    var `skippedTrackPenalty`: kotlin.Float, 
+    var `skippedArtistPenalty`: kotlin.Float, 
+    var `skippedGenrePenalty`: kotlin.Float, 
+    var `albumSkippedTrackShare`: kotlin.Float, 
+    var `sourceWeightLibrary`: kotlin.Float, 
+    var `sourceWeightSearch`: kotlin.Float, 
+    var `sourceWeightSuggestion`: kotlin.Float, 
+    var `partialPlayWeight`: kotlin.Float, 
+    var `librarySeedWeight`: kotlin.Float, 
+    var `seedFadePlays`: kotlin.Float, 
+    var `skipEarlyS`: kotlin.Int, 
+    var `skipFraction`: kotlin.Float, 
+    var `completedFraction`: kotlin.Float, 
+    var `completedTailS`: kotlin.Int, 
+    var `unknownDurationCompletedS`: kotlin.Int
 ) {
     
     companion object
@@ -2930,6 +3005,25 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
         )
     }
 
@@ -2972,7 +3066,26 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.allocationSize(value.`albumUpstreamBonus`) +
             FfiConverterFloat.allocationSize(value.`albumUnplayablePenalty`) +
             FfiConverterFloat.allocationSize(value.`wavedAwayArtistPenalty`) +
-            FfiConverterFloat.allocationSize(value.`wavedAwayGenrePenalty`)
+            FfiConverterFloat.allocationSize(value.`wavedAwayGenrePenalty`) +
+            FfiConverterFloat.allocationSize(value.`libraryShare`) +
+            FfiConverterFloat.allocationSize(value.`flowWeight`) +
+            FfiConverterInt.allocationSize(value.`flowWindow`) +
+            FfiConverterFloat.allocationSize(value.`timeOfDayWeight`) +
+            FfiConverterFloat.allocationSize(value.`skippedTrackPenalty`) +
+            FfiConverterFloat.allocationSize(value.`skippedArtistPenalty`) +
+            FfiConverterFloat.allocationSize(value.`skippedGenrePenalty`) +
+            FfiConverterFloat.allocationSize(value.`albumSkippedTrackShare`) +
+            FfiConverterFloat.allocationSize(value.`sourceWeightLibrary`) +
+            FfiConverterFloat.allocationSize(value.`sourceWeightSearch`) +
+            FfiConverterFloat.allocationSize(value.`sourceWeightSuggestion`) +
+            FfiConverterFloat.allocationSize(value.`partialPlayWeight`) +
+            FfiConverterFloat.allocationSize(value.`librarySeedWeight`) +
+            FfiConverterFloat.allocationSize(value.`seedFadePlays`) +
+            FfiConverterInt.allocationSize(value.`skipEarlyS`) +
+            FfiConverterFloat.allocationSize(value.`skipFraction`) +
+            FfiConverterFloat.allocationSize(value.`completedFraction`) +
+            FfiConverterInt.allocationSize(value.`completedTailS`) +
+            FfiConverterInt.allocationSize(value.`unknownDurationCompletedS`)
     )
 
     override fun write(value: Constants, buf: ByteBuffer) {
@@ -3015,6 +3128,25 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.write(value.`albumUnplayablePenalty`, buf)
             FfiConverterFloat.write(value.`wavedAwayArtistPenalty`, buf)
             FfiConverterFloat.write(value.`wavedAwayGenrePenalty`, buf)
+            FfiConverterFloat.write(value.`libraryShare`, buf)
+            FfiConverterFloat.write(value.`flowWeight`, buf)
+            FfiConverterInt.write(value.`flowWindow`, buf)
+            FfiConverterFloat.write(value.`timeOfDayWeight`, buf)
+            FfiConverterFloat.write(value.`skippedTrackPenalty`, buf)
+            FfiConverterFloat.write(value.`skippedArtistPenalty`, buf)
+            FfiConverterFloat.write(value.`skippedGenrePenalty`, buf)
+            FfiConverterFloat.write(value.`albumSkippedTrackShare`, buf)
+            FfiConverterFloat.write(value.`sourceWeightLibrary`, buf)
+            FfiConverterFloat.write(value.`sourceWeightSearch`, buf)
+            FfiConverterFloat.write(value.`sourceWeightSuggestion`, buf)
+            FfiConverterFloat.write(value.`partialPlayWeight`, buf)
+            FfiConverterFloat.write(value.`librarySeedWeight`, buf)
+            FfiConverterFloat.write(value.`seedFadePlays`, buf)
+            FfiConverterInt.write(value.`skipEarlyS`, buf)
+            FfiConverterFloat.write(value.`skipFraction`, buf)
+            FfiConverterFloat.write(value.`completedFraction`, buf)
+            FfiConverterInt.write(value.`completedTailS`, buf)
+            FfiConverterInt.write(value.`unknownDurationCompletedS`, buf)
     }
 }
 
@@ -3056,7 +3188,26 @@ data class PlayEvent (
     var `trackId`: kotlin.Int, 
     var `ageS`: kotlin.Long, 
     var `completed`: kotlin.Boolean, 
-    var `source`: PlaySource
+    var `source`: PlaySource, 
+    /**
+     * The person moved on early: `classify_listen` said `Skipped` for this
+     * play. A skip adds nothing to the taste and teaches an aversion against
+     * the track, its artist and its genre (the engine's `skipped_*`). Added
+     * 2026-12-14 for the person's report ("as few skips as possible"). Placed
+     * after the four original fields and defaulted, so a Kotlin call that
+     * names or positions only those four still compiles and means "not
+     * skipped". A row that says both `completed` and `skipped` is read as a
+     * skip.
+     */
+    var `skipped`: kotlin.Boolean = false, 
+    /**
+     * The local hour of day (0..=23) the play started at, from the phone's
+     * own clock and time zone; `null` when unknown. An hour outside 0..=23 is
+     * read as unknown, not wrapped. Last and defaulted for the same reason as
+     * `skipped`. Weighs plays made around the hour set with
+     * `Engine::set_now_hour` more (the engine's `time_of_day_factor`).
+     */
+    var `localHour`: kotlin.Int? = null
 ) {
     
     companion object
@@ -3072,6 +3223,8 @@ public object FfiConverterTypePlayEvent: FfiConverterRustBuffer<PlayEvent> {
             FfiConverterLong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterTypePlaySource.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalInt.read(buf),
         )
     }
 
@@ -3079,7 +3232,9 @@ public object FfiConverterTypePlayEvent: FfiConverterRustBuffer<PlayEvent> {
             FfiConverterInt.allocationSize(value.`trackId`) +
             FfiConverterLong.allocationSize(value.`ageS`) +
             FfiConverterBoolean.allocationSize(value.`completed`) +
-            FfiConverterTypePlaySource.allocationSize(value.`source`)
+            FfiConverterTypePlaySource.allocationSize(value.`source`) +
+            FfiConverterBoolean.allocationSize(value.`skipped`) +
+            FfiConverterOptionalInt.allocationSize(value.`localHour`)
     )
 
     override fun write(value: PlayEvent, buf: ByteBuffer) {
@@ -3087,6 +3242,8 @@ public object FfiConverterTypePlayEvent: FfiConverterRustBuffer<PlayEvent> {
             FfiConverterLong.write(value.`ageS`, buf)
             FfiConverterBoolean.write(value.`completed`, buf)
             FfiConverterTypePlaySource.write(value.`source`, buf)
+            FfiConverterBoolean.write(value.`skipped`, buf)
+            FfiConverterOptionalInt.write(value.`localHour`, buf)
     }
 }
 
@@ -3839,7 +3996,23 @@ data class Tuning (
     var `albumUpstreamBonus`: kotlin.Float, 
     var `maxAlbumsPerArtist`: kotlin.Int, 
     var `includeEpsInAlbums`: kotlin.Boolean, 
-    var `albumLevelNewDiscoveries`: kotlin.Boolean
+    var `albumLevelNewDiscoveries`: kotlin.Boolean, 
+    /**
+     * The most of a track batch (and of the album shelf) that may be music
+     * the account already holds: the engine's `LIBRARY_SHARE` (0.25), this
+     * rebuild's own choice, estimated — the report of 2026-12-14 was that the
+     * taste list "still suggests a lot from my saved albums/tracks". Last and
+     * defaulted to the engine's number, so every existing Kotlin `Tuning(...)`
+     * call keeps compiling and keeps the engine's default.
+     */
+    var `libraryShare`: kotlin.Float = 0.25f, 
+    /**
+     * How much a batch's order follows smooth transitions against the raw
+     * score rank (0 = score order, 1 = transitions only within the look-ahead
+     * window): the engine's `FLOW_WEIGHT` (0.6), estimated. Defaulted like
+     * `library_share`.
+     */
+    var `flow`: kotlin.Float = 0.6f
 ) {
     
     companion object
@@ -3862,6 +4035,8 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
         )
     }
 
@@ -3876,7 +4051,9 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterFloat.allocationSize(value.`albumUpstreamBonus`) +
             FfiConverterInt.allocationSize(value.`maxAlbumsPerArtist`) +
             FfiConverterBoolean.allocationSize(value.`includeEpsInAlbums`) +
-            FfiConverterBoolean.allocationSize(value.`albumLevelNewDiscoveries`)
+            FfiConverterBoolean.allocationSize(value.`albumLevelNewDiscoveries`) +
+            FfiConverterFloat.allocationSize(value.`libraryShare`) +
+            FfiConverterFloat.allocationSize(value.`flow`)
     )
 
     override fun write(value: Tuning, buf: ByteBuffer) {
@@ -3891,6 +4068,8 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterInt.write(value.`maxAlbumsPerArtist`, buf)
             FfiConverterBoolean.write(value.`includeEpsInAlbums`, buf)
             FfiConverterBoolean.write(value.`albumLevelNewDiscoveries`, buf)
+            FfiConverterFloat.write(value.`libraryShare`, buf)
+            FfiConverterFloat.write(value.`flow`, buf)
     }
 }
 
@@ -3957,6 +4136,51 @@ public object FfiConverterTypeWindow: FfiConverterRustBuffer<Window> {
             FfiConverterInt.write(value.`end`, buf)
     }
 }
+
+
+
+/**
+ * What one play turned out to be: the engine's `ListenOutcome`, decided by
+ * [`classify_listen`] — one rule for the desktop and the phone, so a skip on
+ * either copy teaches the engine the same thing.
+ */
+
+enum class ListenOutcome {
+    
+    /**
+     * Heard to the end (or near enough): write `completed = true`.
+     */
+    COMPLETED,
+    /**
+     * Heard in part: `completed = false, skipped = false`.
+     */
+    PARTIAL,
+    /**
+     * Moved on early: `completed = false, skipped = true`.
+     */
+    SKIPPED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeListenOutcome: FfiConverterRustBuffer<ListenOutcome> {
+    override fun read(buf: ByteBuffer) = try {
+        ListenOutcome.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ListenOutcome) = 4UL
+
+    override fun write(value: ListenOutcome, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -5160,7 +5384,24 @@ public object FfiConverterSequenceTypeShelfEntry: FfiConverterRustBuffer<List<Sh
             FfiConverterTypeShelfEntry.write(it, buf)
         }
     }
-} fun `constants`(): Constants {
+}
+        /**
+         * Classify one play from how long it was listened to and how long the track
+         * is, in whole seconds: the engine's `classify_listen`, the one rule both
+         * copies share (`SKIP_EARLY_S`, `SKIP_FRACTION`, `COMPLETED_FRACTION`,
+         * `COMPLETED_TAIL_S`, `UNKNOWN_DURATION_COMPLETED_S`). `Int` rather than
+         * `UInt` on the Kotlin side, like every other count of this API; a negative
+         * reading is 0 (nothing heard, or an unknown duration).
+         */ fun `classifyListen`(`listenedS`: kotlin.Int, `durationS`: kotlin.Int): ListenOutcome {
+            return FfiConverterTypeListenOutcome.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_classify_listen(
+        FfiConverterInt.lower(`listenedS`),FfiConverterInt.lower(`durationS`),_status)
+}
+    )
+    }
+    
+ fun `constants`(): Constants {
             return FfiConverterTypeConstants.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_constants(
@@ -5246,6 +5487,20 @@ public object FfiConverterSequenceTypeShelfEntry: FfiConverterRustBuffer<List<Sh
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_suggestion_window(
         FfiConverterInt.lower(`queueLen`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The engine's `time_of_day_factor`: the weight multiplier of a play made at
+         * `event_hour` when it is now `now_hour`. Hours are read modulo 24 (so -1 is
+         * 23).
+         */ fun `timeOfDayFactor`(`eventHour`: kotlin.Int, `nowHour`: kotlin.Int): kotlin.Float {
+            return FfiConverterFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_time_of_day_factor(
+        FfiConverterInt.lower(`eventHour`),FfiConverterInt.lower(`nowHour`),_status)
 }
     )
     }

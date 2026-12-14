@@ -84,6 +84,23 @@ pub struct PlayEvent {
     pub age_s: i64,
     pub completed: bool,
     pub source: PlaySource,
+    /// The person moved on early: `classify_listen` said `Skipped` for this
+    /// play. A skip adds nothing to the taste and teaches an aversion against
+    /// the track, its artist and its genre (the engine's `skipped_*`). Added
+    /// 2026-12-14 for the person's report ("as few skips as possible"). Placed
+    /// after the four original fields and defaulted, so a Kotlin call that
+    /// names or positions only those four still compiles and means "not
+    /// skipped". A row that says both `completed` and `skipped` is read as a
+    /// skip.
+    #[uniffi(default = false)]
+    pub skipped: bool,
+    /// The local hour of day (0..=23) the play started at, from the phone's
+    /// own clock and time zone; `null` when unknown. An hour outside 0..=23 is
+    /// read as unknown, not wrapped. Last and defaulted for the same reason as
+    /// `skipped`. Weighs plays made around the hour set with
+    /// `Engine::set_now_hour` more (the engine's `time_of_day_factor`).
+    #[uniffi(default = None)]
+    pub local_hour: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, uniffi::Record)]
@@ -110,6 +127,33 @@ pub struct Tuning {
     pub max_albums_per_artist: i32,
     pub include_eps_in_albums: bool,
     pub album_level_new_discoveries: bool,
+    /// The most of a track batch (and of the album shelf) that may be music
+    /// the account already holds: the engine's `LIBRARY_SHARE` (0.25), this
+    /// rebuild's own choice, estimated — the report of 2026-12-14 was that the
+    /// taste list "still suggests a lot from my saved albums/tracks". Last and
+    /// defaulted to the engine's number, so every existing Kotlin `Tuning(...)`
+    /// call keeps compiling and keeps the engine's default.
+    #[uniffi(default = 0.25)]
+    pub library_share: f32,
+    /// How much a batch's order follows smooth transitions against the raw
+    /// score rank (0 = score order, 1 = transitions only within the look-ahead
+    /// window): the engine's `FLOW_WEIGHT` (0.6), estimated. Defaulted like
+    /// `library_share`.
+    #[uniffi(default = 0.6)]
+    pub flow: f32,
+}
+
+/// What one play turned out to be: the engine's `ListenOutcome`, decided by
+/// [`classify_listen`] — one rule for the desktop and the phone, so a skip on
+/// either copy teaches the engine the same thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ListenOutcome {
+    /// Heard to the end (or near enough): write `completed = true`.
+    Completed,
+    /// Heard in part: `completed = false, skipped = false`.
+    Partial,
+    /// Moved on early: `completed = false, skipped = true`.
+    Skipped,
 }
 
 #[derive(Clone, Debug, uniffi::Enum)]
@@ -255,6 +299,27 @@ pub struct Constants {
     pub album_unplayable_penalty: f32,
     pub waved_away_artist_penalty: f32,
     pub waved_away_genre_penalty: f32,
+    // ── the taste rework of 2026-12-14 (skips, flow, time of day, library
+    //    share); every one is this rebuild's own choice, estimated ──
+    pub library_share: f32,
+    pub flow_weight: f32,
+    pub flow_window: i32,
+    pub time_of_day_weight: f32,
+    pub skipped_track_penalty: f32,
+    pub skipped_artist_penalty: f32,
+    pub skipped_genre_penalty: f32,
+    pub album_skipped_track_share: f32,
+    pub source_weight_library: f32,
+    pub source_weight_search: f32,
+    pub source_weight_suggestion: f32,
+    pub partial_play_weight: f32,
+    pub library_seed_weight: f32,
+    pub seed_fade_plays: f32,
+    pub skip_early_s: i32,
+    pub skip_fraction: f32,
+    pub completed_fraction: f32,
+    pub completed_tail_s: i32,
+    pub unknown_duration_completed_s: i32,
 }
 
 // ── conversions into the engine model ───────────────────────────────────────
@@ -323,17 +388,26 @@ fn to_catalog(c: CatalogData) -> rt::Catalog {
     }
 }
 
+/// An hour of day the phone sent, as the engine reads it: 0..=23, anything
+/// else unknown (never wrapped — a 24 or a -1 is a bug upstream, not a time).
+fn to_hour(h: Option<i32>) -> Option<u8> {
+    h.filter(|h| (0..=23).contains(h)).map(|h| h as u8)
+}
+
 fn to_event(e: PlayEvent) -> rt::PlayEvent {
     rt::PlayEvent {
         track_id: e.track_id.max(0) as usize,
         age_s: e.age_s.max(0) as u64,
-        completed: e.completed,
+        // the engine's contract: a skipped row is never also completed
+        completed: e.completed && !e.skipped,
         source: match e.source {
             PlaySource::Library => rt::PlaySource::Library,
             PlaySource::Suggestion => rt::PlaySource::Suggestion,
             PlaySource::Search => rt::PlaySource::Search,
             PlaySource::LibrarySeed => rt::PlaySource::LibrarySeed,
         },
+        skipped: e.skipped,
+        local_hour: to_hour(e.local_hour),
     }
 }
 
@@ -362,6 +436,8 @@ fn to_tuning(t: Tuning) -> rt::Tuning {
         max_albums_per_artist: t.max_albums_per_artist.max(0) as usize,
         include_eps_in_albums: t.include_eps_in_albums,
         album_level_new_discoveries: t.album_level_new_discoveries,
+        library_share: t.library_share,
+        flow: t.flow,
     }
 }
 
@@ -522,6 +598,11 @@ struct State {
     catalog: rt::Catalog,
     tuning: rt::Tuning,
     rating: rt::RatingSettings,
+    /// The phone's current local hour (0..=23), set with
+    /// [`Engine::set_now_hour`]; `None` until set. Every profile the engine
+    /// builds passes it to `TasteProfile::build_for`, so the engine stays
+    /// without a clock of its own.
+    now_hour: Option<u8>,
 }
 
 #[derive(uniffi::Object)]
@@ -538,6 +619,7 @@ impl Engine {
                 catalog: to_catalog(catalog),
                 tuning: to_tuning(tuning),
                 rating: to_rating(rating),
+                now_hour: None,
             }),
         })
     }
@@ -557,10 +639,24 @@ impl Engine {
         self.state.lock().expect("engine lock").rating = to_rating(rating);
     }
 
+    /// Tell the engine the phone's current local hour (0..=23), or `null` to
+    /// forget it. Plays made around this hour weigh more in every profile
+    /// built afterwards (the engine's `time_of_day_factor`); an hour outside
+    /// 0..=23 is treated as unknown. The phone calls it before each ranking —
+    /// the person asked for the taste list to "adapt better to the time of
+    /// day" (report of 2026-12-14).
+    pub fn set_now_hour(&self, hour: Option<i32>) {
+        self.state.lock().expect("engine lock").now_hour = to_hour(hour);
+    }
+
     pub fn profile(&self, history: Vec<PlayEvent>) -> Profile {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        from_profile(rt::TasteProfile::build(&state.catalog, &history))
+        from_profile(rt::TasteProfile::build_for(
+            &state.catalog,
+            &history,
+            state.now_hour,
+        ))
     }
 
     pub fn suggest(
@@ -572,7 +668,7 @@ impl Engine {
     ) -> Vec<Suggestion> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build(&state.catalog, &history);
+        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
         let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
         rec.suggest_skipping(
             &state.catalog,
@@ -595,7 +691,7 @@ impl Engine {
     ) -> Vec<AlbumSuggestion> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build(&state.catalog, &history);
+        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
         let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
         rec.suggest_albums(
             &state.catalog,
@@ -625,7 +721,7 @@ impl Engine {
 
     pub fn cold_start_albums(&self, n: i32, dismissed: Vec<i32>) -> Vec<AlbumSuggestion> {
         let state = self.state.lock().expect("engine lock");
-        let profile = rt::TasteProfile::build(&state.catalog, &[]);
+        let profile = rt::TasteProfile::build_for(&state.catalog, &[], state.now_hour);
         let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
         rec.suggest_albums(
             &state.catalog,
@@ -682,7 +778,7 @@ impl Engine {
     ) -> Vec<ShelfEntry> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build(&state.catalog, &history);
+        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
         let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
         rec.shelf_entries(
             &state.catalog,
@@ -722,6 +818,32 @@ pub fn item_rating_breakdown(
         age_s.max(0) as u64,
         launches.max(0) as u32,
         plays.max(0) as u32,
+    )
+}
+
+/// Classify one play from how long it was listened to and how long the track
+/// is, in whole seconds: the engine's `classify_listen`, the one rule both
+/// copies share (`SKIP_EARLY_S`, `SKIP_FRACTION`, `COMPLETED_FRACTION`,
+/// `COMPLETED_TAIL_S`, `UNKNOWN_DURATION_COMPLETED_S`). `Int` rather than
+/// `UInt` on the Kotlin side, like every other count of this API; a negative
+/// reading is 0 (nothing heard, or an unknown duration).
+#[uniffi::export]
+pub fn classify_listen(listened_s: i32, duration_s: i32) -> ListenOutcome {
+    match rt::classify_listen(listened_s.max(0) as u32, duration_s.max(0) as u32) {
+        rt::ListenOutcome::Completed => ListenOutcome::Completed,
+        rt::ListenOutcome::Partial => ListenOutcome::Partial,
+        rt::ListenOutcome::Skipped => ListenOutcome::Skipped,
+    }
+}
+
+/// The engine's `time_of_day_factor`: the weight multiplier of a play made at
+/// `event_hour` when it is now `now_hour`. Hours are read modulo 24 (so -1 is
+/// 23).
+#[uniffi::export]
+pub fn time_of_day_factor(event_hour: i32, now_hour: i32) -> f32 {
+    rt::time_of_day_factor(
+        event_hour.rem_euclid(24) as u8,
+        now_hour.rem_euclid(24) as u8,
     )
 }
 
@@ -793,6 +915,25 @@ pub fn constants() -> Constants {
         album_unplayable_penalty: rt::ALBUM_UNPLAYABLE_PENALTY,
         waved_away_artist_penalty: rt::WAVED_AWAY_ARTIST_PENALTY,
         waved_away_genre_penalty: rt::WAVED_AWAY_GENRE_PENALTY,
+        library_share: rt::LIBRARY_SHARE,
+        flow_weight: rt::FLOW_WEIGHT,
+        flow_window: rt::FLOW_WINDOW as i32,
+        time_of_day_weight: rt::TIME_OF_DAY_WEIGHT,
+        skipped_track_penalty: rt::SKIPPED_TRACK_PENALTY,
+        skipped_artist_penalty: rt::SKIPPED_ARTIST_PENALTY,
+        skipped_genre_penalty: rt::SKIPPED_GENRE_PENALTY,
+        album_skipped_track_share: rt::ALBUM_SKIPPED_TRACK_SHARE,
+        source_weight_library: rt::SOURCE_WEIGHT_LIBRARY,
+        source_weight_search: rt::SOURCE_WEIGHT_SEARCH,
+        source_weight_suggestion: rt::SOURCE_WEIGHT_SUGGESTION,
+        partial_play_weight: rt::PARTIAL_PLAY_WEIGHT,
+        library_seed_weight: rt::LIBRARY_SEED_WEIGHT,
+        seed_fade_plays: rt::SEED_FADE_PLAYS,
+        skip_early_s: rt::SKIP_EARLY_S as i32,
+        skip_fraction: rt::SKIP_FRACTION,
+        completed_fraction: rt::COMPLETED_FRACTION,
+        completed_tail_s: rt::COMPLETED_TAIL_S as i32,
+        unknown_duration_completed_s: rt::UNKNOWN_DURATION_COMPLETED_S as i32,
     }
 }
 
@@ -1194,5 +1335,255 @@ impl SearchThrottle {
 
     pub fn forget(&self) {
         self.inner.lock().expect("throttle lock").forget();
+    }
+}
+
+// ── tests ───────────────────────────────────────────────────────────────────
+//
+// The FFI holds no scoring logic, so these tests check only the *conversion*:
+// that what the phone sends (a skip, an hour, the two new tuning knobs, the
+// current hour) reaches the engine unchanged, and that the free functions the
+// phone calls are the engine's own rule, not a copy. Added with the taste
+// rework of 2026-12-14 (the person's report: "as few skips as possible", a
+// better flow, "adapt better to the time of day").
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(track_id: i32, skipped: bool, local_hour: Option<i32>) -> PlayEvent {
+        PlayEvent {
+            track_id,
+            age_s: 3_600,
+            completed: !skipped,
+            source: PlaySource::Library,
+            skipped,
+            local_hour,
+        }
+    }
+
+    fn track(id: i32, artist_id: i32, genre: &str) -> Track {
+        Track {
+            id,
+            qobuz_id: format!("q{id}"),
+            title: format!("t{id}"),
+            artist_id,
+            album_id: id,
+            genre: genre.to_string(),
+            parent_genre: genre.to_string(),
+            label: format!("l{id}"),
+            year: 2000,
+            duration_s: 240,
+            hires: false,
+            plays: 0,
+            cover: None,
+            in_library: true,
+        }
+    }
+
+    fn artist(id: i32) -> Artist {
+        Artist {
+            id,
+            qobuz_id: format!("a{id}"),
+            name: format!("artist {id}"),
+            main_genre: String::new(),
+            plays: 0,
+            cover: None,
+        }
+    }
+
+    fn tuning() -> Tuning {
+        Tuning {
+            exploration_share: rt::EXPLORATION_SHARE,
+            already_played_penalty: rt::ALREADY_PLAYED_PENALTY,
+            novelty_weight: rt::NOVELTY_WEIGHT,
+            diversity_weight: rt::DIVERSITY_WEIGHT,
+            upstream_track_bonus: 0.0,
+            max_per_artist: rt::MAX_PER_ARTIST as i32,
+            album_already_played_penalty: rt::ALBUM_ALREADY_PLAYED_PENALTY,
+            album_upstream_bonus: rt::ALBUM_UPSTREAM_BONUS,
+            max_albums_per_artist: rt::MAX_ALBUMS_PER_ARTIST as i32,
+            include_eps_in_albums: false,
+            album_level_new_discoveries: false,
+            library_share: 0.4,
+            flow: 0.1,
+        }
+    }
+
+    fn rating() -> RatingSettings {
+        RatingSettings {
+            rolling_day_count: rt::ROLLING_WINDOW_DAYS as i32,
+            launched_at_decay_day_count: rt::LAUNCH_DECAY_DAYS as i64,
+            max_launches: rt::MAX_LAUNCHES as i32,
+            max_plays: rt::MAX_PLAYS as i32,
+            last_launch_weight: rt::LAST_LAUNCH_WEIGHT as i32,
+            launch_count_weight: rt::LAUNCH_COUNT_WEIGHT as i32,
+            play_count_weight: rt::PLAY_COUNT_WEIGHT as i32,
+        }
+    }
+
+    #[test]
+    fn a_play_event_carries_its_skip_and_its_hour_into_the_engine() {
+        let e = to_event(event(3, true, Some(7)));
+        assert!(e.skipped);
+        assert!(!e.completed);
+        assert_eq!(e.local_hour, Some(7));
+        assert_eq!(to_event(event(3, false, Some(0))).local_hour, Some(0));
+        assert_eq!(to_event(event(3, false, Some(23))).local_hour, Some(23));
+        // an hour the phone could not have meant is unknown, not wrapped
+        assert_eq!(to_event(event(3, false, Some(24))).local_hour, None);
+        assert_eq!(to_event(event(3, false, Some(-1))).local_hour, None);
+        assert_eq!(to_event(event(3, false, None)).local_hour, None);
+        // a row that says both "completed" and "skipped" is a skip
+        let both = PlayEvent {
+            completed: true,
+            ..event(3, true, None)
+        };
+        let both = to_event(both);
+        assert!(both.skipped && !both.completed);
+    }
+
+    #[test]
+    fn the_tuning_carries_the_library_share_and_the_flow() {
+        let t = to_tuning(tuning());
+        assert_eq!(t.library_share, 0.4);
+        assert_eq!(t.flow, 0.1);
+    }
+
+    #[test]
+    fn classify_listen_is_the_engines_rule() {
+        for (listened, duration) in [
+            (0, 0),
+            (29, 0),
+            (30, 0),
+            (240, 0),
+            (29, 40),
+            (31, 40),
+            (100, 300),
+            (149, 300),
+            (150, 300),
+            (254, 300),
+            (255, 300),
+            (290, 300),
+        ] {
+            let ours = classify_listen(listened, duration);
+            let engine = rt::classify_listen(listened as u32, duration as u32);
+            let expected = match engine {
+                rt::ListenOutcome::Completed => ListenOutcome::Completed,
+                rt::ListenOutcome::Partial => ListenOutcome::Partial,
+                rt::ListenOutcome::Skipped => ListenOutcome::Skipped,
+            };
+            assert_eq!(ours, expected, "{listened} s of {duration} s");
+        }
+        assert_eq!(classify_listen(10, 300), ListenOutcome::Skipped);
+        assert_eq!(classify_listen(200, 300), ListenOutcome::Partial);
+        assert_eq!(classify_listen(300, 300), ListenOutcome::Completed);
+        // a negative reading from the player is "nothing heard", not a panic
+        assert_eq!(classify_listen(-5, 300), ListenOutcome::Skipped);
+        assert_eq!(classify_listen(-5, -1), ListenOutcome::Skipped);
+    }
+
+    #[test]
+    fn the_time_of_day_factor_is_the_engines_and_reads_hours_modulo_a_day() {
+        assert_eq!(time_of_day_factor(8, 8), rt::time_of_day_factor(8, 8));
+        assert_eq!(time_of_day_factor(8, 20), rt::time_of_day_factor(8, 20));
+        assert_eq!(time_of_day_factor(23, 1), rt::time_of_day_factor(23, 1));
+        assert_eq!(time_of_day_factor(32, 8), rt::time_of_day_factor(8, 8));
+        assert_eq!(time_of_day_factor(-1, 23), rt::time_of_day_factor(23, 23));
+    }
+
+    #[test]
+    fn the_current_hour_set_on_the_engine_weighs_plays_near_it_more() {
+        let catalog = CatalogData {
+            tracks: vec![track(0, 0, "Jazz"), track(1, 1, "Techno")],
+            albums: vec![],
+            artists: vec![artist(0), artist(1)],
+        };
+        let history = vec![event(0, false, Some(8)), event(1, false, Some(20))];
+        let engine = Engine::new(catalog, tuning(), rating());
+        let weight = |p: &Profile, g: &str| {
+            p.genre
+                .iter()
+                .find(|w| w.key == g)
+                .map(|w| w.value)
+                .unwrap_or(0.0)
+        };
+
+        // no hour set: the clock plays no part, both genres weigh alike
+        let p = engine.profile(history.clone());
+        assert!((weight(&p, "Jazz") - weight(&p, "Techno")).abs() < 1e-6);
+
+        engine.set_now_hour(Some(8));
+        let p = engine.profile(history.clone());
+        assert!(weight(&p, "Jazz") > weight(&p, "Techno") + 0.1, "{p:?}");
+
+        engine.set_now_hour(Some(20));
+        let p = engine.profile(history.clone());
+        assert!(weight(&p, "Techno") > weight(&p, "Jazz") + 0.1, "{p:?}");
+
+        // forgetting the hour, or an hour out of range, is "unknown" again
+        engine.set_now_hour(Some(99));
+        let p = engine.profile(history.clone());
+        assert!((weight(&p, "Jazz") - weight(&p, "Techno")).abs() < 1e-6);
+        engine.set_now_hour(Some(8));
+        engine.set_now_hour(None);
+        let p = engine.profile(history);
+        assert!((weight(&p, "Jazz") - weight(&p, "Techno")).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_skip_sent_by_the_phone_pushes_the_skipped_artist_down_the_batch() {
+        // tracks 0..10 each by their own artist, and track 10 a second track
+        // by artist 1. Artist 1 finished once lifts track 10; skipping track 1
+        // three times on top must push it down again. If the FFI dropped
+        // `skipped`, the three rows would read as partial plays and lift
+        // artist 1 further instead.
+        let mut tracks: Vec<Track> = (0..10).map(|i| track(i, i, "Jazz")).collect();
+        tracks.push(track(10, 1, "Jazz"));
+        let catalog = CatalogData {
+            tracks,
+            albums: vec![],
+            artists: (0..10).map(artist).collect(),
+        };
+        let engine = Engine::new(catalog, tuning(), rating());
+        let rank_of_10 = |history: Vec<PlayEvent>| {
+            engine
+                .suggest(history, 5, vec![0, 1], vec![])
+                .iter()
+                .position(|s| s.track_id == 10)
+                .unwrap_or(usize::MAX)
+        };
+        let played = vec![event(0, false, None), event(1, false, None)];
+        let before = rank_of_10(played.clone());
+        let mut skipped = played;
+        skipped.extend((0..3).map(|_| event(1, true, None)));
+        let after = rank_of_10(skipped);
+        assert!(after > before, "rank of track 10: {before} -> {after}");
+    }
+
+    #[test]
+    fn the_constants_carry_the_taste_rework_numbers() {
+        let c = constants();
+        assert_eq!(c.library_share, rt::LIBRARY_SHARE);
+        assert_eq!(c.flow_weight, rt::FLOW_WEIGHT);
+        assert_eq!(c.flow_window, rt::FLOW_WINDOW as i32);
+        assert_eq!(c.time_of_day_weight, rt::TIME_OF_DAY_WEIGHT);
+        assert_eq!(c.skipped_track_penalty, rt::SKIPPED_TRACK_PENALTY);
+        assert_eq!(c.skipped_artist_penalty, rt::SKIPPED_ARTIST_PENALTY);
+        assert_eq!(c.skipped_genre_penalty, rt::SKIPPED_GENRE_PENALTY);
+        assert_eq!(c.album_skipped_track_share, rt::ALBUM_SKIPPED_TRACK_SHARE);
+        assert_eq!(c.source_weight_library, rt::SOURCE_WEIGHT_LIBRARY);
+        assert_eq!(c.source_weight_search, rt::SOURCE_WEIGHT_SEARCH);
+        assert_eq!(c.source_weight_suggestion, rt::SOURCE_WEIGHT_SUGGESTION);
+        assert_eq!(c.partial_play_weight, rt::PARTIAL_PLAY_WEIGHT);
+        assert_eq!(c.library_seed_weight, rt::LIBRARY_SEED_WEIGHT);
+        assert_eq!(c.seed_fade_plays, rt::SEED_FADE_PLAYS);
+        assert_eq!(c.skip_early_s, rt::SKIP_EARLY_S as i32);
+        assert_eq!(c.skip_fraction, rt::SKIP_FRACTION);
+        assert_eq!(c.completed_fraction, rt::COMPLETED_FRACTION);
+        assert_eq!(c.completed_tail_s, rt::COMPLETED_TAIL_S as i32);
+        assert_eq!(
+            c.unknown_duration_completed_s,
+            rt::UNKNOWN_DURATION_COMPLETED_S as i32
+        );
     }
 }

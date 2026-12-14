@@ -7448,3 +7448,291 @@ UniFFI → Rust. A change in either copy that moves an answer fails one of them.
   Zig stays as the fallback for a machine with no MinGW-w64. `wine
   dist/resonance.exe --version` prints 1.29.0, and the executable imports only
   Windows system DLLs (no VC++ runtime, no mingw DLLs).
+
+## 71. The taste playlist learns from skips, flows, and knows the hour (2026-12-14, built on 1.31.0)
+
+The person's report, 2026-12-14 (Dutch, translated): *"the taste recommender
+still seems to suggest a lot from my saved albums/tracks. I want it to have a
+better 'flow' and adapt better to the time of day. All in all, the goal is to
+get as few skips etc. from the user as possible, and to have the taste
+playlists played as often as possible (that means we're doing well)."*
+
+None of the numbers in this section is read out of the original APK. The
+original's ranking is remote (`dynamic/suggest`, §§ on the suggestion request
+above) and it carries no skip, flow or clock rule of its own that this rebuild
+could copy. Every number below is **this rebuild's own choice, estimated**, and
+each has an `estimated` row in `mechanics.json` (group `recommendations`).
+Feature row: `taste-learns-skips-flow-and-hour` in `features.json` /
+`FEATURES.md`.
+
+### 71.1 What was wrong (as of the base commit `c05bb35`)
+
+1. **The library seeds outweighed the listening.** The desktop's
+   `seed_history_from_library` wrote one `LibrarySeed` row per catalogue track,
+   with fixed ages that never advanced, and the engine weighed each at
+   `LIBRARY_SEED_WEIGHT` = 0.70 — while a play started from a taste playlist
+   (`PlaySource::Suggestion`) weighed only an inline 0.60. A saved library of a
+   few thousand tracks drowned any amount of real listening, for ever.
+2. **A skip was a positive signal.** Every not-completed play got ×0.55 of a
+   play's weight; there was no negative learning on the track side at all.
+3. **Nothing was ever known to be finished.** The desktop wrote
+   `completed: false` when a play started and flipped it only in memory in
+   `advance`; a skip was not recorded. The phone's
+   `PlaybackService.onMediaItemTransition` read the position of the *new* item,
+   so `completed` was almost always false, and every play was logged as
+   `LIBRARY`.
+4. **The candidate pool was the library.** No cap on the share of a batch the
+   account already holds; the fill pass refilled from a library-dominated score
+   order, and the stretch could pick a library track.
+5. **The desktop lost its upstream rows.** `apply_library` rebuilt the
+   catalogue and dropped the merged upstream rows (and the 30 s
+   `UPSTREAM_MIN_GAP_S` then blocked a refetch); `restore_saved_plays` ran
+   before the upstream merge, so plays of upstream tracks were dropped on every
+   restart.
+6. **No order.** A batch was the MMR order, then the stretch block, then the
+   fill block — no flow from one track to the next.
+7. **No time of day.** The saved rows already held the time (`at`, unix
+   seconds on the desktop, epoch ms on the phone), but nothing read it.
+
+### 71.2 The shape now
+
+* **One rule for what a play was** — `resonance_taste::classify_listen`
+  (phone: `classifyListen` through the FFI) returns a `ListenOutcome`:
+  *completed* at ≥ 85 % of the track (`COMPLETED_FRACTION`) or within 10 s of
+  its end (`COMPLETED_TAIL_S`), checked first; *skipped* under 30 s
+  (`SKIP_EARLY_S`) or under half the track (`SKIP_FRACTION`); *partial*
+  otherwise. With no duration known: completed at 240 s
+  (`UNKNOWN_DURATION_COMPLETED_S`), skipped under 30 s.
+* **`PlayEvent` carries `skipped` and `local_hour`** (both `#[serde(default)]`,
+  so an old saved row still parses). `TasteProfile` gains `skipped_artist`,
+  `skipped_genre` and `skipped_track`.
+* **Skips are aversion, not taste.** A skipped row adds no positive weight and
+  is not counted as a play. Per artist, genre and track the aversion is
+  `(1 − e^−s) · s / (s + c)`, where `s` is the recency- and hour-weighted sum of
+  skips and `c` the same over completed plays — saturating, and cancelled by
+  finishing the same music. It is subtracted from the score × 1.0
+  (`SKIPPED_TRACK_PENALTY`), × 0.45 (`SKIPPED_ARTIST_PENALTY`, the same as the
+  wheel's wave-off) and × 0.15 (`SKIPPED_GENRE_PENALTY`); on the album shelf a
+  release carries its worst track's aversion × 0.5
+  (`ALBUM_SKIPPED_TRACK_SHARE`). An artist with a skip is never a stretch.
+* **Where a play started from.** `SOURCE_WEIGHT_LIBRARY` 1.0,
+  `SOURCE_WEIGHT_SEARCH` 0.85 (the old inline number, named),
+  `SOURCE_WEIGHT_SUGGESTION` **1.0** (raised from 0.60: a taste-playlist track
+  played through is the outcome the person named as the goal), and
+  `PARTIAL_PLAY_WEIGHT` 0.55 (the old inline number, now for partial plays
+  only).
+* **The seeds fade.** A library seed weighs
+  `LIBRARY_SEED_WEIGHT · 40 / (40 + real plays)` (`SEED_FADE_PLAYS`,
+  `library_seed_weight`): 0.70 with no plays, 0.35 after 40, 0.175 after 120.
+* **A quarter of a batch, at most, is the library.** `LIBRARY_SHARE` = 0.25,
+  carried by `Tuning::library_share` and a "library share" slider on both
+  copies: a hard cap of `ceil(n · share)` in the diversity pass and the fill;
+  the track stretch never picks a library track; only when the catalogue has
+  too little else is the cap lifted for the remainder (through the diversity
+  pass, not plain score order), so a batch is never short. The cold start now
+  leads with music the account does not hold.
+* **Flow.** `sequence_for_flow` orders a batch as a greedy chain: from the
+  newest real play (the anchor), the next track is the argmax over the first
+  `FLOW_WINDOW` = 8 remaining picks of
+  `flow · transition_similarity(prev, c) − (1 − flow) · Δrank / FLOW_WINDOW`,
+  with `FLOW_WEIGHT` = 0.6 (`Tuning::flow`, a "flow" slider). The transition is
+  read from the two records' own metadata only: same genre 0.35, same parent
+  genre 0.20, era 0.20 (falling to 0 at 20 years apart), same label 0.10,
+  length 0.15. No pick lands more than 7 places after its rank, and one artist
+  never plays twice in a row when the window allows. The stretch picks are
+  spread through the batch rather than left as a block. The album shelf, the
+  cold start and the artist mix keep their order.
+* **Time of day.** `TasteProfile::build_for(cat, history, now_hour)` multiplies
+  each row's weight by `time_of_day_factor(event_hour, now_hour)` =
+  `0.4 + 0.6 · (cos(π·d/12)/2 + 1/2)`, `d` the circular hour distance
+  (`TIME_OF_DAY_WEIGHT` = 0.6): 1 at the same hour, 0.7 six hours away, 0.4
+  twelve hours away; 1 whenever either hour is unknown. `build` is
+  `build_for(.., None)`, unchanged.
+
+### 71.3 How each copy feeds it
+
+* **Desktop.** `src/listen.rs` (`OpenListen`: `tick` adds only positive,
+  finite playhead time; `close` classifies and marks the newest non-seed
+  history row of that track). `app.rs` `end_listen` runs whenever a play ends
+  (next, previous, a queue jump, a replaced track, natural end, stop, a library
+  refresh). `src/plays.rs` stays append-only: a start row
+  `{track, at, completed:false, source, hour}` and, when the play ends, an
+  outcome row `{track, at: the start row's at, outcome, listened_s, hour}`;
+  `parse_rows` merges them by `(track, at)` (the last outcome wins, an orphan
+  is ignored, `PLAY_ROWS_KEPT` counts plays not lines). Old logs still parse.
+  `check_hour` reads the clock at most once a minute and re-ranks For you when
+  the hour changes. The upstream rows are kept (`UPSTREAM_ROWS_KEPT` = 4000,
+  estimated) and merged back by `apply_library`, and saved plays of tracks
+  that arrive upstream are restored (`plays::restore_events`). `play_track` no
+  longer pushes a stray `queue_suggested` flag. Unix only for the hour
+  (`localtime_r`); on Windows `local_hour` is `None`, so no hour signal.
+  `resonance --taste-stats` prints plays, outcomes, the share played from taste
+  surfaces, the skip rate by source and by block of the day — the person's own
+  measure of "doing well".
+* **Phone.** `PlaybackService` keeps the heard time and duration of the item
+  it is leaving (a 1 s tick, `SNAPSHOT_MS` = 1000, estimated; and the exact old
+  position on a discontinuity),
+  and writes the outcome through `Repository.recordListen` on a transition, at
+  the queue's end and in `onDestroy`. `data/PlayLog.kt` writes it onto the
+  newest open start row of that track (no older than the time heard + 30 min,
+  `START_ROW_SLACK_MS`), else appends a row dated when the play began; rows
+  keep every key (`Store.saveHistoryRows`). A track queued from a taste surface
+  (`Repository.noteTasteQueue`, capped at `TASTE_QUEUE_CAP` = 500, estimated)
+  is logged as `SUGGESTION`; any library queue ends that set
+  (`Repository.endTasteQueue`, from `playSong`, `playList`, `recordPlay` with
+  another source and the car's other shelves), and the service asks for the
+  source when an item *starts* (`Repository.sourceOf`) and keeps it for that
+  item's outcome (71.6). The
+  hour is read at every ranking (`Engine.setNowHour`); the phone does not
+  re-rank by itself when the hour turns.
+* **FFI.** `PlayEvent.skipped`/`local_hour`, `Tuning.library_share`/`flow`
+  (UniFFI defaults, so existing Kotlin calls compile), `ListenOutcome`,
+  `classify_listen`, `time_of_day_factor`, `Engine::set_now_hour`, and 19 new
+  `Constants` fields. The bindings are regenerated by `taste-ffi/bindgen.sh`.
+
+### 71.4 Files changed
+
+| file | change |
+|---|---|
+| `taste/src/engine.rs` | `ListenOutcome`, `classify_listen`, `time_of_day_factor`, `build_for`, skip aversion and penalties, source weights, seed fade, library cap, `transition_similarity`, `sequence_for_flow`, the new constants |
+| `taste/src/engine_tests.rs` | 26 new tests (below) |
+| `taste/tests/fixtures/taste.json` | the `expected` block re-blessed: seeds now fade, the library is capped, the batch is sequenced; then (71.6) `local_hour` on seven history rows, two `skipped` rows and a top-level `now_hour` = 21, re-blessed again |
+| `taste/tests/golden.rs` | reads the optional `now_hour` and builds the profile with `TasteProfile::build_for` (71.6) |
+| `taste-ffi/src/lib.rs` | the new fields, enum, functions, `set_now_hour`, constants, and the crate's first 7 tests |
+| `android/taste/.../ffi/resonance_taste_ffi.kt` | regenerated bindings |
+| `android/taste/.../qobuz/{QobuzCatalog,Defaults}.kt`, `android/taste/README.md` | `PlayRecord.skipped`, the local hour, the two `Tuning` defaults, docs |
+| `src/listen.rs` (new), `src/plays.rs`, `src/app.rs`, `src/main.rs`, `src/settings.rs` | the desktop half (71.3), `--taste-stats`, the two sliders and the `--settings` rows |
+| `android/app/.../data/PlayLog.kt` (new), `Repository.kt`, `Store.kt`, `Settings.kt`, `model/Model.kt`, `taste/Taste.kt`, `taste/Tuning.kt`, `play/PlaybackService.kt`, `ui/AppModel.kt` | the phone half (71.3) |
+| `features.json`, `FEATURES.md`, `src/features.rs` | the new row; `REQUIRED_FEATURES` 39 → 40 |
+| `mechanics.json` | `estimated` rows for every new constant, plus the missing `LIBRARY_SEED_WEIGHT` row and `UPSTREAM_ROWS_KEPT` |
+
+### 71.5 Tests, and the checks run
+
+Written red first, then made green (`AGENTS.md`).
+
+* **Engine** (`taste/src/engine_tests.rs`): `classify_listen_with_an_unknown_duration`,
+  `classify_listen_at_its_boundaries`, `listen_outcomes_round_trip_their_keys_and_flags`,
+  `an_old_play_row_without_the_new_fields_still_parses`,
+  `the_time_of_day_factor_is_one_at_the_hour_and_falls_to_twelve_hours_away`,
+  `plays_near_the_current_hour_weigh_more`,
+  `a_skip_adds_no_positive_weight_and_a_partial_play_keeps_its_share`,
+  `skip_aversion_saturates_and_is_cancelled_by_completed_plays`,
+  `a_skipped_track_and_its_artist_fall_down_the_track_shelf`,
+  `the_skip_penalties_are_subtracted_from_the_score`,
+  `a_skipped_artist_is_never_a_stretch`, `a_skipped_artist_falls_down_the_album_shelf`,
+  `library_seeds_fade_as_real_listening_grows`,
+  `a_finished_taste_playlist_play_counts_as_much_as_a_library_play`,
+  `at_most_a_quarter_of_a_batch_is_the_library`,
+  `the_library_cap_never_leaves_a_batch_short`, `the_stretch_never_picks_a_library_track`,
+  `at_most_a_quarter_of_the_album_shelf_is_the_library`,
+  `cold_start_leads_with_music_the_account_does_not_hold`,
+  `transition_similarity_reads_the_two_records_own_metadata`,
+  `flow_zero_leaves_the_order_alone`, `flow_groups_a_batch_that_alternates_two_genres`,
+  `flow_never_puts_one_artist_twice_in_a_row_when_it_can_avoid_it`,
+  `flow_continues_from_the_anchor`, `flow_keeps_every_pick_within_a_window_of_its_rank`,
+  `the_track_shelf_is_sequenced_and_its_stretch_is_spread_through_it`.
+* **FFI** (`taste-ffi/src/lib.rs`): `a_play_event_carries_its_skip_and_its_hour_into_the_engine`,
+  `the_tuning_carries_the_library_share_and_the_flow`, `classify_listen_is_the_engines_rule`,
+  `the_time_of_day_factor_is_the_engines_and_reads_hours_modulo_a_day`,
+  `the_current_hour_set_on_the_engine_weighs_plays_near_it_more`,
+  `a_skip_sent_by_the_phone_pushes_the_skipped_artist_down_the_batch`,
+  `the_constants_carry_the_taste_rework_numbers`.
+* **Desktop**: `plays.rs` — `rows_parse_and_sort_newest_first`,
+  `outcome_rows_merge_into_their_start_rows`, `a_broken_line_is_skipped_and_the_rest_still_reads`,
+  `the_cap_counts_plays_not_outcome_lines`, `a_saved_row_becomes_the_engines_play_event`,
+  `the_local_hour_is_an_hour_of_the_day`, `taste_stats_split_by_source_and_block_of_the_day`,
+  `saved_plays_are_restored_from_a_catalogue_index_on`; `listen.rs` —
+  `ticking_adds_only_real_time`, `an_early_move_on_is_a_skip_on_the_newest_row`,
+  `a_play_to_the_end_is_completed_and_half_way_is_partial`, `marking_again_replaces_the_flags`;
+  `settings.rs` — `the_library_share_and_flow_knobs_default_parse_and_print`;
+  `features.rs` — `registry_is_complete_and_its_rows_are_answerable` (red at
+  `REQUIRED_FEATURES` = 40 with 39 rows, green with the new row).
+* **Phone** (JVM): `PlayLogTest` (`the_phone_classifies_a_listen_with_the_engines_rule`,
+  `a_skip_lands_on_the_row_the_screen_wrote_when_the_play_began`,
+  `a_play_with_no_start_row_gets_a_row_of_its_own_dated_when_it_began`,
+  `an_outcome_is_written_once_and_a_seed_is_never_a_start_row`,
+  `a_row_reads_back_with_its_skip_and_the_hour_it_was_played`);
+  `TasteConstantsTest.the_skip_flow_and_hour_constants_are_the_shared_ones`;
+  `ShelfAndSettingsTest` (`the_library_share_and_the_flow_are_knobs_a_template_keeps`,
+  `a_batch_is_mostly_music_the_account_does_not_hold`,
+  `a_skipped_artist_falls_down_the_phone_batch`, `plays_around_the_current_hour_weigh_more`);
+  `QobuzCatalogTest.historyCarriesSkipsAndTheLocalHour`; `TasteGoldenTest` reads
+  the optional new keys and the fixture's `now_hour`, and hands that hour to
+  both the profile and the recommender, to match the Rust golden (71.6).
+
+Checks run on 2026-12-14 (in a container with no ALSA development files: the
+desktop was built with a `PKG_CONFIG_PATH` stub pointing `alsa-sys` at the
+system `libasound.so.2`, which changes nothing in the build itself):
+
+* `cargo test --workspace` — **243 passed, 0 failed** (149 desktop, 23 search,
+  63 engine, 1 golden, 7 FFI); after the review follow-ups (71.6) **247
+  passed, 0 failed** (151 desktop, 23 search, 65 engine, 1 golden, 7 FFI), the
+  golden re-blessed, `taste-ffi/bindgen.sh --check` still current.
+* `cargo build --release` — clean; `resonance --feature-check` — 37 of 40
+  features in every copy that should carry them, none missing.
+* `./build-all.sh check` — passes: features present, "Kotlin bindings are
+  current", every copy states 1.31.0 and phone versionCode 13100; no phone
+  version file rewritten.
+* `resonance --settings` prints `library share 25%` and `flow 0.60`;
+  `resonance --taste-stats` printed the expected report against a made-up
+  four-play log (no account in this container).
+* **Not run here:** `android/build.sh testDebugUnitTest` and the emulator —
+  this container has no Android SDK. The phone's JVM tests (82, the golden
+  among them) were compiled and run in a throwaway Kotlin/JVM harness outside
+  the repository, against the host `libresonance_taste_ffi.so`; all passed.
+  `PlaybackService.kt`, `Repository.kt` and `AppModel.kt` need the Android SDK
+  and media3 and were reviewed by eye only. The account-backed checks
+  (`--suggest-check`, a live skip in the window) need a signed-in session and
+  were not run.
+
+### 71.6 Review follow-ups (2026-12-14)
+
+A review of the uncommitted change found these; each was checked against the
+code and fixed (test first where it is behaviour).
+
+* **A history of only skips brought the skipped tracks straight back.** Skips
+  are no positive weight, so such a profile is still empty (`is_empty` keeps
+  its meaning) and the batch came from the cold start, ordered by catalogue
+  popularity alone. `Recommender::cold_start_avoiding` (what `suggest_skipping`
+  now calls for an empty profile; `cold_start` is it with an empty profile)
+  moves a track in `skipped_track` to the end and a track by an artist in
+  `skipped_artist` behind every other, before the cold start's own order —
+  moved back, not dropped, so the batch is never short. Test:
+  `a_history_of_only_skips_does_not_offer_the_skipped_tracks_back`.
+* **The flow anchor.** `flow_anchor` is the newest real play that was **not
+  skipped** (opening a batch with the pick most like a rejected track steers
+  back toward it), and among rows of equal age the one appended **last** — the
+  desktop pushes every in-session play with age 0, and `min_by_key` kept the
+  first of equal minima, so the anchor stayed on the session's first play. The
+  same tie rule as `listen::mark_outcome`. Test:
+  `the_flow_anchor_is_the_newest_unskipped_play_and_ties_go_to_the_last_row`.
+* **The golden fixture did not pin the new inputs.** It now carries
+  `local_hour` on seven history rows, two `skipped` rows of one upstream
+  Ambient track (whose score falls from 1.07 to 0.56 in the batch and whose
+  release moves down the album shelf), and `now_hour` = 21, which `golden.rs`
+  passes to `build_for` and `TasteGoldenTest` to the phone's profile and
+  recommender — so the FFI mapping of `skipped` and `localHour` is replayed by
+  the Android golden too.
+* **Desktop: a restart is not a skip.** Previous at the head of the queue and
+  a click on the "Current" row start the track whose play is still open;
+  `play_track` now carries that play on from the top (no outcome, no new start
+  line) instead of logging a skip of a track the person asked to hear again.
+  `listen::is_restart`; test `starting_the_open_track_again_is_a_restart_not_a_new_play`.
+* **Desktop: the history cap kept the wrong rows.** `drain(0..500)` past 2000
+  rows removed the front of the list — after a library read, the restored log
+  newest first — so the newest plays and their outcomes went. `listen::trim_history`
+  drops the oldest real plays first, seeds only when no real play is left, and
+  keeps the order. Test `trimming_the_history_drops_the_oldest_real_plays_first`.
+* **Desktop: closing the window ends the play.** `eframe::App::on_exit` calls
+  `end_listen`, so the last play of a session gets its outcome line rather
+  than coming back next start as an unjudged half-weight liking. (Reviewed by
+  eye: `ResonanceApp` cannot be built in a test.)
+* **Phone: where a play came from.** The taste set was cleared only by
+  `recordPlay`, which the library paths never call, and it was read when the
+  outcome was written — after a new queue had already cleared it. Now
+  `endTasteQueue` runs from `AppModel.playSong`, `playList`, `recordPlay` with
+  a non-taste source and the car's non-For-You shelves, and `PlaybackService`
+  asks `Repository.sourceOf` when an item starts and passes that to
+  `recordListen`. (Reviewed by eye: no Android SDK in this container.)
+* **Two phone constants without a row**: `TASTE_QUEUE_CAP` (500) and
+  `SNAPSHOT_MS` (1000 ms) now have `estimated` rows in `mechanics.json`.

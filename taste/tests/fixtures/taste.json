@@ -294,7 +294,7 @@
           }
         ],
         "score": 0.0,
-        "track_id": 2
+        "track_id": 3
       },
       {
         "exploratory": false,
@@ -304,7 +304,17 @@
           }
         ],
         "score": 0.0,
-        "track_id": 3
+        "track_id": 4
+      },
+      {
+        "exploratory": false,
+        "reasons": [
+          {
+            "kind": "popular_in_catalogue"
+          }
+        ],
+        "score": 0.0,
+        "track_id": 2
       },
       {
         "exploratory": false,
@@ -325,16 +335,6 @@
         ],
         "score": 0.0,
         "track_id": 0
-      },
-      {
-        "exploratory": false,
-        "reasons": [
-          {
-            "kind": "popular_in_catalogue"
-          }
-        ],
-        "score": 0.0,
-        "track_id": 1
       }
     ],
     "mix": [
@@ -348,51 +348,51 @@
       "top_artists": [
         [
           "Bo Renn",
-          0.9383018612861633
+          0.9770780801773071
         ],
         [
           "Ada Larkin",
-          0.3378228545188904
+          0.2010868638753891
         ],
         [
           "Cyd Amari",
-          0.07392791658639908
+          0.06987463682889938
         ]
       ],
       "top_era": [
         2020,
-        0.9163230061531067
+        0.9652687907218933
       ],
       "top_genres": [
         [
           "Pop",
-          0.8903861045837402
+          0.9571542143821716
         ],
         [
           "Neo-Soul",
-          0.3954950273036957
+          0.22943517565727234
         ],
         [
           "Rock",
-          0.20809994637966156
+          0.15766791999340057
         ],
         [
           "Ambient",
-          0.08654867112636566
+          0.0797252431511879
         ]
       ],
       "top_labels": [
         [
           "Southline",
-          0.9383018612861633
+          0.9770780801773071
         ],
         [
           "Northline",
-          0.3378228545188904
+          0.2010868638753891
         ],
         [
           "Far Records",
-          0.07392791658639908
+          0.06987463682889938
         ]
       ],
       "window_plays": 6
@@ -437,12 +437,12 @@
               "kind": "era"
             },
             {
-              "affinity": 0.20809994637966156,
+              "affinity": 0.15766791999340057,
               "genre": "Rock",
               "kind": "genre_affinity"
             }
           ],
-          "score": 0.11345808207988739,
+          "score": 0.12003375589847565,
           "track_id": 6
         },
         "track_id": 6
@@ -465,12 +465,12 @@
               "kind": "era"
             },
             {
-              "affinity": 0.3954950273036957,
+              "affinity": 0.22943517565727234,
               "genre": "Neo-Soul",
               "kind": "genre_affinity"
             }
           ],
-          "score": 0.48515963554382324,
+          "score": 0.4357321858406067,
           "track_id": 5
         },
         "track_id": 5
@@ -493,12 +493,12 @@
               "kind": "era"
             },
             {
-              "affinity": 0.3954950273036957,
+              "affinity": 0.22943517565727234,
               "genre": "Neo-Soul",
               "kind": "genre_affinity"
             }
           ],
-          "score": 0.24206697940826416,
+          "score": -1.2878811359405518,
           "track_id": 1
         },
         "track_id": 1
@@ -524,12 +524,12 @@
             "kind": "era"
           },
           {
-            "affinity": 0.08654867112636566,
+            "affinity": 0.0797252431511879,
             "genre": "Ambient",
             "kind": "genre_affinity"
           }
         ],
-        "score": 1.0772600173950195,
+        "score": 0.5620613098144531,
         "track_id": 3
       },
       {
@@ -548,13 +548,37 @@
             "kind": "era"
           },
           {
-            "affinity": 0.20809994637966156,
+            "affinity": 0.15766791999340057,
             "genre": "Rock",
             "kind": "genre_affinity"
           }
         ],
-        "score": 0.11345808207988739,
+        "score": 0.12003375589847565,
         "track_id": 6
+      },
+      {
+        "exploratory": false,
+        "reasons": [
+          {
+            "kind": "label_returning",
+            "label": "Northline"
+          },
+          {
+            "artist": "Ada Larkin",
+            "kind": "artist_played"
+          },
+          {
+            "decade": 2010,
+            "kind": "era"
+          },
+          {
+            "affinity": 0.22943517565727234,
+            "genre": "Neo-Soul",
+            "kind": "genre_affinity"
+          }
+        ],
+        "score": 0.4357321858406067,
+        "track_id": 5
       },
       {
         "exploratory": false,
@@ -575,37 +599,13 @@
             "kind": "era"
           },
           {
-            "affinity": 0.08654867112636566,
+            "affinity": 0.0797252431511879,
             "genre": "Ambient",
             "kind": "genre_affinity"
           }
         ],
-        "score": 1.0772600173950195,
+        "score": -0.5678491592407227,
         "track_id": 4
-      },
-      {
-        "exploratory": false,
-        "reasons": [
-          {
-            "kind": "label_returning",
-            "label": "Northline"
-          },
-          {
-            "artist": "Ada Larkin",
-            "kind": "artist_played"
-          },
-          {
-            "decade": 2010,
-            "kind": "era"
-          },
-          {
-            "affinity": 0.3954950273036957,
-            "genre": "Neo-Soul",
-            "kind": "genre_affinity"
-          }
-        ],
-        "score": 0.48515963554382324,
-        "track_id": 5
       },
       {
         "exploratory": false,
@@ -623,16 +623,44 @@
             "kind": "era"
           },
           {
-            "affinity": 0.3954950273036957,
+            "affinity": 0.22943517565727234,
             "genre": "Neo-Soul",
             "kind": "genre_affinity"
           }
         ],
-        "score": 0.24206697940826416,
+        "score": -1.2878811359405518,
         "track_id": 1
       }
     ],
     "suggest_albums": [
+      {
+        "album_id": 4,
+        "exploratory": false,
+        "reasons": [
+          {
+            "kind": "release_label_returning",
+            "label": "Southline"
+          },
+          {
+            "artist": "Bo Renn",
+            "kind": "release_artist_played"
+          },
+          {
+            "decade": 2010,
+            "kind": "release_era"
+          },
+          {
+            "affinity": 0.15766791999340057,
+            "genre": "Rock",
+            "kind": "release_genre_affinity"
+          },
+          {
+            "count": 3,
+            "kind": "release_tracks_to_explore"
+          }
+        ],
+        "score": 0.26551875472068787
+      },
       {
         "album_id": 2,
         "exploratory": false,
@@ -653,7 +681,7 @@
             "kind": "release_era"
           },
           {
-            "affinity": 0.08654867112636566,
+            "affinity": 0.0797252431511879,
             "genre": "Ambient",
             "kind": "release_genre_affinity"
           },
@@ -662,35 +690,7 @@
             "kind": "release_tracks_to_explore"
           }
         ],
-        "score": 1.0772600173950195
-      },
-      {
-        "album_id": 4,
-        "exploratory": false,
-        "reasons": [
-          {
-            "kind": "release_label_returning",
-            "label": "Southline"
-          },
-          {
-            "artist": "Bo Renn",
-            "kind": "release_artist_played"
-          },
-          {
-            "decade": 2010,
-            "kind": "release_era"
-          },
-          {
-            "affinity": 0.20809994637966156,
-            "genre": "Rock",
-            "kind": "release_genre_affinity"
-          },
-          {
-            "count": 3,
-            "kind": "release_tracks_to_explore"
-          }
-        ],
-        "score": 0.08873586356639862
+        "score": -0.33310115337371826
       }
     ],
     "top_rated": [
@@ -698,6 +698,11 @@
         "breakdown": "400 + 120 + 30",
         "rating": 550,
         "track_id": 2
+      },
+      {
+        "breakdown": "400 + 80 + 0",
+        "rating": 480,
+        "track_id": 4
       },
       {
         "breakdown": "400 + 40 + 9",
@@ -708,11 +713,6 @@
         "breakdown": "396 + 40 + 9",
         "rating": 445,
         "track_id": 6
-      },
-      {
-        "breakdown": "400 + 40 + 0",
-        "rating": 440,
-        "track_id": 1
       }
     ]
   },
@@ -720,42 +720,49 @@
     {
       "age_s": 10,
       "completed": true,
+      "local_hour": 21,
       "source": "library",
       "track_id": 2
     },
     {
       "age_s": 20,
       "completed": true,
+      "local_hour": 22,
       "source": "library",
       "track_id": 2
     },
     {
       "age_s": 30,
       "completed": true,
+      "local_hour": 20,
       "source": "library",
       "track_id": 2
     },
     {
       "age_s": 60,
       "completed": true,
+      "local_hour": 9,
       "source": "library",
       "track_id": 0
     },
     {
       "age_s": 120,
       "completed": false,
+      "local_hour": 13,
       "source": "search",
       "track_id": 1
     },
     {
       "age_s": 5,
       "completed": true,
+      "local_hour": 21,
       "source": "library",
       "track_id": 99
     },
     {
       "age_s": 7200,
       "completed": true,
+      "local_hour": 3,
       "source": "library",
       "track_id": 6
     },
@@ -770,10 +777,27 @@
       "completed": false,
       "source": "library_seed",
       "track_id": 5
+    },
+    {
+      "age_s": 90,
+      "completed": false,
+      "local_hour": 21,
+      "skipped": true,
+      "source": "suggestion",
+      "track_id": 4
+    },
+    {
+      "age_s": 45,
+      "completed": false,
+      "local_hour": 22,
+      "skipped": true,
+      "source": "suggestion",
+      "track_id": 4
     }
   ],
   "mix_seed": 1592598566,
   "mix_target": 4,
+  "now_hour": 21,
   "radio_albums": [
     "alb-1",
     "  ",

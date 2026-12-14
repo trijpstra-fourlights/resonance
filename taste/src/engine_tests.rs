@@ -2,7 +2,7 @@
 //! crate's catalogue model instead of a `QobuzLibrary`.
 
 use super::*;
-use crate::engine::rating_history;
+use crate::engine::{flow_anchor, rating_history};
 use crate::model::Catalog;
 use crate::test_support::{add_upstream, Lib, TAlbum, TRt};
 use std::collections::HashSet;
@@ -81,6 +81,8 @@ fn plays(n: usize) -> Vec<PlayEvent> {
             age_s: t as u64 * 60,
             completed: true,
             source: PlaySource::Library,
+            skipped: false,
+            local_hour: None,
         })
         .collect()
 }
@@ -110,6 +112,8 @@ fn rating_history_is_read_a_page_of_250_rows_at_a_time() {
         age_s,
         completed: true,
         source: PlaySource::Library,
+        skipped: false,
+        local_hour: None,
     };
     let history: Vec<PlayEvent> = (0..300).map(|i| row(i % 5, 300 - i as u64)).collect();
     let page = rating_history(&history);
@@ -130,12 +134,16 @@ fn the_rating_page_is_the_newest_rows_whatever_order_the_history_is_in() {
         age_s,
         completed: true,
         source: PlaySource::Library,
+        skipped: false,
+        local_hour: None,
     };
     let seed = |track_id: usize, age_s: u64| PlayEvent {
         track_id,
         age_s,
         completed: false,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     };
     let mut history = vec![play(7, 60), play(8, 120)];
     history.extend((0..600).map(|i| seed(i, 3_600 + i as u64 * 13_000)));
@@ -156,6 +164,8 @@ fn the_play_page_holds_at_most_twenty_four_finished_rows() {
         age_s,
         completed,
         source: PlaySource::Library,
+        skipped: false,
+        local_hour: None,
     };
     let mut history: Vec<PlayEvent> = (0..30).map(|i| row(0, 30 - i as u64, true)).collect();
     history.push(row(0, 1, false));
@@ -171,6 +181,8 @@ fn the_play_page_holds_at_most_twenty_four_finished_rows() {
         age_s: 0,
         completed: true,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     });
     let c = launch_and_play_counts(&with_seed);
     let (_, launches, plays) = c[&0];
@@ -278,6 +290,8 @@ fn top_rated_items_are_ordered_descending_by_the_rating() {
         age_s,
         completed,
         source: PlaySource::Library,
+        skipped: false,
+        local_hour: None,
     };
     let mut history: Vec<PlayEvent> = (0..30).map(|_| row(0, 1, true)).collect();
     history.extend((0..5).map(|_| row(0, 1, false)));
@@ -302,6 +316,8 @@ fn top_rated_items_are_ordered_descending_by_the_rating() {
         age_s: 0,
         completed: true,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     });
     assert!(top_rated_items(&cat, &with_seed, 10, DEFAULT_RATING_SETTINGS)
         .iter()
@@ -343,6 +359,8 @@ fn library_seeds_shape_the_profile_without_counting_as_plays() {
         age_s: 3_600,
         completed: false,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     }];
     let profile = TasteProfile::build(&cat, &history);
     assert_eq!(profile.plays, 0, "a library seed is not a play");
@@ -415,6 +433,8 @@ fn an_upstream_record_outranks_an_equally_affine_library_one() {
         age_s: 3_600,
         completed: false,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     }];
     let profile = TasteProfile::build(&cat, &history);
     let out = rec.suggest_skipping(&cat, &profile, &history, 2, &empty_skip(), &empty_dismissed());
@@ -492,6 +512,8 @@ fn a_record_from_an_artist_you_play_most_is_never_a_stretch() {
             age_s: 3_600,
             completed: true,
             source: PlaySource::Library,
+            skipped: false,
+            local_hour: None,
         })
         .collect();
     let rec = Recommender::new(&cat);
@@ -595,6 +617,8 @@ fn the_tracks_a_batch_was_seeded_with_are_never_offered_back() {
             age_s: (i as u64) * 600, // i = 0 is the youngest
             completed: true,
             source: PlaySource::Library,
+            skipped: false,
+            local_hour: None,
         })
         .collect();
     let seeds = seed_track_ids(&history);
@@ -701,6 +725,8 @@ fn an_upstream_release_leads_the_album_shelf() {
         age_s: 3_600,
         completed: false,
         source: PlaySource::LibrarySeed,
+        skipped: false,
+        local_hour: None,
     }];
     let profile = TasteProfile::build(&cat, &history);
     let shelf = rec.suggest_albums(&cat, &profile, &history, 2, &empty_dismissed());
@@ -889,9 +915,9 @@ fn out_of_range_track_ids_are_skipped_in_profile_mix_and_ratings() {
     }
     let cat = catalog_of(lib);
     let history = vec![
-        PlayEvent { track_id: 0, age_s: 10, completed: true, source: PlaySource::Library },
-        PlayEvent { track_id: 99, age_s: 5, completed: true, source: PlaySource::Library },
-        PlayEvent { track_id: 1, age_s: 20, completed: true, source: PlaySource::Library },
+        PlayEvent { track_id: 0, age_s: 10, completed: true, source: PlaySource::Library, skipped: false, local_hour: None },
+        PlayEvent { track_id: 99, age_s: 5, completed: true, source: PlaySource::Library, skipped: false, local_hour: None },
+        PlayEvent { track_id: 1, age_s: 20, completed: true, source: PlaySource::Library, skipped: false, local_hour: None },
     ];
     let profile = TasteProfile::build(&cat, &history);
     assert_eq!(profile.plays, 2, "the bad row is not a play");
@@ -1003,4 +1029,710 @@ fn shelf_entries_collapse_picks_from_one_release() {
         }
         _ => unreachable!(),
     }
+}
+
+// ── 2026-12-14: skips, time of day, library share, flow ─────────────────────
+// The person's report of 2026-12-14 (translated): "the taste recommender still
+// seems to suggest a lot from my saved albums/tracks. I want it to have a
+// better 'flow' and adapt better to the time of day … as few skips as
+// possible, and the taste playlists played as often as possible". Each rule
+// below is the rebuild's own (see the constants' docs); these pin it.
+
+use crate::model::{Album, Artist, Track};
+
+fn ev(track_id: usize, age_s: u64, completed: bool, skipped: bool, source: PlaySource) -> PlayEvent {
+    PlayEvent { track_id, age_s, completed, source, skipped, local_hour: None }
+}
+
+fn ev_at(track_id: usize, age_s: u64, hour: Option<u8>) -> PlayEvent {
+    PlayEvent {
+        track_id,
+        age_s,
+        completed: true,
+        source: PlaySource::Library,
+        skipped: false,
+        local_hour: hour,
+    }
+}
+
+/// One track spec for [`hand_catalog`]: (artist, genre, parent, label, year,
+/// duration, in_library). Every track is its own one-track album.
+type Spec<'a> = (usize, &'a str, &'a str, &'a str, u16, u32, bool);
+
+fn hand_catalog(specs: &[Spec]) -> Catalog {
+    let n_artists = specs.iter().map(|s| s.0).max().unwrap_or(0) + 1;
+    let artists = (0..n_artists)
+        .map(|i| Artist {
+            id: i,
+            qobuz_id: format!("ar{i}"),
+            name: format!("Artist {i}"),
+            main_genre: String::new(),
+            plays: 0,
+            cover: None,
+        })
+        .collect();
+    let mut tracks = Vec::new();
+    let mut albums = Vec::new();
+    for (i, s) in specs.iter().enumerate() {
+        tracks.push(Track {
+            id: i,
+            qobuz_id: format!("t{i}"),
+            title: format!("Track {i}"),
+            artist_id: s.0,
+            album_id: i,
+            genre: s.1.into(),
+            parent_genre: s.2.into(),
+            label: s.3.into(),
+            year: s.4,
+            duration_s: s.5,
+            hires: false,
+            plays: 0,
+            cover: None,
+            in_library: s.6,
+        });
+        albums.push(Album {
+            id: i,
+            qobuz_id: format!("al{i}"),
+            title: format!("Album {i}"),
+            artist_id: s.0,
+            genre: s.1.into(),
+            parent_genre: s.2.into(),
+            label: s.3.into(),
+            year: s.4,
+            hires: false,
+            track_ids: vec![i],
+            plays: 0,
+            popularity: 0.0,
+            cover: None,
+            tracks_count: 10,
+            release_type: "album".into(),
+            product_type: "album".into(),
+        });
+    }
+    Catalog { tracks, albums, artists }
+}
+
+fn sugg(t: usize) -> Suggestion {
+    Suggestion { track_id: t, score: 0.0, reasons: vec![], exploratory: false }
+}
+
+fn ids(v: &[Suggestion]) -> Vec<usize> {
+    v.iter().map(|s| s.track_id).collect()
+}
+
+// ── A5: classify_listen ─────────────────────────────────────────────────────
+
+#[test]
+fn classify_listen_with_an_unknown_duration() {
+    assert_eq!(classify_listen(0, 0), ListenOutcome::Skipped);
+    assert_eq!(classify_listen(SKIP_EARLY_S - 1, 0), ListenOutcome::Skipped);
+    assert_eq!(classify_listen(SKIP_EARLY_S, 0), ListenOutcome::Partial);
+    assert_eq!(classify_listen(UNKNOWN_DURATION_COMPLETED_S - 1, 0), ListenOutcome::Partial);
+    assert_eq!(classify_listen(UNKNOWN_DURATION_COMPLETED_S, 0), ListenOutcome::Completed);
+}
+
+#[test]
+fn classify_listen_at_its_boundaries() {
+    // a 300 s track: completed from 255 s (0.85), skipped under 150 s (0.5)
+    assert_eq!(classify_listen(300, 300), ListenOutcome::Completed);
+    assert_eq!(classify_listen(255, 300), ListenOutcome::Completed);
+    assert_eq!(classify_listen(254, 300), ListenOutcome::Partial);
+    assert_eq!(classify_listen(150, 300), ListenOutcome::Partial);
+    assert_eq!(classify_listen(149, 300), ListenOutcome::Skipped);
+    assert_eq!(classify_listen(29, 300), ListenOutcome::Skipped);
+    // a 1000 s track: the "within ten seconds of the end" rule is not needed,
+    // the share rule already holds; the 30 s rule is dominated by the half
+    assert_eq!(classify_listen(850, 1000), ListenOutcome::Completed);
+    assert_eq!(classify_listen(499, 1000), ListenOutcome::Skipped);
+    // a 40 s interlude: heard to within ten seconds of its end is completed,
+    // even though that is under the 30 s skip line's reach
+    assert_eq!(classify_listen(30, 40), ListenOutcome::Completed);
+    assert_eq!(classify_listen(29, 40), ListenOutcome::Skipped);
+    // a 20 s sting: ten seconds in is within ten of the end
+    assert_eq!(classify_listen(10, 20), ListenOutcome::Completed);
+    assert_eq!(classify_listen(9, 20), ListenOutcome::Skipped);
+    // listening past the end (a scrub back) is still completed
+    assert_eq!(classify_listen(900, 300), ListenOutcome::Completed);
+}
+
+#[test]
+fn listen_outcomes_round_trip_their_keys_and_flags() {
+    for o in [ListenOutcome::Completed, ListenOutcome::Partial, ListenOutcome::Skipped] {
+        assert_eq!(ListenOutcome::from_key(o.key()), Some(o));
+    }
+    assert_eq!(ListenOutcome::from_key("nonsense"), None);
+    assert_eq!(ListenOutcome::Completed.flags(), (true, false));
+    assert_eq!(ListenOutcome::Partial.flags(), (false, false));
+    assert_eq!(ListenOutcome::Skipped.flags(), (false, true));
+}
+
+#[test]
+fn an_old_play_row_without_the_new_fields_still_parses() {
+    let row: PlayEvent =
+        serde_json::from_str(r#"{"track_id":3,"age_s":60,"completed":true,"source":"library"}"#)
+            .unwrap();
+    assert!(!row.skipped);
+    assert_eq!(row.local_hour, None);
+    let t: Tuning = serde_json::from_str(r#"{"exploration_share":0.3}"#).unwrap();
+    assert_eq!(t.library_share, LIBRARY_SHARE);
+    assert_eq!(t.flow, FLOW_WEIGHT);
+}
+
+// ── A2: time of day ─────────────────────────────────────────────────────────
+
+#[test]
+fn the_time_of_day_factor_is_one_at_the_hour_and_falls_to_twelve_hours_away() {
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(close(time_of_day_factor(8, 8), 1.0));
+    assert!(close(time_of_day_factor(8, 20), 1.0 - TIME_OF_DAY_WEIGHT));
+    assert!(close(time_of_day_factor(8, 14), 1.0 - TIME_OF_DAY_WEIGHT * 0.5));
+    // circular: 23:00 and 01:00 are two hours apart, like 01:00 and 03:00
+    assert!(close(time_of_day_factor(23, 1), time_of_day_factor(1, 3)));
+    assert!(close(time_of_day_factor(1, 23), time_of_day_factor(23, 1)));
+    assert!(time_of_day_factor(8, 9) > time_of_day_factor(8, 10));
+    // an hour above 23 is read modulo 24
+    assert!(close(time_of_day_factor(25, 1), 1.0));
+}
+
+#[test]
+fn plays_near_the_current_hour_weigh_more() {
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L", 2000, 300, true),
+        (1, "Metal", "Rock", "M", 2000, 300, true),
+    ]);
+    let history = vec![ev_at(0, 3_600, Some(8)), ev_at(1, 3_600, Some(20))];
+    let morning = TasteProfile::build_for(&cat, &history, Some(8));
+    let evening = TasteProfile::build_for(&cat, &history, Some(20));
+    let anytime = TasteProfile::build_for(&cat, &history, None);
+    assert!(morning.artist[&0] > morning.artist[&1], "{morning:?}");
+    assert!(evening.artist[&1] > evening.artist[&0], "{evening:?}");
+    assert!((anytime.artist[&0] - anytime.artist[&1]).abs() < 1e-6);
+    assert_eq!(TasteProfile::build(&cat, &history), anytime, "build is build_for(.., None)");
+
+    // an unknown hour counts fully: it is not pushed down like a far one
+    let history = vec![ev_at(0, 3_600, None), ev_at(1, 3_600, Some(20))];
+    let morning = TasteProfile::build_for(&cat, &history, Some(8));
+    assert!(morning.artist[&0] > morning.artist[&1]);
+}
+
+// ── A3: skips teach the engine ──────────────────────────────────────────────
+
+#[test]
+fn a_skip_adds_no_positive_weight_and_a_partial_play_keeps_its_share() {
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L", 2000, 300, true),
+        (1, "Metal", "Rock", "M", 2000, 300, true),
+        (2, "Folk", "Folk", "N", 2000, 300, true),
+        (3, "Pop", "Pop", "O", 2000, 300, true),
+    ]);
+    let history = vec![
+        ev(0, 60, false, true, PlaySource::Suggestion), // skipped
+        ev(1, 60, true, false, PlaySource::Library),    // completed
+        ev(2, 60, false, false, PlaySource::Library),   // partial
+    ];
+    let p = TasteProfile::build(&cat, &history);
+    assert!(!p.artist.contains_key(&0), "a skipped artist gains no liking: {p:?}");
+    assert!(!p.genre.contains_key("Jazz"));
+    assert_eq!(p.plays, 2, "a skip is not counted as a play");
+    let ratio = p.artist[&2] / p.artist[&1];
+    assert!((ratio - PARTIAL_PLAY_WEIGHT).abs() < 1e-4, "partial = {PARTIAL_PLAY_WEIGHT}: {ratio}");
+    assert!(p.skipped_artist[&0] > 0.0);
+    assert!(p.skipped_genre["Jazz"] > 0.0);
+    assert!(p.skipped_track[&0] > 0.0);
+
+    // skips alone leave the profile empty (cold start), exactly as before
+    let only_skips = TasteProfile::build(&cat, &[ev(0, 60, false, true, PlaySource::Library)]);
+    assert!(only_skips.is_empty());
+}
+
+#[test]
+fn skip_aversion_saturates_and_is_cancelled_by_completed_plays() {
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L", 2000, 300, true),
+        (1, "Metal", "Rock", "M", 2000, 300, true),
+    ]);
+    let mut history = Vec::new();
+    for _ in 0..3 {
+        history.push(ev(0, 60, false, true, PlaySource::Suggestion));
+    }
+    for _ in 0..5 {
+        history.push(ev(1, 60, true, false, PlaySource::Suggestion));
+    }
+    history.push(ev(1, 60, false, true, PlaySource::Suggestion));
+    let p = TasteProfile::build(&cat, &history);
+    let hated = p.skipped_artist[&0];
+    let loved = p.skipped_artist[&1];
+    assert!(hated > 0.9 && hated <= 1.0, "skipped 3×, never finished: {hated}");
+    assert!(loved < 0.15, "finished 5×, skipped once: {loved}");
+    assert!(p.skipped_genre["Jazz"] > 0.9);
+    assert!(p.skipped_genre["Metal"] < 0.15);
+    assert!(p.skipped_track[&0] > 0.9);
+    assert!(p.skipped_track[&1] < 0.15);
+}
+
+/// A shelf over: a played library track (artist 0) and upstream candidates by
+/// artists 1..=3, all equally affine; artist 1's other track is the one skipped.
+fn skip_shelf() -> Catalog {
+    hand_catalog(&[
+        (0, "Soul", "Soul", "L", 2000, 300, true),  // 0 played
+        (1, "Soul", "Soul", "L", 2000, 300, false), // 1 by the skipped artist
+        (2, "Soul", "Soul", "L", 2000, 300, false), // 2
+        (3, "Soul", "Soul", "L", 2000, 300, false), // 3
+        (1, "Soul", "Soul", "L", 2000, 300, false), // 4 the skipped track
+        (4, "Soul", "Soul", "L", 2000, 300, false), // 5
+    ])
+}
+
+fn plain_tuning() -> Tuning {
+    Tuning { exploration_share: 0.0, flow: 0.0, library_share: 1.0, ..Tuning::default() }
+}
+
+#[test]
+fn a_skipped_track_and_its_artist_fall_down_the_track_shelf() {
+    let cat = skip_shelf();
+    let rec = Recommender::with_tuning(&cat, plain_tuning());
+    let base = vec![ev(0, 60, true, false, PlaySource::Library)];
+    let mut skipped = base.clone();
+    for _ in 0..3 {
+        skipped.push(ev(4, 120, false, true, PlaySource::Suggestion));
+    }
+    let before = rec.suggest_skipping(
+        &cat,
+        &TasteProfile::build(&cat, &base),
+        &base,
+        6,
+        &empty_skip(),
+        &empty_dismissed(),
+    );
+    let after = rec.suggest_skipping(
+        &cat,
+        &TasteProfile::build(&cat, &skipped),
+        &skipped,
+        6,
+        &empty_skip(),
+        &empty_dismissed(),
+    );
+    let pos = |v: &[Suggestion], t: usize| v.iter().position(|s| s.track_id == t);
+    assert_eq!(pos(&before, 1), Some(0), "with no skips the first equal candidate leads: {before:?}");
+    let after_ids = ids(&after);
+    for fresh in [2, 3, 5] {
+        assert!(
+            pos(&after, 1).is_none_or(|p| p > pos(&after, fresh).unwrap()),
+            "a track by the skipped artist falls below every equal fresh one: {after_ids:?}"
+        );
+    }
+}
+
+/// The penalty itself, measured on the raw score: with diversity, exploration,
+/// flow and the library cap off, and the skipped artist's other track held out,
+/// a pick's score is its taste score, so the difference between the profile and
+/// the same profile with its skip aversions cleared is exactly the penalty.
+#[test]
+fn the_skip_penalties_are_subtracted_from_the_score() {
+    let cat = skip_shelf();
+    let tuning = Tuning { diversity_weight: 0.0, max_per_artist: 10, max_albums_per_artist: 10, ..plain_tuning() };
+    let rec = Recommender::with_tuning(&cat, tuning);
+    let mut history = vec![ev(0, 60, true, false, PlaySource::Library)];
+    for _ in 0..3 {
+        history.push(ev(4, 120, false, true, PlaySource::Suggestion));
+    }
+    let p = TasteProfile::build(&cat, &history);
+    let mut q = p.clone();
+    q.skipped_artist.clear();
+    q.skipped_genre.clear();
+    q.skipped_track.clear();
+    let (st, sa, sg) = (
+        p.skipped_track.get(&4).copied().unwrap_or(0.0),
+        p.skipped_artist.get(&1).copied().unwrap_or(0.0),
+        p.skipped_genre.get("Soul").copied().unwrap_or(0.0),
+    );
+    assert!(st > 0.9 && sa > 0.5 && sg > 0.0, "{p:?}");
+
+    let hold_out: HashSet<usize> = [1].into_iter().collect();
+    let score_of = |prof: &TasteProfile| {
+        rec.suggest_skipping(&cat, prof, &history, 6, &hold_out, &empty_dismissed())
+            .into_iter()
+            .find(|s| s.track_id == 4)
+            .map(|s| s.score)
+            .unwrap()
+    };
+    let want = SKIPPED_TRACK_PENALTY * st + SKIPPED_ARTIST_PENALTY * sa + SKIPPED_GENRE_PENALTY * sg;
+    let got = score_of(&q) - score_of(&p);
+    assert!((got - want).abs() < 1e-4, "track penalty {got}, want {want}");
+
+    let album_score = |prof: &TasteProfile| {
+        rec.suggest_albums(&cat, prof, &history, 6, &hold_out)
+            .into_iter()
+            .find(|a| a.album_id == 4)
+            .map(|a| a.score)
+            .unwrap()
+    };
+    let want = ALBUM_SKIPPED_TRACK_SHARE * SKIPPED_TRACK_PENALTY * st
+        + SKIPPED_ARTIST_PENALTY * sa
+        + SKIPPED_GENRE_PENALTY * sg;
+    let got = album_score(&q) - album_score(&p);
+    assert!((got - want).abs() < 1e-4, "release penalty {got}, want {want}");
+}
+
+#[test]
+fn a_skipped_artist_is_never_a_stretch() {
+    let cat = skip_shelf();
+    let history = vec![
+        ev(0, 60, true, false, PlaySource::Library),
+        ev(4, 60, false, true, PlaySource::Suggestion),
+    ];
+    let p = TasteProfile::build(&cat, &history);
+    assert!(!artist_outside_the_listening(&p, 1), "artist 1 was skipped: it is known");
+    assert!(artist_outside_the_listening(&p, 2));
+    let rec = Recommender::with_tuning(&cat, Tuning { exploration_share: 1.0, ..plain_tuning() });
+    let out = rec.suggest_skipping(&cat, &p, &history, 6, &empty_skip(), &empty_dismissed());
+    for s in out.iter().filter(|s| s.exploratory) {
+        assert_ne!(cat.tracks[s.track_id].artist_id, 1, "{out:?}");
+    }
+}
+
+#[test]
+fn a_skipped_artist_falls_down_the_album_shelf() {
+    let cat = skip_shelf();
+    let rec = Recommender::with_tuning(&cat, plain_tuning());
+    let base = vec![ev(0, 60, true, false, PlaySource::Library)];
+    let mut skipped = base.clone();
+    for _ in 0..3 {
+        skipped.push(ev(4, 120, false, true, PlaySource::Suggestion));
+    }
+    let before = rec.suggest_albums(&cat, &TasteProfile::build(&cat, &base), &base, 6, &empty_dismissed());
+    let after =
+        rec.suggest_albums(&cat, &TasteProfile::build(&cat, &skipped), &skipped, 6, &empty_dismissed());
+    let first_artist = |v: &[AlbumSuggestion]| cat.albums[v[0].album_id].artist_id;
+    assert_eq!(first_artist(&before), 1, "{before:?}");
+    assert_ne!(first_artist(&after), 1, "{after:?}");
+}
+
+// ── A4: source weights and the seed fade ────────────────────────────────────
+
+#[test]
+fn library_seeds_fade_as_real_listening_grows() {
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(close(library_seed_weight(0), 0.70));
+    assert!(close(library_seed_weight(40), 0.35));
+    assert!(close(library_seed_weight(120), 0.175));
+
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L", 2000, 300, true),
+        (1, "Metal", "Rock", "M", 2000, 300, true),
+    ]);
+    let mut history = vec![ev(0, 0, false, false, PlaySource::LibrarySeed)];
+    history.extend((0..120).map(|_| ev(1, 0, true, false, PlaySource::Library)));
+    let p = TasteProfile::build(&cat, &history);
+    let play_sum = 120.0 * (1.0 + (121.0f32).ln());
+    let expected = 0.175 / play_sum;
+    let ratio = p.artist[&0] / p.artist[&1];
+    assert!((ratio - expected).abs() < expected * 1e-3, "seed/play = {ratio}, want {expected}");
+}
+
+#[test]
+fn a_finished_taste_playlist_play_counts_as_much_as_a_library_play() {
+    assert_eq!(source_weight(PlaySource::Suggestion), SOURCE_WEIGHT_SUGGESTION);
+    assert_eq!(SOURCE_WEIGHT_SUGGESTION, SOURCE_WEIGHT_LIBRARY);
+    assert_eq!(source_weight(PlaySource::Search), SOURCE_WEIGHT_SEARCH);
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L", 2000, 300, true),
+        (1, "Metal", "Rock", "M", 2000, 300, true),
+    ]);
+    let history = vec![
+        ev(0, 60, true, false, PlaySource::Suggestion),
+        ev(1, 60, true, false, PlaySource::Library),
+    ];
+    let p = TasteProfile::build(&cat, &history);
+    assert!((p.artist[&0] - p.artist[&1]).abs() < 1e-6, "{p:?}");
+}
+
+// ── A6: the library share ───────────────────────────────────────────────────
+
+fn library_and_upstream(n_lib: usize, n_up: usize) -> Catalog {
+    let mut specs: Vec<Spec> = Vec::new();
+    for i in 0..n_lib {
+        specs.push((i + 1, "Soul", "Soul", "L", 2000, 300, true));
+    }
+    for i in 0..n_up {
+        specs.push((n_lib + i + 1, "Soul", "Soul", "L", 2000, 300, false));
+    }
+    // the played record, by artist 0, last
+    specs.push((0, "Soul", "Soul", "L", 2000, 300, true));
+    hand_catalog(&specs)
+}
+
+#[test]
+fn at_most_a_quarter_of_a_batch_is_the_library() {
+    let cat = library_and_upstream(20, 20);
+    let played = cat.tracks.len() - 1;
+    let history = vec![ev(played, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+    for exploration in [0.0, 0.5] {
+        // no upstream bonus: library and upstream are exactly as affine, and
+        // the library rows come first in the catalogue, so only the cap can
+        // keep them out
+        let tuning = Tuning {
+            upstream_track_bonus: 0.0,
+            exploration_share: exploration,
+            ..Tuning::default()
+        };
+        let rec = Recommender::with_tuning(&cat, tuning);
+        let out = rec.suggest_skipping(&cat, &profile, &history, 10, &empty_skip(), &empty_dismissed());
+        assert_eq!(out.len(), 10);
+        let lib = out.iter().filter(|s| cat.tracks[s.track_id].in_library).count();
+        assert!(lib <= 3, "ceil(10 × 0.25) = 3 library tracks at most, got {lib}: {out:?}");
+    }
+}
+
+#[test]
+fn the_library_cap_never_leaves_a_batch_short() {
+    let cat = library_and_upstream(20, 2);
+    let played = cat.tracks.len() - 1;
+    let history = vec![ev(played, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+    let rec = Recommender::new(&cat);
+    let out = rec.suggest_skipping(&cat, &profile, &history, 10, &empty_skip(), &empty_dismissed());
+    assert_eq!(out.len(), 10, "{out:?}");
+    let up = out.iter().filter(|s| !cat.tracks[s.track_id].in_library).count();
+    assert_eq!(up, 2, "both upstream tracks are in");
+}
+
+#[test]
+fn the_stretch_never_picks_a_library_track() {
+    let cat = library_and_upstream(10, 3);
+    let played = cat.tracks.len() - 1;
+    let history = vec![ev(played, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+    let rec = Recommender::with_tuning(&cat, Tuning { exploration_share: 1.0, ..Tuning::default() });
+    let out = rec.suggest_skipping(&cat, &profile, &history, 8, &empty_skip(), &empty_dismissed());
+    assert_eq!(out.len(), 8);
+    for s in &out {
+        if s.reasons.contains(&Reason::StretchOutside) || s.reasons.contains(&Reason::StretchFromQobuzTrack) {
+            assert!(!cat.tracks[s.track_id].in_library, "a stretch is discovery: {s:?}");
+        }
+    }
+}
+
+#[test]
+fn at_most_a_quarter_of_the_album_shelf_is_the_library() {
+    let cat = library_and_upstream(8, 8);
+    let played = cat.tracks.len() - 1;
+    let history = vec![ev(played, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+    let tuning = Tuning { album_upstream_bonus: 0.0, ..Tuning::default() };
+    let rec = Recommender::with_tuning(&cat, tuning);
+    let out = rec.suggest_albums(&cat, &profile, &history, 4, &empty_dismissed());
+    assert_eq!(out.len(), 4);
+    let lib = out.iter().filter(|a| cat.tracks[cat.albums[a.album_id].track_ids[0]].in_library).count();
+    assert!(lib <= 1, "ceil(4 × 0.25) = 1, got {lib}: {out:?}");
+
+    let short = library_and_upstream(8, 1);
+    let history = vec![ev(short.tracks.len() - 1, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&short, &history);
+    let rec = Recommender::with_tuning(&short, tuning);
+    assert_eq!(rec.suggest_albums(&short, &profile, &history, 4, &empty_dismissed()).len(), 4);
+}
+
+#[test]
+fn cold_start_leads_with_music_the_account_does_not_hold() {
+    let mut cat = library_and_upstream(3, 2);
+    for t in cat.tracks.iter_mut() {
+        t.plays = if t.in_library { 100 } else { 1 };
+    }
+    let rec = Recommender::new(&cat);
+    let out = rec.cold_start(&cat, 4, &empty_skip(), &empty_dismissed());
+    assert!(!cat.tracks[out[0].track_id].in_library);
+    assert!(!cat.tracks[out[1].track_id].in_library);
+    assert!(cat.tracks[out[2].track_id].in_library);
+}
+
+// ── A7: flow ────────────────────────────────────────────────────────────────
+
+#[test]
+fn transition_similarity_reads_the_two_records_own_metadata() {
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "Blue", 1960, 300, true),
+        (1, "Jazz", "Jazz", "Blue", 1960, 300, true),
+        (2, "Metal", "Rock", "Loud", 2020, 100, true),
+        (3, "Bebop", "Jazz", "Blue", 1970, 150, true),
+        (4, "", "", "", 0, 0, true),
+    ]);
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(close(transition_similarity(&cat, 0, 1), 1.0));
+    // nothing shared; 40 years apart; durations 300 vs 100 → 1 − 200/300
+    assert!(close(transition_similarity(&cat, 0, 2), TRANSITION_DURATION * (1.0 - 200.0 / 300.0)));
+    // same parent and label, ten years apart, half the length
+    let want = TRANSITION_SAME_PARENT + TRANSITION_ERA * 0.5 + TRANSITION_SAME_LABEL + TRANSITION_DURATION * 0.5;
+    assert!(close(transition_similarity(&cat, 0, 3), want));
+    assert!(close(transition_similarity(&cat, 3, 0), want), "symmetric");
+    // unknowns never match
+    assert!(close(transition_similarity(&cat, 4, 4), 0.0));
+    assert!(close(transition_similarity(&cat, 0, 99), 0.0));
+}
+
+fn genre_cat(genres: &[(usize, &'static str)]) -> Catalog {
+    let specs: Vec<Spec> = genres
+        .iter()
+        .map(|(a, g)| (*a, *g, *g, "L", 2000, 300, false))
+        .collect();
+    hand_catalog(&specs)
+}
+
+#[test]
+fn flow_zero_leaves_the_order_alone() {
+    let cat = genre_cat(&[(0, "Jazz"), (1, "Metal"), (2, "Jazz"), (3, "Metal")]);
+    let picks: Vec<Suggestion> = (0..4).map(sugg).collect();
+    assert_eq!(ids(&sequence_for_flow(&cat, picks.clone(), Some(1), 0.0)), vec![0, 1, 2, 3]);
+    assert_eq!(ids(&sequence_for_flow(&cat, picks, None, -1.0)), vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn flow_groups_a_batch_that_alternates_two_genres() {
+    let g: Vec<(usize, &str)> =
+        (0..8).map(|i| (i, if i % 2 == 0 { "Jazz" } else { "Metal" })).collect();
+    let cat = genre_cat(&g);
+    let picks: Vec<Suggestion> = (0..8).map(sugg).collect();
+    let out = sequence_for_flow(&cat, picks, None, 1.0);
+    assert_eq!(out.len(), 8);
+    let mut sorted = ids(&out);
+    sorted.sort();
+    assert_eq!(sorted, (0..8).collect::<Vec<_>>(), "the same picks, reordered");
+    let changes = out
+        .windows(2)
+        .filter(|w| cat.tracks[w[0].track_id].genre != cat.tracks[w[1].track_id].genre)
+        .count();
+    assert!(changes <= 2, "7 genre changes in, {changes} out: {:?}", ids(&out));
+    assert_eq!(out[0].track_id, 0, "with no anchor the top pick opens");
+}
+
+#[test]
+fn flow_never_puts_one_artist_twice_in_a_row_when_it_can_avoid_it() {
+    let cat = genre_cat(&[(0, "Jazz"), (0, "Jazz"), (1, "Jazz"), (1, "Jazz"), (2, "Jazz"), (2, "Jazz")]);
+    let picks: Vec<Suggestion> = (0..6).map(sugg).collect();
+    let out = sequence_for_flow(&cat, picks, None, 1.0);
+    for w in out.windows(2) {
+        assert_ne!(
+            cat.tracks[w[0].track_id].artist_id,
+            cat.tracks[w[1].track_id].artist_id,
+            "{:?}",
+            ids(&out)
+        );
+    }
+}
+
+#[test]
+fn flow_continues_from_the_anchor() {
+    // rank 0 is Jazz, rank 1 Metal; the track just played (5) is Metal
+    let cat = genre_cat(&[(0, "Jazz"), (1, "Metal"), (2, "Jazz"), (3, "Metal"), (4, "Jazz"), (5, "Metal")]);
+    let picks: Vec<Suggestion> = (0..5).map(sugg).collect();
+    let out = sequence_for_flow(&cat, picks, Some(5), FLOW_WEIGHT);
+    assert_eq!(cat.tracks[out[0].track_id].genre, "Metal", "{:?}", ids(&out));
+}
+
+#[test]
+fn flow_keeps_every_pick_within_a_window_of_its_rank() {
+    // rank 0 is the odd one out; everything else flows from the anchor
+    let mut g: Vec<(usize, &str)> = vec![(0, "Jazz")];
+    g.extend((1..20).map(|i| (i, "Metal")));
+    g.push((20, "Metal")); // the anchor
+    let cat = genre_cat(&g);
+    let picks: Vec<Suggestion> = (0..20).map(sugg).collect();
+    let out = sequence_for_flow(&cat, picks, Some(20), 1.0);
+    for (pos, s) in out.iter().enumerate() {
+        assert!(pos < s.track_id + FLOW_WINDOW, "track {} moved to {pos}: {:?}", s.track_id, ids(&out));
+    }
+    let top = out.iter().position(|s| s.track_id == 0).unwrap();
+    assert!(top < FLOW_WINDOW, "the top pick stays near the front: {top}");
+    assert!(top > 0, "but the flow did move it off the anchor's genre");
+}
+
+#[test]
+fn the_track_shelf_is_sequenced_and_its_stretch_is_spread_through_it() {
+    // 12 upstream, equally affine apart from their genre, plus one played track
+    let mut specs: Vec<Spec> = Vec::new();
+    for i in 0..12 {
+        let g = if i % 2 == 0 { "Soul" } else { "Funk" };
+        specs.push((i + 1, g, g, "L", 2000, 300, false));
+    }
+    specs.push((0, "Soul", "Soul", "L", 2000, 300, true));
+    let cat = hand_catalog(&specs);
+    let history = vec![ev(12, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+    let at = |flow: f32, exploration: f32| {
+        let rec = Recommender::with_tuning(
+            &cat,
+            Tuning { flow, exploration_share: exploration, ..Tuning::default() },
+        );
+        rec.suggest_skipping(&cat, &profile, &history, 10, &empty_skip(), &empty_dismissed())
+    };
+    let plain = at(0.0, 0.5);
+    let flowing = at(1.0, 0.5);
+    let mut a = ids(&plain);
+    let mut b = ids(&flowing);
+    a.sort();
+    b.sort();
+    assert_eq!(a, b, "flow reorders, it does not choose");
+    let stretch_at: Vec<usize> = plain
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.reasons.contains(&Reason::StretchFromQobuzTrack))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(!stretch_at.is_empty(), "{plain:?}");
+    assert!(stretch_at[0] < plain.len() / 2, "the stretch is spread, not a block at the end: {stretch_at:?}");
+}
+
+// ── Review follow-ups (2026-12-14) ──────────────────────────────────────────
+
+/// A history made only of skips leaves the profile empty (skips are no
+/// positive evidence, and `is_empty` keeps its meaning), so the batch comes from
+/// the cold start. The cold start must still hear the skips: the tracks just
+/// skipped are not offered straight back, and their artist falls behind fresh
+/// ones — before this, the very tracks skipped led the next batch again by
+/// their catalogue popularity.
+#[test]
+fn a_history_of_only_skips_does_not_offer_the_skipped_tracks_back() {
+    // tracks 0..=3 by artist 0, 4..=9 by artists 1..=6; popularity 100..91
+    let mut specs: Vec<Spec> = Vec::new();
+    for i in 0..10usize {
+        let artist = if i < 4 { 0 } else { i - 3 };
+        specs.push((artist, "Pop", "Pop", "L", 2000, 200, false));
+    }
+    let mut cat = hand_catalog(&specs);
+    for (i, t) in cat.tracks.iter_mut().enumerate() {
+        t.plays = 100 - i as u32;
+    }
+    let history: Vec<PlayEvent> =
+        (0..3).map(|t| ev(t, 60, false, true, PlaySource::Suggestion)).collect();
+    let profile = TasteProfile::build_for(&cat, &history, None);
+    assert!(profile.is_empty(), "skips alone are no profile");
+    let rec = Recommender::new(&cat);
+    let out = rec.suggest_skipping(&cat, &profile, &history, 5, &empty_skip(), &empty_dismissed());
+    assert_eq!(ids(&out), vec![4, 5, 6, 7, 8], "no skipped track, no skipped artist: {out:?}");
+    // never handed over short: with nothing else left, the skipped come last
+    let all = rec.suggest_skipping(&cat, &profile, &history, 10, &empty_skip(), &empty_dismissed());
+    assert_eq!(all.len(), 10);
+    assert_eq!(&ids(&all)[7..], &[0, 1, 2], "{all:?}");
+}
+
+/// The flow's anchor is the track the person is listening on from: the newest
+/// row that is not a library seed and was not skipped (a skip is the person
+/// moving away from it). Rows of equal age — the desktop pushes every play of
+/// the running session with age 0 — go to the one appended last, the same tie
+/// rule as `listen::mark_outcome`.
+#[test]
+fn the_flow_anchor_is_the_newest_unskipped_play_and_ties_go_to_the_last_row() {
+    let seed = PlayEvent { source: PlaySource::LibrarySeed, ..ev(9, 0, false, false, PlaySource::Library) };
+    let history = vec![
+        ev(1, 0, true, false, PlaySource::Library),
+        ev(2, 0, true, false, PlaySource::Library),
+        ev(3, 0, false, true, PlaySource::Suggestion),
+        seed,
+        ev(4, 500, true, false, PlaySource::Library),
+        ev(99, 0, true, false, PlaySource::Library),
+    ];
+    assert_eq!(flow_anchor(&history, 10), Some(2));
+    assert_eq!(flow_anchor(&history[3..4], 10), None, "seeds are no anchor");
+    assert_eq!(flow_anchor(&history[2..3], 10), None, "a lone skip is no anchor");
 }

@@ -407,25 +407,17 @@ class Repository private constructor(private val ctx: Context) {
         val picks = library.songs.filterIndexed { i, _ -> i % step == 0 }.take(220)
         if (picks.isEmpty()) return
         val now = System.currentTimeMillis()
-        val rows = ArrayList<Triple<String, Long, Pair<Boolean, PlaySource>>>()
+        val rows = ArrayList<JSONObject>()
         for ((i, song) in picks.withIndex()) {
             // spread over the last month, so the 7-day recency clock in the
             // rating formula does not treat the whole library as "just played"
             val ageH = 12L + (i * 3L)
-            rows.add(Triple(song.qid, now - ageH * 3_600_000, false to PlaySource.LIBRARY_SEED))
+            rows.add(PlayLog.row(song.qid, now - ageH * 3_600_000, false, PlaySource.LIBRARY_SEED))
         }
-        for (o in real) {
-            rows.add(
-                Triple(
-                    o.optString("qid"),
-                    o.optLong("at", now),
-                    o.optBoolean("completed", true) to
-                        runCatching { PlaySource.valueOf(o.optString("source")) }
-                            .getOrDefault(PlaySource.LIBRARY)
-                )
-            )
-        }
-        store.saveHistory(rows)
+        // the person's own plays are kept whole — their `skipped` and
+        // `outcome` keys (2026-12-14) included — not rebuilt from three fields
+        rows.addAll(real)
+        store.saveHistoryRows(rows)
     }
 
     private fun readAsset(name: String): String? = try {
@@ -461,17 +453,8 @@ class Repository private constructor(private val ctx: Context) {
         for (o in rows) {
             val qid = o.optString("qid")
             val song = catalog.byQid(qid) ?: continue
-            val at = o.optLong("at", now)
-            val source = runCatching { PlaySource.valueOf(o.optString("source")) }
-                .getOrDefault(PlaySource.LIBRARY)
-            out.add(
-                PlayEvent(
-                    songId = song.id,
-                    ageS = ((now - at) / 1000).coerceAtLeast(0),
-                    completed = o.optBoolean("completed", true),
-                    source = source
-                )
-            )
+            // skipped, and the local hour the play began at (2026-12-14)
+            out.add(PlayLog.toEvent(o, song.id, now))
         }
         // newest first, as the original's `ORDER BY pt.played_at DESC`
         history = out.sortedBy { it.ageS }
@@ -660,38 +643,92 @@ class Repository private constructor(private val ctx: Context) {
 
     // ── playing ──────────────────────────────────────────────────────────────
 
-    /** A play the engines can learn from. Library seeds are not plays. */
+    /** A play the engines can learn from. Library seeds are not plays.
+     *
+     *  The screens call this when they **start** a play (the For you page with
+     *  `SUGGESTION`, an album or a playlist with `LIBRARY`); the play's outcome
+     *  is written onto the same row when it ends ([recordListen]). A play
+     *  started from anything but a taste surface also ends the taste queue
+     *  ([noteTasteQueue]): what plays next is no longer the For you page. */
     fun recordPlay(qid: String, source: PlaySource, completed: Boolean) {
         if (qid.isBlank()) return
+        if (source != PlaySource.SUGGESTION) endTasteQueue()
         val now = System.currentTimeMillis()
         val rows = store.loadHistory().toMutableList()
-        rows.add(
-            JSONObject()
-                .put("qid", qid)
-                .put("at", now)
-                .put("completed", completed)
-                .put("source", source.name)
-        )
+        rows.add(PlayLog.row(qid, now, completed, source))
+        saveAndRank(rows)
+    }
+
+    /** Keep the log bounded and re-rank. Rows are written whole, so a row's
+     *  `skipped` and `outcome` survive every rewrite. */
+    private fun saveAndRank(rows: List<JSONObject>) {
         // keep the log bounded: the rating pass reads 250 rows at a time, and
         // nothing older than a year can change a suggestion
-        val trimmed = rows.takeLast(2000)
-        val arr = ArrayList<Triple<String, Long, Pair<Boolean, PlaySource>>>()
-        for (o in trimmed) {
-            arr.add(
-                Triple(
-                    o.optString("qid"),
-                    o.optLong("at", now),
-                    o.optBoolean("completed", true) to
-                        runCatching { PlaySource.valueOf(o.optString("source")) }
-                            .getOrDefault(PlaySource.LIBRARY)
-                )
-            )
-        }
-        store.saveHistory(arr)
+        store.saveHistoryRows(rows.takeLast(2000))
         synchronized(lock) {
             loadHistory()
             rankNow()
         }
+    }
+
+    /**
+     * The tracks most recently queued from a **taste surface** (the For you
+     * page, Autoplay, the album shelf, a whole release offered as a pick), by
+     * Qobuz id. A play of one of them that ends is logged with
+     * `PlaySource.SUGGESTION`, not `LIBRARY` — only the first track of such a
+     * queue used to get a `SUGGESTION` row, and the rest counted as library
+     * plays, so the engine could not see the taste playlist being played (the
+     * person's goal of 2026-12-14: "the taste playlists played as often as
+     * possible"). Bounded to the last [TASTE_QUEUE_CAP] ids.
+     */
+    private val tasteQueue = LinkedHashSet<String>()
+
+    /** A queue that is not a taste surface's starts (a library row, an album,
+     *  a playlist, a station, the car's other shelves): the taste queue ends,
+     *  so a later play of one of its tracks from the library is a `LIBRARY`
+     *  play. Review of 2026-12-14: only `recordPlay` cleared it, and the common
+     *  library paths (`AppModel.playSong`, `playList`, the car's shelves) never
+     *  call that, so a library track that had once been on a For you page was
+     *  logged as a taste-playlist play for as long as it stayed in the set. */
+    fun endTasteQueue() {
+        synchronized(tasteQueue) { tasteQueue.clear() }
+    }
+
+    /** Where a play of [qid] that starts *now* came from: `SUGGESTION` while
+     *  the track is in the taste queue, else `LIBRARY`. `PlaybackService` asks
+     *  this when an item **starts** and keeps the answer for that item's
+     *  outcome, so a new queue started meanwhile (which ends the taste queue
+     *  before the player moves on) cannot re-file the play that was running. */
+    fun sourceOf(qid: String): PlaySource =
+        if (synchronized(tasteQueue) { qid in tasteQueue }) PlaySource.SUGGESTION else PlaySource.LIBRARY
+
+    /** The screens call this with every track they queue from a taste surface. */
+    fun noteTasteQueue(qids: Collection<String>) {
+        synchronized(tasteQueue) {
+            for (q in qids) {
+                tasteQueue.remove(q)
+                tasteQueue.add(q)
+            }
+            while (tasteQueue.size > TASTE_QUEUE_CAP) tasteQueue.remove(tasteQueue.first())
+        }
+    }
+
+    /**
+     * A play ended: [listenedS] seconds were heard of a [durationS]-second
+     * track (0 = unknown). `PlaybackService` calls this when the player moves
+     * on, reaches the end of the queue, or stops. The shared engine's rule
+     * ([com.resonance.music.taste.classifyListen]) says completed, partial or
+     * skipped, and [PlayLog.recordOutcome] writes it onto the play's start row
+     * or a row of its own. A skip then pushes the track, its artist and its
+     * genre down the next batch. [source] is where the play came from, as
+     * [sourceOf] said when it started (the service keeps that); it defaults to
+     * asking now.
+     */
+    fun recordListen(qid: String, listenedS: Int, durationS: Int, source: PlaySource = sourceOf(qid)) {
+        if (qid.isBlank()) return
+        val rows = store.loadHistory().toMutableList()
+        PlayLog.recordOutcome(rows, qid, listenedS, durationS, System.currentTimeMillis(), source)
+        saveAndRank(rows)
     }
 
     /** Signed, direct CDN URL for one track (the same `track/getFileUrl` the
@@ -1290,6 +1327,11 @@ class Repository private constructor(private val ctx: Context) {
 
     companion object {
         @Volatile private var instance: Repository? = null
+
+        /** How many taste-queued track ids are remembered: two of the For you
+         *  playlist's pages (`SUGGESTION_LIMIT_MIX`), with room for an album
+         *  shelf queue behind them. This rebuild's own choice, estimated. */
+        const val TASTE_QUEUE_CAP = 500
 
         fun get(context: Context): Repository {
             instance?.let { return it }

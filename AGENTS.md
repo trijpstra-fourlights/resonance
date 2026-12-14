@@ -60,7 +60,7 @@ Run from the repo root:
 
 From the repo root, `target/release/resonance`:
 
-- General: `--version`, `--version-history`, `--feature-check`, `--version-check`, `--must-keep`, `--settings`, `--rating-settings`, `--cpu-info`.
+- General: `--version`, `--version-history`, `--feature-check`, `--version-check`, `--must-keep`, `--settings`, `--rating-settings`, `--cpu-info`, `--taste-stats` (skip/completion rates from the saved play log, by source and block of the day).
 - Screenshot: `--screenshot <file.png> --view <discover|search|for-you|quick-pick|queue|library|playlists|account|settings|about>` draws ~120 frames then exits.
 - Account-backed (uses the saved library): `--suggest-check [n]`, `--upstream-check`, `--search-check [q]`, `--media-check <track_id>`, `--stream <track_id> [5|6|7|27]`, `--qobuz-search <q>`, `--whoami`, `--audio-check`, `--login`, `--logout`.
 - The app has no catalogue of its own: without a signed-in account it shows only the sign-in gate.
