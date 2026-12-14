@@ -58,9 +58,7 @@ fun UpdatesCard(model: AppModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mayInstall = updater.mayInstallPackages() }
 
     CardBlock {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("App updates")
-            Spacer(Modifier.weight(1f))
+        SectionHeader("App updates") {
             Text("this copy $BUILD_VERSION", color = Palette.accentSoft, fontSize = 12.sp)
         }
         Spacer(Modifier.height(4.dp))

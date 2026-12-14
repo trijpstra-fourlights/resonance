@@ -1295,6 +1295,46 @@ mod tests {
         assert_eq!(Scene::parse("nope"), None);
     }
 
+    /// The scenes a quoted shell list in `scripts/desktop-shots.sh` names, e.g.
+    /// `WIDE="discover search …"`.
+    fn shot_list(script: &str, var: &str) -> Vec<String> {
+        let prefix = format!("{var}=\"");
+        let line = script
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("scripts/desktop-shots.sh has no {var}=\"…\" line"));
+        let rest = &line[prefix.len()..];
+        let end = rest.find('"').unwrap_or_else(|| panic!("{var}=\"…\" is not closed on its line"));
+        rest[..end].split_whitespace().map(str::to_string).collect()
+    }
+
+    /// `scripts/desktop-shots.sh` keeps its own list of shots. Every scene the
+    /// fixture can open is drawn at the window's default size, so a new scene
+    /// cannot be added here and silently left out of the screenshot baseline;
+    /// and the script names no scene the fixture does not know.
+    #[test]
+    fn the_desktop_shots_script_draws_every_scene() {
+        let script = include_str!("../scripts/desktop-shots.sh");
+        let wide = shot_list(script, "WIDE");
+        let narrow = shot_list(script, "NARROW");
+        let missing: Vec<&str> = SCENE_NAMES
+            .iter()
+            .copied()
+            .filter(|s| !wide.iter().any(|w| w == s))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "scripts/desktop-shots.sh does not draw these scenes at 1440x900 (add them to WIDE): {missing:?}"
+        );
+        for s in wide.iter().chain(narrow.iter()) {
+            assert!(Scene::parse(s).is_some(), "scripts/desktop-shots.sh names an unknown scene: {s}");
+        }
+        let mut unique = wide.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), wide.len(), "WIDE names a scene twice: {wide:?}");
+    }
+
     #[test]
     fn track_refs_and_ids_round_trip() {
         let w = sample();

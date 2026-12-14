@@ -17,6 +17,7 @@ import com.resonance.music.data.Repository
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.ui.AppModel
 import com.resonance.music.update.Updater
+import kotlinx.coroutines.sync.Mutex
 import org.junit.rules.ExternalResource
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -44,20 +45,35 @@ object ScreenshotHarness {
      *  a pull request, small enough to keep a baseline set in the repository. */
     private val options = RoborazziOptions(recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5))
 
-    /** The same, for a screen that prints the wall-clock time (the updates
-     *  card's "next automatic check after HH:mm"): a verify tolerates the few
-     *  pixels of those digits changing between runs. */
-    private val clockOptions = options.copy(
-        compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.002f)
-    )
-
     /** Write the whole compose root as `<shotsDir>/<name>.png`. */
-    fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>.shoot(
-        name: String,
-        showsClock: Boolean = false
-    ) {
+    fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>.shoot(name: String) {
         waitForIdle()
-        onRoot().captureRoboImage("$shotsDir/$name.png", if (showsClock) clockOptions else options)
+        onRoot().captureRoboImage("$shotsDir/$name.png", options)
+    }
+
+    /**
+     * Keeps the self-updater from asking GitHub while a scene is drawn. Opening
+     * Settings is one of the updater's doors (`Updater.request`); left alone, a
+     * check from a scene goes out to the real api.github.com on its own thread,
+     * and whether the updates card shows "Not checked yet", "Asking GitHub…" or
+     * a refusal depends on the network and on the moment the shot is taken.
+     *
+     * The updater runs one check at a time and a door knocked while one runs
+     * does nothing ("never twice at once", `Updater.check`). Holding that lock
+     * is exactly that state: every door returns at once and the card shows
+     * what is stored — nothing, on a fresh install. The app itself is not
+     * changed.
+     */
+    fun holdUpdaterChecks(app: Application) {
+        val updater = Updater.get(app)
+        val lock = Updater::class.java.getDeclaredField("running")
+            .apply { isAccessible = true }
+            .get(updater) as Mutex
+        val deadline = System.currentTimeMillis() + 20_000
+        while (!lock.tryLock()) {
+            check(System.currentTimeMillis() < deadline) { "the updater kept its check lock" }
+            Thread.sleep(5)
+        }
     }
 
     /** Write the whole screen as `<shotsDir>/<name>.png`, every window on it:

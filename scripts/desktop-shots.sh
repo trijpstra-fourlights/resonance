@@ -27,8 +27,11 @@
 # glow (OpenGL) backend on Mesa's llvmpipe software rasteriser; no GPU needed.
 #
 # Works from any checkout or git worktree. It builds `cargo build --release`
-# itself (into $CARGO_TARGET_DIR when set, so worktrees can share one build) —
-# or set RESONANCE_BIN to a binary to skip the build. Runs are serialised
+# itself (into $CARGO_TARGET_DIR when set, else the checkout's target/) — or set
+# RESONANCE_BIN to a binary to skip the build. Give every worktree its own
+# CARGO_TARGET_DIR: a target folder holds one release/resonance, whichever
+# worktree built last, and cargo can report it as up to date for another
+# worktree, so the shots then show the other branch's screens. Runs are serialised
 # machine-wide with flock, because every run uses the same two folders: the
 # binary is copied to /tmp/resonance-desktop-shots/ and the sample account's
 # working folder is /tmp/resonance-fixture/ (both paths are drawn on the About
@@ -56,8 +59,12 @@ esac
 shift
 
 # Every shot: scene, optionally @WxH. 1440x900 is the window's default size,
-# 900x600 its smallest.
-WIDE="discover discover-idle search search-results for-you quick-pick queue queue-clear-confirm library album artist remote-album remote-artist row-menu playlists account settings about signed-out"
+# 900x600 its smallest. WIDE names every scene the fixture can open
+# (SCENE_NAMES in src/fixture.rs, also listed by `resonance --help`): the unit
+# test fixture::tests::the_desktop_shots_script_draws_every_scene fails when one
+# is missing, and record/verify/compare report a scene the binary knows that is
+# not drawn here.
+WIDE="discover discover-idle search search-results search-no-results search-filtered-out for-you quick-pick queue queue-clear-confirm queue-empty queue-end library album artist remote-album remote-album-error remote-artist remote-artist-error row-menu playlists account settings about signed-out"
 NARROW="discover search-results for-you queue library album artist account"
 
 shots() {
@@ -126,6 +133,20 @@ else
     BIN="${CARGO_TARGET_DIR:-$ROOT/target}/release/resonance"
 fi
 [ -x "$BIN" ] || { echo "desktop-shots: no binary at $BIN" >&2; exit 1; }
+
+# The scenes this binary can open (its --help line for --scene) that no shot
+# draws: a scene added to src/fixture.rs but not to WIDE above.
+UNSHOT=
+for scene in $("$BIN" --help 2>/dev/null |
+    sed -n 's/.*--scene <name>.*the state to open in: //p' | tr ',' ' '); do
+    case " $WIDE " in
+        *" $scene "*) ;;
+        *) UNSHOT="$UNSHOT $scene" ;;
+    esac
+done
+if [ -n "$UNSHOT" ]; then
+    echo "desktop-shots: $BIN can open scenes this script does not draw (add them to WIDE):$UNSHOT" >&2
+fi
 
 STAGE=/tmp/resonance-desktop-shots
 mkdir -p "$STAGE"
@@ -249,6 +270,11 @@ for f in "$DIR"/*.png; do
     case "$b" in *_diff.png) continue ;; esac
     shots | while read -r s; do [ "$(file_of "$s")" = "$b" ] && echo yes; done | grep -q yes ||
         echo "EXTRA    $b (in $DIR, not a shot any more)"
+done
+
+for scene in $UNSHOT; do
+    echo "UNSHOT   $scene (the binary opens it; no shot draws it)"
+    status=1
 done
 
 echo "desktop-shots: fresh shots in $OUT" >&2

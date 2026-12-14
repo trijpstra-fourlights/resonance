@@ -94,7 +94,8 @@ PATH="$HELPER_PATH$PATH" \
     cargo build --release --target "$TARGET" "$@"
 
 mkdir -p dist
-cp "target/$TARGET/release/resonance.exe" dist/resonance.exe
+# Cargo wrote it into $CARGO_TARGET_DIR when that is set, ./target otherwise.
+cp "${CARGO_TARGET_DIR:-target}/$TARGET/release/resonance.exe" dist/resonance.exe
 echo
 echo "done: dist/resonance.exe"
 echo "Copy that one file to the Windows computer and run it. To check the copy:"

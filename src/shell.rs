@@ -1,6 +1,36 @@
 //! The window's frame: the side bar's menu, the player bar's layout and
-//! controls, and the small shared pieces they are drawn with (a menu row, a
-//! link, the seek bar, the focus ring).
+//! controls, and the small shared pieces every screen is drawn with (a menu
+//! row, a link, the seek bar, the section headers, the empty state, the
+//! primary button, the status tone).
+//!
+//! # One system for the screens
+//!
+//! Each screen used to carry its own copy of these parts. They are one set
+//! now, and a screen picks the part by the role it plays:
+//!
+//! * **Section headers**: one style for every list, and a second, deliberate
+//!   level for the parts of a long page.
+//!   - [`section_header`]: the header over a list or a group of rows or
+//!     settings — the queue's UPCOMING, the Library's SAVED TRACKS, the
+//!     search groups, an artist's RELEASES, About's and Settings' groups.
+//!     Bold, the section size, upper case, with the row count after it as a
+//!     plain dim number (no parentheses) when there is one.
+//!   - [`page_section`]: a part of a long page that carries its own buttons
+//!     and caption — a Discover shelf ("Your taste (from your Qobuz library
+//!     and plays)"), a For you section. The same bold face, in the words' own
+//!     case, under a hairline (`section_break` in `app.rs`): it names a shelf
+//!     to browse, not a list to read down.
+//!   - [`group_caption`] is the small caption inside a card or the side bar
+//!     ("YOUR TASTE", "OTHER WAYS TO SIGN IN"); it heads a few lines, not a
+//!     list.
+//! * **Empty and error states**: [`empty_state`], a card with an optional
+//!   title, its text, and the buttons its words point to.
+//! * **Widths**: lists end at `theme::LIST_MAX_W`, forms and running text at
+//!   `theme::CONTENT_MAX`.
+//! * **Small accent text** is `theme::ACCENT_TEXT`; `ACCENT` is for fills,
+//!   bars and large marks only.
+//! * **The focus ring** is `theme::focus_ring`; the contrast check is
+//!   `theme::contrast_ratio`.
 
 
 use crate::app::{View, ACCENT, LINE, TEXT, TEXT_DIM};
@@ -140,8 +170,9 @@ pub fn nav_item(ui: &mut egui::Ui, item: &NavItem, selected: bool) -> egui::Resp
 /// `width` (at least as wide as its words when it does not wrap), a fill on
 /// hover and while focused, a ring while focused. egui's frameless button
 /// draws neither, so a row menu used to give no sign of which entry the
-/// pointer or the keyboard was on.
-pub fn row_button(
+/// pointer or the keyboard was on. (Not a track row's ▶ or ⋮: those are
+/// `app::row_play_mark` and `app::row_menu_button`.)
+pub fn menu_row(
     ui: &mut egui::Ui,
     text: impl Into<egui::WidgetText>,
     width: f32,
@@ -203,14 +234,230 @@ pub fn link(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A small caption over a group in the side bar ("YOUR TASTE", "RECENT
-/// SEARCHES"): one size and colour for all of them.
-pub fn group_caption(ui: &mut egui::Ui, text: impl Into<String>) {
-    ui.label(
-        egui::RichText::new(text)
-            .size(theme::SIZE_SMALL)
-            .color(TEXT_DIM),
-    );
+/// The small caption over a few lines inside a card or the side bar ("YOUR
+/// TASTE", "RECENT SEARCHES", "OTHER WAYS TO SIGN IN"): one face, size and
+/// colour for all of them, below a [`section_header`].
+pub fn group_caption(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+    ui.label(group_caption_text(text))
+}
+
+/// The words of a [`group_caption`], for a caller that places them itself.
+pub fn group_caption_text(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text)
+        .family(theme::bold())
+        .size(theme::SIZE_CAPTION)
+        .color(TEXT_DIM)
+}
+
+// ---------------------------------------------------------------------------
+// Section headers
+// ---------------------------------------------------------------------------
+
+/// The bold section face both header levels are set in.
+fn section_face(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text)
+        .family(theme::bold())
+        .size(theme::SIZE_SECTION)
+        .color(TEXT)
+}
+
+/// A page section's title (a Discover shelf, a For you section), in the
+/// words' own case. Its buttons and caption are the caller's.
+pub fn page_section(text: &str) -> egui::RichText {
+    section_face(text)
+}
+
+/// What a [`section_header`] prints: the title in upper case and the count,
+/// when there is one, as a plain number.
+pub fn section_header_words(title: &str, count: Option<usize>) -> (String, Option<String>) {
+    (title.to_uppercase(), count.map(|n| n.to_string()))
+}
+
+/// The header over a list or a group: "UPCOMING 5", "SAVED TRACKS 18",
+/// "RELEASES 1", "VERSION". Returns the title's response, so a caller
+/// can add a tooltip.
+pub fn section_header(ui: &mut egui::Ui, title: &str, count: Option<usize>) -> egui::Response {
+    section_header_with(ui, title, count, |_| ()).0
+}
+
+/// [`section_header`] with more on the same line after the count (a "Show
+/// all" button, a quieter note), drawn by `extra`.
+pub fn section_header_with<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    count: Option<usize>,
+    extra: impl FnOnce(&mut egui::Ui) -> R,
+) -> (egui::Response, R) {
+    let (words, count) = section_header_words(title, count);
+    ui.horizontal_wrapped(|ui| {
+        let resp = ui.label(section_face(words));
+        if let Some(n) = count {
+            ui.label(
+                egui::RichText::new(n)
+                    .size(theme::SIZE_CAPTION)
+                    .color(TEXT_DIM),
+            );
+        }
+        (resp, extra(ui))
+    })
+    .inner
+}
+
+// ---------------------------------------------------------------------------
+// Empty and error states
+// ---------------------------------------------------------------------------
+
+/// What an [`empty_state`] answered: one response per action button, in the
+/// order they were given.
+pub struct EmptyState {
+    pub actions: Vec<egui::Response>,
+}
+
+impl EmptyState {
+    /// The index of the action pressed this frame.
+    pub fn pressed(&self) -> Option<usize> {
+        self.actions.iter().position(|r| r.clicked())
+    }
+}
+
+/// How an empty state's text reads: plain, or a failure (the error colour and
+/// a "⚠ " in front, so it does not rest on colour alone).
+pub struct EmptyLook<'a> {
+    /// A short line above the text ("Nothing here yet."); `None` for a note
+    /// that is one sentence.
+    pub title: Option<&'a str>,
+    pub tone: StatusTone,
+    /// A mark drawn left of the words (the queue's list-and-play mark).
+    pub mark: Option<&'a dyn Fn(&mut egui::Ui)>,
+}
+
+impl Default for EmptyLook<'_> {
+    fn default() -> Self {
+        EmptyLook { title: None, tone: StatusTone::Info, mark: None }
+    }
+}
+
+/// A space with nothing to show yet, or a fetch that failed: one card (the
+/// panel fill, the small radius, the card padding), the same on every screen,
+/// up to `width` wide (at most `theme::LIST_MAX_W`), with the buttons its
+/// words point to under them. `actions` are (words, tooltip).
+pub fn empty_state(
+    ui: &mut egui::Ui,
+    look: EmptyLook<'_>,
+    text: &str,
+    actions: &[(&str, &str)],
+    width: f32,
+) -> EmptyState {
+    let width = width.min(ui.available_width()).min(theme::LIST_MAX_W);
+    let mut out = Vec::new();
+    theme::card_frame().show(ui, |ui| {
+        ui.set_width((width - 2.0 * theme::CARD_PADDING).max(120.0));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::CARD_PADDING;
+            if let Some(mark) = look.mark {
+                mark(ui);
+            }
+            ui.vertical(|ui| {
+                if let Some(title) = look.title {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(title)
+                                .size(theme::SIZE_ROW_TITLE)
+                                .color(TEXT),
+                        )
+                        .wrap(),
+                    );
+                }
+                let colour = match look.tone {
+                    StatusTone::Info => TEXT_DIM,
+                    StatusTone::Failed => theme::ERROR_TEXT,
+                };
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("{}{text}", look.tone.prefix()))
+                            .size(theme::SIZE_BODY)
+                            .color(colour),
+                    )
+                    .wrap(),
+                );
+                if !actions.is_empty() {
+                    ui.add_space(theme::GAP_M);
+                    ui.horizontal_wrapped(|ui| {
+                        for (label, hover) in actions {
+                            let r = ui.button(*label);
+                            out.push(if hover.is_empty() { r } else { r.on_hover_text(*hover) });
+                        }
+                    });
+                }
+            });
+        });
+    });
+    EmptyState { actions: out }
+}
+
+// ---------------------------------------------------------------------------
+// The primary button
+// ---------------------------------------------------------------------------
+
+/// The one button a page or a form leads with ("Play album", "Sign in with
+/// Qobuz"), filled in the accent blue with white text (4.6:1), lighter under
+/// the pointer and darker while pressed, so the first thing to do on the
+/// screen is the first thing seen.
+pub fn primary_button(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
+    primary_button_min(ui, text, size, egui::Vec2::ZERO)
+}
+
+/// [`primary_button`] at least `min` large (a page's button bar is 30 points
+/// high).
+pub fn primary_button_min(
+    ui: &mut egui::Ui,
+    text: &str,
+    size: f32,
+    min: egui::Vec2,
+) -> egui::Response {
+    ui.scope(|ui| {
+        primary_visuals(ui);
+        ui.add(
+            egui::Button::new(egui::RichText::new(text).size(size).color(egui::Color32::WHITE))
+                .min_size(min),
+        )
+    })
+    .inner
+}
+
+/// The same, at a fixed size (the gate's wide sign-in button).
+pub fn primary_button_sized(
+    ui: &mut egui::Ui,
+    size: [f32; 2],
+    text: &str,
+    text_size: f32,
+) -> egui::Response {
+    ui.scope(|ui| {
+        primary_visuals(ui);
+        ui.add_sized(
+            size,
+            egui::Button::new(
+                egui::RichText::new(text).size(text_size).color(egui::Color32::WHITE),
+            ),
+        )
+    })
+    .inner
+}
+
+fn primary_visuals(ui: &mut egui::Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    w.inactive.weak_bg_fill = ACCENT;
+    w.inactive.bg_fill = ACCENT;
+    w.hovered.weak_bg_fill = lighten(ACCENT, 0.12);
+    w.hovered.bg_fill = lighten(ACCENT, 0.12);
+    w.active.weak_bg_fill = ACCENT.gamma_multiply(0.8);
+    w.active.bg_fill = ACCENT.gamma_multiply(0.8);
+}
+
+/// `c` moved `by` of the way to white.
+pub fn lighten(c: egui::Color32, by: f32) -> egui::Color32 {
+    let up = |v: u8| (v as f32 + (255.0 - v as f32) * by).round() as u8;
+    egui::Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
 }
 
 // ---------------------------------------------------------------------------
@@ -384,20 +631,45 @@ pub fn level_bar(
     (resp, input)
 }
 
-/// How a status line reads: plain news, or a problem the person should see.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a status line or a note reads: information (or something that worked),
+/// or a failure the person should see. The player's status line, the account
+/// and Settings notes and the empty states all use this one tone. (The live
+/// search line has a third state, "asking", and its own `SearchActivity`.)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusTone {
-    News,
-    Problem,
+    #[default]
+    Info,
+    Failed,
+}
+
+impl StatusTone {
+    /// The colour of a note in this tone on the account and Settings screens:
+    /// the small accent text, or the error colour. The player's status line
+    /// writes information in the dim text colour instead (`status_line`).
+    pub fn colour(self) -> egui::Color32 {
+        match self {
+            StatusTone::Info => theme::ACCENT_TEXT,
+            StatusTone::Failed => theme::ERROR_TEXT,
+        }
+    }
+
+    /// A short mark in front of a failure, so the state does not rest on
+    /// colour alone (WCAG 1.4.1).
+    pub fn prefix(self) -> &'static str {
+        match self {
+            StatusTone::Info => "",
+            StatusTone::Failed => "⚠ ",
+        }
+    }
 }
 
 /// Whether the status line reports a failure: no sound, or an album or artist
 /// fetch that failed.
 pub fn status_tone(line: &str) -> StatusTone {
     if line.starts_with("no sound") || line.contains(" failed: ") {
-        StatusTone::Problem
+        StatusTone::Failed
     } else {
-        StatusTone::News
+        StatusTone::Info
     }
 }
 
@@ -408,8 +680,8 @@ pub fn status_line(ui: &mut egui::Ui, line: &str, width: f32) {
         return;
     }
     let colour = match status_tone(line) {
-        StatusTone::Problem => theme::ERROR_TEXT,
-        StatusTone::News => TEXT_DIM,
+        StatusTone::Failed => theme::ERROR_TEXT,
+        StatusTone::Info => TEXT_DIM,
     };
     let mut job = egui::text::LayoutJob::single_section(
         line.to_string(),
@@ -561,16 +833,107 @@ mod tests {
         assert_eq!(seek_fraction(5.0, 0), 0.0);
     }
 
+    /// One list-header style everywhere: the title in upper case, the count
+    /// as a plain number after it (no parentheses), none when there is none.
+    #[test]
+    fn a_section_header_is_the_title_in_capitals_and_a_plain_count() {
+        assert_eq!(
+            section_header_words("Saved tracks", Some(18)),
+            ("SAVED TRACKS".to_string(), Some("18".to_string()))
+        );
+        assert_eq!(section_header_words("UPCOMING", Some(0)).1.as_deref(), Some("0"));
+        assert_eq!(section_header_words("VERSION", None), ("VERSION".to_string(), None));
+        assert_eq!(section_header_words("Releases", Some(1)).0, "RELEASES");
+    }
+
+    /// Draw `draw` for three passes with a click at `at` (move, press, let go)
+    /// in an 800×400 window; returns what the last pass answered.
+    fn click_at<R>(at: Option<egui::Pos2>, mut draw: impl FnMut(&mut egui::Ui) -> R) -> R {
+        let ctx = egui::Context::default();
+        let mut last = None;
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let passes: Vec<Vec<egui::Event>> = match at {
+            Some(p) => vec![vec![], vec![egui::Event::PointerMoved(p)], vec![press(p, true)], vec![press(p, false)]],
+            None => vec![vec![]],
+        };
+        for (n, events) in passes.into_iter().enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 400.0))),
+                time: Some(n as f64 / 60.0),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| last = Some(draw(ui)));
+            });
+        }
+        last.unwrap()
+    }
+
+    /// The empty state keeps every button its words point to, in order, and
+    /// says which one was pressed; it never grows past the list width.
+    #[test]
+    fn an_empty_state_keeps_its_actions_and_answers_the_one_pressed() {
+        let actions = [("Browse Discover", "its shelves"), ("Open Library", "")];
+        let draw = |ui: &mut egui::Ui| {
+            let out = empty_state(
+                ui,
+                EmptyLook { title: Some("Nothing here yet."), ..Default::default() },
+                "Nothing else is queued up",
+                &actions,
+                5000.0,
+            );
+            (out.actions.iter().map(|r| r.rect).collect::<Vec<_>>(), out.pressed())
+        };
+        let (rects, pressed) = click_at(None, draw);
+        assert_eq!(rects.len(), 2, "every action is drawn");
+        assert_eq!(pressed, None);
+        assert!(rects[0].right() < rects[1].left(), "in the order given");
+        assert!(rects[1].right() <= theme::LIST_MAX_W + 20.0);
+        let (_, pressed) = click_at(Some(rects[1].center()), draw);
+        assert_eq!(pressed, Some(1));
+        let (_, pressed) = click_at(Some(rects[0].center()), draw);
+        assert_eq!(pressed, Some(0));
+        // No actions: nothing to press.
+        let none = click_at(None, |ui| {
+            empty_state(ui, EmptyLook::default(), "no playlists on the account", &[], 600.0)
+                .pressed()
+        });
+        assert_eq!(none, None);
+    }
+
+    /// A failure in an empty state says so in words, not by colour alone.
+    #[test]
+    fn a_failed_tone_says_so_in_words() {
+        assert!(!StatusTone::Failed.prefix().is_empty());
+        assert!(StatusTone::Info.prefix().is_empty());
+        assert_eq!(StatusTone::Failed.colour(), theme::ERROR_TEXT);
+        assert_eq!(StatusTone::Info.colour(), theme::ACCENT_TEXT);
+        assert_eq!(StatusTone::default(), StatusTone::Info);
+    }
+
+    /// The primary button's white words read on its fill.
+    #[test]
+    fn the_primary_button_is_readable() {
+        assert!(theme::contrast_ratio(egui::Color32::WHITE, ACCENT) >= 4.5);
+        assert!(theme::contrast_ratio(egui::Color32::WHITE, lighten(ACCENT, 0.12)) >= 3.0);
+    }
+
     /// A status line that says the sound failed reads as a failure; the rest
     /// is plain news.
     #[test]
     fn a_failure_on_the_status_line_is_told_apart_from_news() {
-        assert_eq!(status_tone("no sound — the audio output is gone"), StatusTone::Problem);
-        assert_eq!(status_tone("album/get failed: timeout"), StatusTone::Problem);
-        assert_eq!(status_tone("artist/get failed: 404"), StatusTone::Problem);
-        assert_eq!(status_tone("Added to queue."), StatusTone::News);
-        assert_eq!(status_tone("track finished — Nothing else is queued up"), StatusTone::News);
-        assert_eq!(status_tone(""), StatusTone::News);
+        assert_eq!(status_tone("no sound — the audio output is gone"), StatusTone::Failed);
+        assert_eq!(status_tone("album/get failed: timeout"), StatusTone::Failed);
+        assert_eq!(status_tone("artist/get failed: 404"), StatusTone::Failed);
+        assert_eq!(status_tone("Added to queue."), StatusTone::Info);
+        assert_eq!(status_tone("track finished — Nothing else is queued up"), StatusTone::Info);
+        assert_eq!(status_tone(""), StatusTone::Info);
     }
 
     /// A screen reader turns a slider up and down with AccessKit's Increment
