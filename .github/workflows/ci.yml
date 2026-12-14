@@ -34,6 +34,9 @@ jobs:
       - name: Test the release scripts
         run: sh scripts/test-dev-version.sh
 
+      - name: Test where build-all.sh reads the build back from
+        run: sh scripts/test-build-all.sh
+
       - name: Unit tests
         run: cargo test --workspace
 

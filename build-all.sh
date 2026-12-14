@@ -90,6 +90,13 @@ android_gradle="android/app/build.gradle.kts"
 # check that reads the phone's files back and the number it reads live in the
 # same source: `resonance --version-check`.
 rust_version_rs="src/version.rs"
+# Where `cargo build --release` puts the desktop program: cargo writes into
+# $CARGO_TARGET_DIR when it is set (a relative one counts from here, the folder
+# cargo runs in) and into ./target otherwise. Every step below reads the program
+# back from that same folder, so a git worktree with its own CARGO_TARGET_DIR
+# has its own fresh build checked, not whatever ./target happens to hold.
+target_dir="${CARGO_TARGET_DIR:-./target}"
+desktop_bin="$target_dir/release/resonance"
 
 version() {
     # the version the desktop source states, which every other copy must match
@@ -148,7 +155,13 @@ parity_check() {
     echo
     echo "── every copy's version and features, checked before anything is built"
     cargo build --release --quiet
-    if ./target/release/resonance --feature-check > /tmp/resonance-feature-check.txt 2>&1; then
+    if [ ! -x "$desktop_bin" ]; then
+        echo "no desktop binary at $desktop_bin after \`cargo build --release\`." >&2
+        echo "cargo builds into \$CARGO_TARGET_DIR when it is set (now: ${CARGO_TARGET_DIR:-unset})" >&2
+        echo "and into ./target otherwise; this script reads the binary back from the same place." >&2
+        exit 1
+    fi
+    if "$desktop_bin" --feature-check > /tmp/resonance-feature-check.txt 2>&1; then
         tail -2 /tmp/resonance-feature-check.txt
     else
         echo "FEATURE OR VERSION PARITY FAILED — nothing will be built until this is fixed:" >&2
@@ -166,9 +179,9 @@ report() {
     echo "════ every copy of Resonance, and the version each one really states ════"
     echo "the desktop program states $(version) (Cargo.toml) · the phone and car app states $(phone_version) (Version.kt)"
     echo
-    for f in target/release/resonance dist/resonance-baseline dist/resonance-v3 dist/resonance-v4; do
+    for f in "$desktop_bin" ./dist/resonance-baseline ./dist/resonance-v3 ./dist/resonance-v4; do
         if [ -x "$f" ]; then
-            printf '  %-28s %s\n' "$f" "$(./"$f" --version | head -1)"
+            printf '  %-28s %s\n' "${f#./}" "$("$f" --version | head -1)"
         fi
     done
     if [ -f dist/resonance.exe ]; then
@@ -192,10 +205,13 @@ report() {
     fi
     echo
     echo "── and what the program itself reads back out of every copy"
-    ./target/release/resonance --version-check || true
+    "$desktop_bin" --version-check || true
     echo
     echo "the exact path of every copy:"
-    echo "  $here/target/release/resonance"
+    case "$desktop_bin" in
+        /*) echo "  $desktop_bin" ;;
+        *) echo "  $here/${desktop_bin#./}" ;;
+    esac
     echo "  $here/dist/resonance-baseline"
     echo "  $here/dist/resonance-v3"
     echo "  $here/dist/resonance-v4"
@@ -206,7 +222,7 @@ report() {
 
 build_linux() {
     echo
-    echo "── the Linux program this computer runs (target/release/resonance)"
+    echo "── the Linux program this computer runs (${desktop_bin#./})"
     cargo build --release
 }
 
