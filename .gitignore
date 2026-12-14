@@ -22,6 +22,10 @@
 android/key.properties
 
 # Generated screenshots
+# (a failed `android/screenshots.sh verify|compare` leaves these beside the
+# checked-in UI-pass sets in docs/ui-pass)
+/docs/ui-pass/**/*_actual.png
+/docs/ui-pass/**/*_compare.png
 /shots/
 /app_shots/
 /android/app/shots/

@@ -1,0 +1,24 @@
+// Sends every Maven Central request to Google's mirror of Maven Central
+// (maven-central.storage-download.googleapis.com) instead.
+//
+// Opt-in, for machines where Maven Central answers Gradle with 429 Too Many
+// Requests on a cold cache (shared cloud egress): pass it as
+//   --init-script gradle/init/maven-central-mirror.gradle
+// or set MAVEN_CENTRAL_MIRROR=1 for ./screenshots.sh. Google Maven and the
+// Gradle Plugin Portal are left as they are.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def redirect = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+            repo.url = mirror
+        }
+    }
+}
+beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+}
+allprojects { project ->
+    redirect(project.buildscript.repositories)
+    redirect(project.repositories)
+}
