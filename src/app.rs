@@ -1,5 +1,6 @@
 //! The window and the screens.
 
+use crate::account_ui::{self, Tone};
 use crate::artwork::ArtworkCache;
 use crate::catalog::Catalog;
 use crate::handoff;
@@ -493,6 +494,8 @@ pub struct ResonanceApp {
     pub template_note: String,
     pub share_path: String,
     pub settings_status: String,
+    /// Whether `settings_status` reports a failure (drawn in the error colour).
+    pub settings_tone: crate::account_ui::Tone,
     pub open_album: Option<usize>,
     /// The artist whose page is open, if any (see `artist_page`).
     pub open_artist: Option<usize>,
@@ -564,6 +567,8 @@ pub struct ResonanceApp {
     pub handoff_port: u16,
     pub credentials: Option<qobuz::Credentials>,
     pub qobuz_note: String,
+    /// Whether `qobuz_note` reports a failure (drawn in the error colour).
+    pub qobuz_note_tone: crate::account_ui::Tone,
     pub token_input: String,
     /// The redirect address someone pasted instead of letting the loopback
     /// listener catch it.
@@ -757,6 +762,7 @@ impl ResonanceApp {
             template_note: String::new(),
             share_path: crate::settings::default_share_path(),
             settings_status: String::new(),
+            settings_tone: crate::account_ui::Tone::Info,
             open_album: None,
             open_artist: None,
             menu: None,
@@ -802,6 +808,7 @@ impl ResonanceApp {
             handoff_port: handoff::HANDOFF_PORT,
             credentials: None,
             qobuz_note: String::new(),
+            qobuz_note_tone: crate::account_ui::Tone::Info,
             token_input: String::new(),
             paste_url: String::new(),
             remote: None,
@@ -863,6 +870,7 @@ impl ResonanceApp {
                     app.qobuz_note = format!(
                         "the sign-in address this window was opened with did not finish the sign-in: {e}"
                     );
+                    app.qobuz_note_tone = crate::account_ui::Tone::Failed;
                     app.paste_url = address;
                     app.view = View::Account;
                 }
@@ -3378,8 +3386,10 @@ fn bar(ui: &mut egui::Ui, value: f32, max: f32, color: egui::Color32, x: f32) {
 }
 
 /// One labelled number on the Settings screen: the name on the left, a slider on
-/// the right. Returns true the frame the person moves it, so the caller can keep
-/// and apply the change.
+/// the right, and what the number does on the line under them (and on hover).
+/// Every name column is one width (`account_ui::weight_columns`), so the
+/// sliders start at the same x. Returns true the frame the person moves it, so
+/// the caller can keep and apply the change.
 fn tuning_slider(
     ui: &mut egui::Ui,
     label: &str,
@@ -3387,15 +3397,9 @@ fn tuning_slider(
     range: std::ops::RangeInclusive<f32>,
     hover: &str,
 ) -> bool {
-    ui.horizontal(|ui| {
-        ui.allocate_ui(egui::vec2(250.0, 18.0), |ui| {
-            ui.label(egui::RichText::new(label).size(11.5).color(TEXT));
-        });
+    tuning_row(ui, label, hover, |ui| {
         ui.add(egui::Slider::new(value, range).show_value(true))
-            .on_hover_text(hover)
     })
-    .inner
-    .changed()
 }
 
 /// The integer form of `tuning_slider`, for the per-artist ceilings.
@@ -3406,15 +3410,54 @@ fn tuning_count(
     range: std::ops::RangeInclusive<usize>,
     hover: &str,
 ) -> bool {
-    ui.horizontal(|ui| {
-        ui.allocate_ui(egui::vec2(250.0, 18.0), |ui| {
-            ui.label(egui::RichText::new(label).size(11.5).color(TEXT));
-        });
+    tuning_row(ui, label, hover, |ui| {
         ui.add(egui::Slider::new(value, range).show_value(true))
-            .on_hover_text(hover)
     })
-    .inner
-    .changed()
+}
+
+/// The row both of the above draw: a fixed-width name, the slider at the
+/// width the card allows, and the explanation under them.
+fn tuning_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    hover: &str,
+    slider: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> bool {
+    let full = ui.available_width();
+    let (label_w, slider_w) = crate::account_ui::weight_columns(full);
+    let changed = ui
+        .horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(label_w, 20.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(label_w);
+                    ui.label(
+                        egui::RichText::new(label)
+                            .size(theme::SIZE_LEAD)
+                            .color(TEXT),
+                    )
+                    .on_hover_text(hover);
+                },
+            );
+            ui.spacing_mut().slider_width = slider_w;
+            slider(ui).on_hover_text(hover)
+        })
+        .inner
+        .changed();
+    ui.scope(|ui| {
+        ui.set_width(full);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(hover)
+                    .size(crate::account_ui::HELP_SIZE)
+                    .color(TEXT_DIM),
+            )
+            .wrap(),
+        );
+    });
+    ui.add_space(theme::GAP_XS);
+    changed
 }
 
 /// The shape of a shelf that has not arrived yet: cover blocks and two text
@@ -4110,6 +4153,7 @@ impl ResonanceApp {
             )
         });
         let note = self.qobuz_note.clone();
+        let note_tone = self.qobuz_note_tone;
         let creds_state = match &self.credentials {
             Some(c) => format!(
                 "app_id {} · app_secret {} · signing key {} · private_key {}",
@@ -4150,7 +4194,7 @@ impl ResonanceApp {
                     );
                     ui.label(
                         egui::RichText::new("music discovery · a Qobuz client")
-                            .size(12.0)
+                            .size(theme::SIZE_BODY)
                             .color(TEXT_DIM),
                     );
                 });
@@ -4168,30 +4212,33 @@ impl ResonanceApp {
                                 .size(32.0)
                                 .color(TEXT),
                         );
-                        ui.add_space(8.0);
+                        ui.add_space(theme::GAP_M);
                         wrapped(ui,
                             "This app keeps no collection of its own. Your library, your playlists, the Qobuz catalogue, the suggestions and every stream URL come from your Qobuz account — so it does nothing until one is signed in.",
-                            13.0, TEXT_DIM, inner_w);
-                        ui.add_space(18.0);
+                            theme::SIZE_LEAD, TEXT_DIM, inner_w);
+                        ui.add_space(theme::GAP_SECTION);
                         egui::Frame::none()
                             .fill(PANEL)
-                            .rounding(egui::Rounding::same(8.0))
+                            .rounding(egui::Rounding::same(theme::RADIUS))
                             .inner_margin(egui::Margin::same(18.0))
                             .show(ui, |ui| {
-                                ui.set_max_width(inner_w);
+                                ui.set_width(inner_w);
                                 ui.vertical(|ui| {
+                                    // The one way most people sign in, first
+                                    // and filled; everything else is grouped
+                                    // under it as the alternatives it is.
                                     match &pending {
                                         Some((redirect, authorize, state)) => {
-                                            ui.label(egui::RichText::new("Waiting for Qobuz").size(15.0).strong().color(ACCENT));
+                                            ui.label(egui::RichText::new("Waiting for Qobuz").size(15.0).strong().color(account_ui::NOTE_TEXT));
                                             wrapped(ui,
                                                 "Finish signing in in the browser tab that just opened — Qobuz redirects straight back to the listener below, so nothing is copied by hand.",
-                                                11.5, TEXT_DIM, inner_w);
-                                            ui.label(egui::RichText::new(format!("redirect  {redirect}")).size(10.5).color(TEXT_DIM).monospace());
-                                            ui.label(egui::RichText::new(format!("state     {state}  (checked against the redirect)")).size(10.5).color(TEXT_DIM).monospace());
-                                            ui.label(egui::RichText::new(authorize).size(10.0).color(ACCENT_DIM).monospace());
-                                            ui.add_space(4.0);
+                                                account_ui::HELP_SIZE, TEXT_DIM, inner_w);
+                                            ui.label(egui::RichText::new(format!("redirect  {redirect}")).size(theme::SIZE_SMALL).color(TEXT_DIM).monospace());
+                                            ui.label(egui::RichText::new(format!("state     {state}  (checked against the redirect)")).size(theme::SIZE_SMALL).color(TEXT_DIM).monospace());
+                                            ui.label(egui::RichText::new(authorize).size(theme::SIZE_SMALL).color(account_ui::NOTE_TEXT).monospace());
+                                            ui.add_space(theme::GAP_XS);
                                             ui.horizontal(|ui| {
-                                                if ui.button("Open the sign-in page again").clicked() {
+                                                if account_ui::primary_button(ui, "Open the sign-in page again", theme::SIZE_LEAD).clicked() {
                                                     let _ = qobuz::open_in_browser(authorize);
                                                 }
                                                 if ui.button("Cancel").clicked() {
@@ -4200,94 +4247,110 @@ impl ResonanceApp {
                                             });
                                         }
                                         None => {
-                                            if ui
-                                                .add_sized(
-                                                    [inner_w * 0.72, 36.0],
-                                                    egui::Button::new(
-                                                        egui::RichText::new("Sign in with Qobuz (opens your browser)").size(14.0),
-                                                    ),
-                                                )
-                                                .clicked()
+                                            if account_ui::primary_button_sized(
+                                                ui,
+                                                [inner_w * 0.72, 40.0],
+                                                "Sign in with Qobuz (opens your browser)",
+                                                theme::SIZE_ROW_TITLE,
+                                            )
+                                            .clicked()
                                             {
                                                 flags.sign_in = true;
                                             }
                                         }
                                     }
-                                    ui.add_space(10.0);
+                                    // What the last attempt said, right under
+                                    // the button that most often caused it.
+                                    if !note.is_empty() {
+                                        ui.add_space(theme::GAP_S);
+                                        account_ui::status_line(ui, note_tone, &note, inner_w);
+                                    }
+                                    ui.add_space(theme::GAP_L);
+                                    ui.separator();
+                                    ui.add_space(theme::GAP_XS);
+                                    ui.label(account_ui::group_label("OTHER WAYS TO SIGN IN"));
+                                    ui.add_space(theme::GAP_S);
+
+                                    ui.label(account_ui::subheading("Paste the address the browser ended on"));
                                     wrapped(ui,
                                         "This works on every device — the browser hands Qobuz's answer straight back to the app (a loopback listener on a desktop, the resonance://oauth link on a phone). If you started the sign-in somewhere the browser cannot reach back from, copy the whole address it ends on (it carries the code) and paste it here:",
-                                        11.0, TEXT_DIM, inner_w);
+                                        account_ui::HELP_SIZE, TEXT_DIM, inner_w);
                                     ui.horizontal(|ui| {
-                                        ui.add(
+                                        let r = ui.add(
                                             egui::TextEdit::singleline(&mut paste_url)
                                                 .hint_text("http://127.0.0.1:43051/callback?code=…  or  resonance://oauth?code=…")
                                                 .desired_width((inner_w * 0.62).max(220.0)),
                                         );
-                                        if ui.button("Finish this sign-in").clicked() {
+                                        if ui.button("Finish this sign-in").clicked() || account_ui::submitted(ui, &r) {
                                             flags.paste_login = true;
                                         }
                                     });
-                                    ui.add_space(8.0);
+                                    ui.add_space(theme::GAP_L);
+                                    ui.label(account_ui::subheading("Paste a user_auth_token"));
                                     wrapped(ui,
                                         "Or paste a user_auth_token from a signed-in play.qobuz.com session (DevTools → Network → any api.json request → Request Headers → X-User-Auth-Token):",
-                                        11.0, TEXT_DIM, inner_w);
+                                        account_ui::HELP_SIZE, TEXT_DIM, inner_w);
                                     ui.horizontal(|ui| {
-                                        ui.add(
+                                        let r = ui.add(
                                             egui::TextEdit::singleline(&mut token_input)
                                                 .password(true)
                                                 .hint_text("X-User-Auth-Token")
                                                 .desired_width((inner_w * 0.5).max(180.0)),
                                         );
-                                        if ui.button("Use this token").clicked() {
+                                        if ui.button("Use this token").clicked() || account_ui::submitted(ui, &r) {
                                             flags.use_token = true;
                                         }
                                     });
-                                    ui.add_space(8.0);
+                                    ui.add_space(theme::GAP_L);
+                                    ui.label(account_ui::subheading("Email and password"));
                                     wrapped(ui,
                                         "Or sign in with your Qobuz email and password — the OAuth2 password grant (oauth2/login), for accounts or regions where the browser round-trip is not offered:",
-                                        11.0, TEXT_DIM, inner_w);
+                                        account_ui::HELP_SIZE, TEXT_DIM, inner_w);
                                     ui.horizontal(|ui| {
                                         ui.add(
                                             egui::TextEdit::singleline(&mut pw_user)
                                                 .hint_text("email")
                                                 .desired_width(200.0),
                                         );
-                                        ui.add(
+                                        let r = ui.add(
                                             egui::TextEdit::singleline(&mut pw_pass)
                                                 .password(true)
                                                 .hint_text("password")
                                                 .desired_width(200.0),
                                         );
-                                        if ui.button("Sign in").clicked() {
+                                        if ui.button("Sign in").clicked() || account_ui::submitted(ui, &r) {
                                             flags.pw_signin = true;
                                         }
                                     });
-                                    ui.add_space(8.0);
-                                    ui.horizontal(|ui| {
-                                        if ui.button("Re-read the credentials from the player bundle").clicked() {
+                                    ui.add_space(theme::GAP_L);
+                                    ui.separator();
+                                    ui.add_space(theme::GAP_XS);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .button("Re-read the credentials from the player bundle")
+                                            .on_hover_text("Fetch play.qobuz.com's player bundle again and read the app_id and secrets out of it.")
+                                            .clicked()
+                                        {
                                             flags.fetch_creds = true;
                                         }
-                                        ui.label(egui::RichText::new(format!("player-bundle credentials: {creds_state}")).size(10.5).color(TEXT_DIM));
+                                        ui.label(egui::RichText::new(format!("player-bundle credentials: {creds_state}")).size(theme::SIZE_SMALL).color(TEXT_DIM));
                                     });
-                                    if !note.is_empty() {
-                                        ui.add_space(6.0);
-                                        ui.label(egui::RichText::new(&note).size(11.5).color(ACCENT_DIM));
-                                    }
                                 });
                             });
                         ui.add_space(14.0);
                         ui.label(
                             egui::RichText::new("Nothing is read from Qobuz while this screen is drawn; the sign-in is the only call it makes.")
-                                .size(10.5)
+                                .size(theme::SIZE_SMALL)
                                 .color(TEXT_DIM),
                         );
-                        ui.add_space(10.0);
+                        ui.add_space(theme::GAP_L);
                         if ui
-                            .button(egui::RichText::new("About this build — what it is, where the finished copies are").size(11.5))
+                            .button(egui::RichText::new("About this build — what it is, where the finished copies are").size(account_ui::HELP_SIZE))
                             .clicked()
                         {
                             flags.about = true;
                         }
+                        ui.add_space(theme::GAP_SECTION);
                     });
                 });
             });
@@ -4301,6 +4364,12 @@ impl ResonanceApp {
 
     /// Run whatever the sign-in form asked for. Shared by the gate and the
     /// Account screen, so the two can never drift apart.
+    /// Set the sign-in status line and whether it reports a failure.
+    fn note(&mut self, tone: crate::account_ui::Tone, text: impl Into<String>) {
+        self.qobuz_note = text.into();
+        self.qobuz_note_tone = tone;
+    }
+
     fn apply_signin(
         &mut self,
         flags: SignInFlags,
@@ -4311,7 +4380,7 @@ impl ResonanceApp {
     ) {
         if flags.cancel {
             self.pending = None;
-            self.qobuz_note = "sign-in cancelled".into();
+            self.note(Tone::Info, "sign-in cancelled");
         }
         if flags.fetch_creds {
             match qobuz::Credentials::fetch(&qobuz::agent()) {
@@ -4319,6 +4388,7 @@ impl ResonanceApp {
                     if c.app_id.is_empty() {
                         c.app_id = qobuz::WEB_APP_ID.to_string();
                     }
+                    self.qobuz_note_tone = Tone::Info;
                     self.qobuz_note =
                         format!(
                         "credentials: app_id {} · app_secret {} · signing key {} · private_key {}",
@@ -4336,7 +4406,7 @@ impl ResonanceApp {
                     }
                     self.credentials = Some(c);
                 }
-                Err(e) => self.qobuz_note = e,
+                Err(e) => self.note(Tone::Failed, e),
             }
         }
         if flags.sign_in && self.pending.is_none() {
@@ -4360,9 +4430,12 @@ impl ResonanceApp {
                         // pair instead of stopping at "could not read the
                         // credentials", which is what left the sign-in dead.
                         let c = qobuz::native_credentials();
-                        self.qobuz_note = format!(
-                            "could not read the player bundle ({e}) — signing in with the \
-                             original app's own credentials"
+                        self.note(
+                            Tone::Info,
+                            format!(
+                                "could not read the player bundle ({e}) — signing in with the \
+                                 original app's own credentials"
+                            ),
                         );
                         self.credentials = Some(c.clone());
                         c
@@ -4372,22 +4445,25 @@ impl ResonanceApp {
             match qobuz::PendingLogin::start(&creds) {
                 Ok(p) => {
                     if let Err(e) = qobuz::open_in_browser(&p.authorize_url) {
-                        self.qobuz_note = e;
+                        self.note(Tone::Failed, e);
                     } else {
-                        self.qobuz_note = format!(
-                            "Waiting for the Qobuz redirect on {} — finish signing in in your browser.",
-                            p.redirect_uri
+                        self.note(
+                            Tone::Info,
+                            format!(
+                                "Waiting for the Qobuz redirect on {} — finish signing in in your browser.",
+                                p.redirect_uri
+                            ),
                         );
                     }
                     self.pending = Some(p);
                 }
-                Err(e) => self.qobuz_note = e,
+                Err(e) => self.note(Tone::Failed, e),
             }
         }
         if flags.use_token {
             let token = token_input.trim().to_string();
             if token.is_empty() {
-                self.qobuz_note = "paste a token first".into();
+                self.note(Tone::Failed, "paste a token first");
             } else {
                 // Read the player bundle first when it has not been read yet:
                 // the token alone is not enough to sign a stream URL. If the
@@ -4418,21 +4494,27 @@ impl ResonanceApp {
                         session.display_name = Some(name);
                         session.user_id = id;
                         session.plan = plan;
-                        self.qobuz_note = match session.save() {
-                            Ok(p) => format!("token accepted — session saved to {}", p.display()),
-                            Err(e) => format!("token accepted, but it could not be saved: {e}"),
-                        };
+                        match session.save() {
+                            Ok(p) => self.note(
+                                Tone::Info,
+                                format!("token accepted — session saved to {}", p.display()),
+                            ),
+                            Err(e) => self.note(
+                                Tone::Failed,
+                                format!("token accepted, but it could not be saved: {e}"),
+                            ),
+                        }
                         self.qobuz = Some(session);
                         token_input.clear();
                     }
-                    Err(e) => self.qobuz_note = format!("Qobuz rejected the token: {e}"),
+                    Err(e) => self.note(Tone::Failed, format!("Qobuz rejected the token: {e}")),
                 }
             }
         }
         if flags.sign_out {
             match qobuz::Session::clear() {
-                Ok(()) => self.qobuz_note = "signed out".into(),
-                Err(e) => self.qobuz_note = e,
+                Ok(()) => self.note(Tone::Info, "signed out"),
+                Err(e) => self.note(Tone::Failed, e),
             }
             self.qobuz = None;
             self.stream = None;
@@ -4462,7 +4544,7 @@ impl ResonanceApp {
         if flags.pw_signin {
             let email = pw_user.trim().to_string();
             if email.is_empty() || pw_pass.is_empty() {
-                self.qobuz_note = "an email and a password are both needed".into();
+                self.note(Tone::Failed, "an email and a password are both needed");
             } else {
                 if self.credentials.is_none() {
                     if let Ok(c) = qobuz::Credentials::fetch(&qobuz::agent()) {
@@ -4500,6 +4582,11 @@ impl ResonanceApp {
                             Err(e) => account_err = Some(e),
                         }
                         let saved = session.save();
+                        self.qobuz_note_tone = if saved.is_ok() && account_err.is_none() {
+                            Tone::Info
+                        } else {
+                            Tone::Failed
+                        };
                         self.qobuz_note = match (&saved, &account_err) {
                             (Ok(p), None) => {
                                 format!("signed in — session saved to {}", p.display())
@@ -4514,7 +4601,10 @@ impl ResonanceApp {
                         self.qobuz = Some(session);
                         pw_pass.clear();
                     }
-                    Err(e) => self.qobuz_note = format!("Qobuz refused the password grant: {e}"),
+                    Err(e) => self.note(
+                        Tone::Failed,
+                        format!("Qobuz refused the password grant: {e}"),
+                    ),
                 }
             }
         }
@@ -4527,18 +4617,22 @@ impl ResonanceApp {
                         s.user_id = id;
                         s.plan = plan;
                         self.qobuz_note = "account refreshed".into();
+                        self.qobuz_note_tone = Tone::Info;
                     }
-                    Err(e) => self.qobuz_note = format!("re-check failed: {e}"),
+                    Err(e) => {
+                        self.qobuz_note = format!("re-check failed: {e}");
+                        self.qobuz_note_tone = Tone::Failed;
+                    }
                 }
             }
         }
         if flags.paste_login {
             match self.finish_pasted_signin(&paste_url) {
                 Ok(note) => {
-                    self.qobuz_note = note;
+                    self.note(Tone::Info, note);
                     paste_url.clear();
                 }
-                Err(e) => self.qobuz_note = e,
+                Err(e) => self.note(Tone::Failed, e),
             }
         }
         self.token_input = token_input;
@@ -7801,7 +7895,8 @@ impl ResonanceApp {
         } else {
             "Back to sign-in"
         };
-        let mut go_back = false;
+        // Esc goes back too, unless it was pressed in one of the page's fields.
+        let mut go_back = account_ui::escape_leaves(ctx);
         egui::TopBottomPanel::top("settings-top")
             .exact_height(58.0)
             .frame(
@@ -7817,9 +7912,17 @@ impl ResonanceApp {
                             .size(22.0)
                             .color(TEXT),
                     );
-                    ui.label(egui::RichText::new("settings").size(12.0).color(TEXT_DIM));
-                    ui.add_space(18.0);
-                    if ui.button(back).clicked() {
+                    ui.label(
+                        egui::RichText::new("settings")
+                            .size(theme::SIZE_BODY)
+                            .color(TEXT_DIM),
+                    );
+                    ui.add_space(theme::GAP_SECTION);
+                    if ui
+                        .button(format!("← {back}"))
+                        .on_hover_text("Esc")
+                        .clicked()
+                    {
                         go_back = true;
                     }
                 });
@@ -7837,411 +7940,35 @@ impl ResonanceApp {
                         self.settings_body(ui);
                     });
             });
+        account_ui::remember_focus(ctx);
         if go_back {
             self.view = View::Discover;
         }
     }
 
+    /// Set the Settings screen's status line and whether it reports a failure.
+    fn settings_note(&mut self, tone: Tone, text: impl Into<String>) {
+        self.settings_status = text.into();
+        self.settings_tone = tone;
+    }
+
     /// The body of the Settings screen: the two switches the person asked for by
     /// name, the engine's weights, the named templates that can be switched
     /// between, and the file that makes a template shareable.
+    ///
+    /// Every group is one card of the same width; each control carries its
+    /// explanation under it (and still on hover), and the template in use is
+    /// named at the top, where the question "which settings am I on?" starts.
     fn settings_body(&mut self, ui: &mut egui::Ui) {
         let maxw = ui.available_width().min(780.0);
-        ui.add_space(4.0);
+        // The content width inside a card (`theme::card_frame`, 12 a side).
+        let inner = maxw - 2.0 * theme::CARD_PADDING;
+        ui.add_space(theme::GAP_XS);
         ui.label(heading("Settings"));
         wrapped(ui,
             "Everything here changes how suggestions are built. The switches and the numbers are the engine's own knobs; a named set of them is a template, so a few ways of listening can be kept side by side and switched between without losing the one you had. A template can be written to a file and handed to somebody else, and a file somebody hands you can be read back in.",
-            12.0, TEXT_DIM, maxw);
-        ui.add_space(12.0);
-
-        // ── The two switches ────────────────────────────────────────────────
-        ui.label(section("THE TWO SWITCHES"));
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(PANEL)
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(12.0))
-            .show(ui, |ui| {
-                ui.set_max_width(maxw);
-                let mut changed = false;
-                let ep = ui
-                    .checkbox(
-                        &mut self.settings.tuning.include_eps_in_albums,
-                        "Include EP suggestions in albums",
-                    )
-                    .on_hover_text(
-                        "Off: the album shelf offers Qobuz's own albums only. On: EPs join \
-                         it beside them. Singles are never offered either way — Qobuz's own \
-                         release kind decides, never the number of tracks loaded here.",
-                    );
-                changed |= ep.changed();
-                wrapped(
-                    ui,
-                    &format!(
-                        "The catalogue holds {} release(s) Qobuz calls an EP; with this on, the \
-                         album shelf may offer them too.",
-                        self.cat.ep_releases()
-                    ),
-                    11.0,
-                    TEXT_DIM,
-                    maxw - 40.0,
-                );
-                ui.add_space(8.0);
-                let al = ui
-                    .checkbox(
-                        &mut self.settings.tuning.album_level_new_discoveries,
-                        "New discoveries on the track shelf offered as the whole release",
-                    )
-                    .on_hover_text(
-                        "Off: a new-discovery suggestion on the track shelf is one song. On: \
-                         it is the whole release it came from — something to listen to for \
-                         an hour rather than a single track.",
-                    );
-                changed |= al.changed();
-                wrapped(
-                    ui,
-                    "This is the album-level treatment the album shelf already had, applied \
-                     to the track shelf: a record you do not hold is offered as its release, \
-                     not as one of its tracks.",
-                    11.0,
-                    TEXT_DIM,
-                    maxw - 40.0,
-                );
-                if changed {
-                    self.settings.active.clear();
-                    self.settings_changed();
-                }
-            });
-        ui.add_space(12.0);
-
-        // ── The weights ─────────────────────────────────────────────────────
-        ui.label(section("THE ENGINE'S WEIGHTS"));
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(PANEL)
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(12.0))
-            .show(ui, |ui| {
-                ui.set_max_width(maxw);
-                let mut c = false;
-                c |= tuning_slider(
-                    ui,
-                    "stretch share",
-                    &mut self.settings.tuning.exploration_share,
-                    0.0..=resonance_taste::MAX_EXPLORATION,
-                    "How much of each batch is drawn from outside your profile, up to all of it.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "novelty bonus",
-                    &mut self.settings.tuning.novelty_weight,
-                    0.0..=1.0,
-                    "How strongly an unfamiliar artist or genre is rewarded.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "already-played penalty",
-                    &mut self.settings.tuning.already_played_penalty,
-                    0.0..=1.0,
-                    "How hard a track you have already played is pushed down the list.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "upstream bonus (track)",
-                    &mut self.settings.tuning.upstream_track_bonus,
-                    0.0..=1.5,
-                    "The bonus for a track from Qobuz that your library does not hold.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "diversity weight",
-                    &mut self.settings.tuning.diversity_weight,
-                    0.0..=1.5,
-                    "How strongly a pick is pushed away from the ones already chosen.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "upstream bonus (album)",
-                    &mut self.settings.tuning.album_upstream_bonus,
-                    0.0..=1.5,
-                    "The bonus for a whole release your library does not hold.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "album already-played penalty",
-                    &mut self.settings.tuning.album_already_played_penalty,
-                    0.0..=1.0,
-                    "How hard a release whose tracks are worn out is pushed down the album shelf.",
-                );
-                // The report of 2026-12-14: less of what the account already
-                // holds, and a batch that flows.
-                c |= tuning_slider(
-                    ui,
-                    "library share",
-                    &mut self.settings.tuning.library_share,
-                    0.0..=1.0,
-                    "The most of a batch (tracks and albums) that may be music your library already holds. The rest is music you do not have yet; a batch is only filled from the library past this when nothing else is left.",
-                );
-                c |= tuning_slider(
-                    ui,
-                    "flow",
-                    &mut self.settings.tuning.flow,
-                    0.0..=1.0,
-                    "How strongly a track batch is put in a listening order — each track close in genre, era, label and length to the one before it, never the same artist twice in a row — against keeping the best-scored tracks first. 0 keeps the score order.",
-                );
-                c |= tuning_count(
-                    ui,
-                    "max tracks per artist",
-                    &mut self.settings.tuning.max_per_artist,
-                    1..=5,
-                    "The most tracks by one artist a track batch may hold.",
-                );
-                c |= tuning_count(
-                    ui,
-                    "max albums per artist",
-                    &mut self.settings.tuning.max_albums_per_artist,
-                    1..=3,
-                    "The most releases by one artist an album batch may hold.",
-                );
-                if c {
-                    self.settings.active.clear();
-                    self.settings_changed();
-                }
-            });
-        ui.add_space(12.0);
-
-        // ── Templates: keep several, switch between them ────────────────────
-        ui.label(section("TEMPLATES — SWITCH BETWEEN WAYS OF LISTENING"));
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(PANEL)
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(12.0))
-            .show(ui, |ui| {
-                ui.set_max_width(maxw);
-                let rows: Vec<(String, String, bool)> = self
-                    .settings
-                    .templates
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.name.clone(),
-                            t.note.clone(),
-                            t.name == self.settings.active,
-                        )
-                    })
-                    .collect();
-                let mut apply: Option<String> = None;
-                let mut remove: Option<String> = None;
-                for (name, note, active) in &rows {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .selectable_label(*active, egui::RichText::new(name).size(12.5))
-                            .on_hover_text("Click to switch to this template.")
-                            .clicked()
-                        {
-                            apply = Some(name.clone());
-                        }
-                        if ui.small_button("Use").clicked() {
-                            apply = Some(name.clone());
-                        }
-                        if ui.small_button("Delete").clicked() {
-                            remove = Some(name.clone());
-                        }
-                        ui.label(egui::RichText::new(note).size(10.5).color(TEXT_DIM));
-                    });
-                }
-                if let Some(name) = apply {
-                    if self.settings.apply(&name) {
-                        let _ = self.settings.save();
-                        self.rec.tuning = self.settings.tuning;
-                        self.refresh_suggestions();
-                        self.settings_status = format!("switched to \"{name}\"");
-                    }
-                }
-                if let Some(name) = remove {
-                    self.settings.remove(&name);
-                    let _ = self.settings.save();
-                    self.settings_status = format!("deleted \"{name}\"");
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("save the settings above as")
-                            .size(11.5)
-                            .color(TEXT),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.template_name)
-                            .desired_width(170.0)
-                            .hint_text("a name, e.g. Late-night"),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.template_note)
-                            .desired_width(240.0)
-                            .hint_text("a note (optional)"),
-                    );
-                    if ui.button("Save as template").clicked() {
-                        let name = self.template_name.clone();
-                        let note = self.template_note.clone();
-                        if self.settings.save_current_as(&name, &note) {
-                            let _ = self.settings.save();
-                            self.settings_status = format!("saved \"{}\"", name.trim());
-                        } else {
-                            self.settings_status = "give the template a name first".to_string();
-                        }
-                    }
-                });
-            });
-        ui.add_space(12.0);
-
-        // ── Share: write a template out, read one back in ───────────────────
-        ui.label(section("SHARE — WRITE A TEMPLATE OUT, READ ONE BACK IN"));
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(PANEL)
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(12.0))
-            .show(ui, |ui| {
-                ui.set_max_width(maxw);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("file").size(11.5).color(TEXT));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.share_path)
-                            .desired_width(440.0)
-                            .hint_text("where to write the file, or the file to read"),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    if ui
-                        .button("Write the settings in use here")
-                        .on_hover_text("Write a small JSON file that can be sent to anyone.")
-                        .clicked()
-                    {
-                        let path = std::path::PathBuf::from(self.share_path.trim());
-                        let name = if self.template_name.trim().is_empty() {
-                            if self.settings.active.is_empty() {
-                                "shared settings".to_string()
-                            } else {
-                                self.settings.active.clone()
-                            }
-                        } else {
-                            self.template_name.clone()
-                        };
-                        let note = self.template_note.clone();
-                        match self.settings.export_current(&name, &note, &path) {
-                            Ok(p) => {
-                                self.settings_status = format!(
-                                    "wrote {} — send that file to anyone; they read it in with the button beside this one",
-                                    p.display()
-                                )
-                            }
-                            Err(e) => self.settings_status = format!("could not write: {e}"),
-                        }
-                    }
-                    if ui
-                        .button("Read a template from this file")
-                        .on_hover_text("Read a settings file and switch to it, keeping it as a template.")
-                        .clicked()
-                    {
-                        let path = std::path::PathBuf::from(self.share_path.trim());
-                        match self.settings.import(&path) {
-                            Ok(name) => {
-                                let _ = self.settings.save();
-                                self.rec.tuning = self.settings.tuning;
-                                self.refresh_suggestions();
-                                self.settings_status =
-                                    format!("read \"{name}\" in and switched to it");
-                            }
-                            Err(e) => self.settings_status = format!("could not read: {e}"),
-                        }
-                    }
-                });
-                if !self.settings_status.is_empty() {
-                    wrapped(ui, &self.settings_status.clone(), 11.0, ACCENT_DIM, maxw - 40.0);
-                }
-                wrapped(
-                    ui,
-                    &format!(
-                        "The file is ordinary JSON — a name, a note and the settings — so it \
-                         can also be pasted into a message. The settings on this computer are \
-                         kept at {} and are applied the moment the app opens.",
-                        crate::settings::Settings::path().display()
-                    ),
-                    11.0,
-                    TEXT_DIM,
-                    maxw - 40.0,
-                );
-            });
-        ui.add_space(12.0);
-
-        // ── Storage & cache ─────────────────────────────────────────────────
-        // The person asked to be able to clear the cached songs, and to clear
-        // everything cached except the sign-in. Both are here, under the
-        // original's own heading: `settings_player_storage_title` = "Storage &
-        // cache", with its own button ("Clear cache") and its own promise
-        // ("This will free up space by removing temporary files. Your downloads
-        // and library won't be affected.").
-        ui.label(section("STORAGE & CACHE"));
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(PANEL)
-            .rounding(egui::Rounding::same(6.0))
-            .inner_margin(egui::Margin::same(12.0))
-            .show(ui, |ui| {
-                ui.set_max_width(maxw);
-                let (song_files, song_bytes) = crate::cache::songs_usage();
-                let (all_files, all_bytes) = crate::cache::all_usage();
-                wrapped(
-                    ui,
-                    &format!(
-                        "songs kept here: {} file(s), {} of the original's own {}-byte limit — a track played once is played from the disk the next time, so the Qobuz API is not asked about it again.\ncached in all: {} file(s), {} — the songs, the covers and the saved copy of your library.",
-                        song_files,
-                        crate::cache::human_bytes(song_bytes),
-                        crate::cache::SONG_CACHE_BYTES,
-                        all_files,
-                        crate::cache::human_bytes(all_bytes),
-                    ),
-                    11.5,
-                    TEXT_DIM,
-                    maxw - 40.0,
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button("Clear cache")
-                        .on_hover_text(
-                            "Clear app cache? This will free up space by removing temporary files. Your downloads and library won't be affected.",
-                        )
-                        .clicked()
-                    {
-                        self.clear_song_cache();
-                    }
-                    if ui
-                        .button("Clear all cached data (keeps you signed in)")
-                        .on_hover_text(format!(
-                            "Removes every cached copy — the songs, the covers, the saved library and the kept search replies. The sign-in is not cached data: it lives in {} and is left exactly as it is.",
-                            crate::paths::config_dir().display()
-                        ))
-                        .clicked()
-                    {
-                        self.clear_every_cache();
-                    }
-                });
-                ui.add_space(4.0);
-                wrapped(
-                    ui,
-                    "Clearing all cached data does not sign you out and does not forget what you have played: your taste profile is kept in the app's data folder, not in the cache.",
-                    11.0,
-                    TEXT_DIM,
-                    maxw - 40.0,
-                );
-                if !self.storage_status.is_empty() {
-                    ui.add_space(4.0);
-                    wrapped(ui, &self.storage_status.clone(), 11.5, ACCENT_DIM, maxw - 40.0);
-                }
-            });
-        ui.add_space(10.0);
+            theme::SIZE_BODY, TEXT_DIM, maxw);
+        ui.add_space(theme::GAP_S);
         ui.label(
             egui::RichText::new(format!(
                 "in use: {} · {} template(s) kept",
@@ -8252,9 +7979,435 @@ impl ResonanceApp {
                 },
                 self.settings.templates.len()
             ))
-            .size(11.5)
-            .color(ACCENT_DIM),
+            .size(account_ui::HELP_SIZE)
+            .color(account_ui::NOTE_TEXT),
         );
+        ui.add_space(theme::GAP_L);
+
+        // ── The two switches ────────────────────────────────────────────────
+        ui.label(section("THE TWO SWITCHES"));
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            // The explanation lines up with the switch's words, not its box.
+            let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+            let mut changed = false;
+            let ep = ui
+                .checkbox(
+                    &mut self.settings.tuning.include_eps_in_albums,
+                    egui::RichText::new("Include EP suggestions in albums").size(theme::SIZE_LEAD),
+                )
+                .on_hover_text(
+                    "Off: the album shelf offers Qobuz's own albums only. On: EPs join \
+                     it beside them. Singles are never offered either way — Qobuz's own \
+                     release kind decides, never the number of tracks loaded here.",
+                );
+            changed |= ep.changed();
+            ui.horizontal(|ui| {
+                ui.add_space(indent);
+                wrapped(
+                    ui,
+                    &format!(
+                        "The catalogue holds {} release(s) Qobuz calls an EP; with this on, the \
+                         album shelf may offer them too.",
+                        self.cat.ep_releases()
+                    ),
+                    account_ui::HELP_SIZE,
+                    TEXT_DIM,
+                    inner - indent,
+                );
+            });
+            ui.add_space(theme::GAP_M);
+            let al = ui
+                .checkbox(
+                    &mut self.settings.tuning.album_level_new_discoveries,
+                    egui::RichText::new(
+                        "New discoveries on the track shelf offered as the whole release",
+                    )
+                    .size(theme::SIZE_LEAD),
+                )
+                .on_hover_text(
+                    "Off: a new-discovery suggestion on the track shelf is one song. On: \
+                     it is the whole release it came from — something to listen to for \
+                     an hour rather than a single track.",
+                );
+            changed |= al.changed();
+            ui.horizontal(|ui| {
+                ui.add_space(indent);
+                wrapped(
+                    ui,
+                    "This is the album-level treatment the album shelf already had, applied \
+                     to the track shelf: a record you do not hold is offered as its release, \
+                     not as one of its tracks.",
+                    account_ui::HELP_SIZE,
+                    TEXT_DIM,
+                    inner - indent,
+                );
+            });
+            if changed {
+                self.settings.active.clear();
+                self.settings_changed();
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
+
+        // ── The weights ─────────────────────────────────────────────────────
+        ui.label(section("THE ENGINE'S WEIGHTS"));
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            let mut c = false;
+            c |= tuning_slider(
+                ui,
+                "stretch share",
+                &mut self.settings.tuning.exploration_share,
+                0.0..=resonance_taste::MAX_EXPLORATION,
+                "How much of each batch is drawn from outside your profile, up to all of it.",
+            );
+            c |= tuning_slider(
+                ui,
+                "novelty bonus",
+                &mut self.settings.tuning.novelty_weight,
+                0.0..=1.0,
+                "How strongly an unfamiliar artist or genre is rewarded.",
+            );
+            c |= tuning_slider(
+                ui,
+                "already-played penalty",
+                &mut self.settings.tuning.already_played_penalty,
+                0.0..=1.0,
+                "How hard a track you have already played is pushed down the list.",
+            );
+            c |= tuning_slider(
+                ui,
+                "upstream bonus (track)",
+                &mut self.settings.tuning.upstream_track_bonus,
+                0.0..=1.5,
+                "The bonus for a track from Qobuz that your library does not hold.",
+            );
+            c |= tuning_slider(
+                ui,
+                "diversity weight",
+                &mut self.settings.tuning.diversity_weight,
+                0.0..=1.5,
+                "How strongly a pick is pushed away from the ones already chosen.",
+            );
+            c |= tuning_slider(
+                ui,
+                "upstream bonus (album)",
+                &mut self.settings.tuning.album_upstream_bonus,
+                0.0..=1.5,
+                "The bonus for a whole release your library does not hold.",
+            );
+            c |= tuning_slider(
+                ui,
+                "album already-played penalty",
+                &mut self.settings.tuning.album_already_played_penalty,
+                0.0..=1.0,
+                "How hard a release whose tracks are worn out is pushed down the album shelf.",
+            );
+            // The report of 2026-12-14: less of what the account already
+            // holds, and a batch that flows.
+            c |= tuning_slider(
+                ui,
+                "library share",
+                &mut self.settings.tuning.library_share,
+                0.0..=1.0,
+                "The most of a batch (tracks and albums) that may be music your library already holds. The rest is music you do not have yet; a batch is only filled from the library past this when nothing else is left.",
+            );
+            c |= tuning_slider(
+                ui,
+                "flow",
+                &mut self.settings.tuning.flow,
+                0.0..=1.0,
+                "How strongly a track batch is put in a listening order — each track close in genre, era, label and length to the one before it, never the same artist twice in a row — against keeping the best-scored tracks first. 0 keeps the score order.",
+            );
+            c |= tuning_count(
+                ui,
+                "max tracks per artist",
+                &mut self.settings.tuning.max_per_artist,
+                1..=5,
+                "The most tracks by one artist a track batch may hold.",
+            );
+            c |= tuning_count(
+                ui,
+                "max albums per artist",
+                &mut self.settings.tuning.max_albums_per_artist,
+                1..=3,
+                "The most releases by one artist an album batch may hold.",
+            );
+            if c {
+                self.settings.active.clear();
+                self.settings_changed();
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
+
+        // ── Templates: keep several, switch between them ────────────────────
+        ui.label(section("TEMPLATES — SWITCH BETWEEN WAYS OF LISTENING"));
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            let rows: Vec<(String, String, bool)> = self
+                .settings
+                .templates
+                .iter()
+                .map(|t| {
+                    (
+                        t.name.clone(),
+                        t.note.clone(),
+                        t.name == self.settings.active,
+                    )
+                })
+                .collect();
+            let mut apply: Option<String> = None;
+            let mut remove: Option<String> = None;
+            // One column for the names, so the buttons and notes line up.
+            let name_w = 150.0;
+            for (name, note, active) in &rows {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(name_w, 24.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(name_w);
+                            if ui
+                                .selectable_label(
+                                    *active,
+                                    egui::RichText::new(name).size(theme::SIZE_LEAD),
+                                )
+                                .on_hover_text("Click to switch to this template.")
+                                .clicked()
+                            {
+                                apply = Some(name.clone());
+                            }
+                        },
+                    );
+                    if ui
+                        .button("Use")
+                        .on_hover_text("Switch to this template.")
+                        .clicked()
+                    {
+                        apply = Some(name.clone());
+                    }
+                    if account_ui::danger_button(ui, "Delete")
+                        .on_hover_text("Delete this template from the list.")
+                        .clicked()
+                    {
+                        remove = Some(name.clone());
+                    }
+                    let note_text = if *active {
+                        format!("in use · {note}")
+                    } else {
+                        note.clone()
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(note_text)
+                                .size(account_ui::HELP_SIZE)
+                                .color(TEXT_DIM),
+                        )
+                        .wrap(),
+                    );
+                });
+            }
+            if let Some(name) = apply {
+                if self.settings.apply(&name) {
+                    let _ = self.settings.save();
+                    self.rec.tuning = self.settings.tuning;
+                    self.refresh_suggestions();
+                    self.settings_note(Tone::Info, format!("switched to \"{name}\""));
+                }
+            }
+            if let Some(name) = remove {
+                self.settings.remove(&name);
+                let _ = self.settings.save();
+                self.settings_note(Tone::Info, format!("deleted \"{name}\""));
+            }
+            ui.add_space(theme::GAP_M);
+            ui.separator();
+            ui.add_space(theme::GAP_XS);
+            let mut save = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new("save the settings above as")
+                        .size(theme::SIZE_BODY)
+                        .color(TEXT),
+                );
+                let a = ui.add(
+                    egui::TextEdit::singleline(&mut self.template_name)
+                        .desired_width(170.0)
+                        .hint_text("a name, e.g. Late-night"),
+                );
+                let b = ui.add(
+                    egui::TextEdit::singleline(&mut self.template_note)
+                        .desired_width(240.0)
+                        .hint_text("a note (optional)"),
+                );
+                save |= account_ui::submitted(ui, &a) || account_ui::submitted(ui, &b);
+                save |=
+                    account_ui::primary_button(ui, "Save as template", theme::SIZE_BODY).clicked();
+            });
+            if save {
+                let name = self.template_name.clone();
+                let note = self.template_note.clone();
+                if self.settings.save_current_as(&name, &note) {
+                    let _ = self.settings.save();
+                    self.settings_note(Tone::Info, format!("saved \"{}\"", name.trim()));
+                } else {
+                    self.settings_note(Tone::Failed, "give the template a name first");
+                }
+            }
+        });
+        // What the last template or file action did, between the two cards
+        // whose buttons cause it.
+        if !self.settings_status.is_empty() {
+            ui.add_space(theme::GAP_S);
+            account_ui::status_line(ui, self.settings_tone, &self.settings_status.clone(), maxw);
+        }
+        ui.add_space(theme::GAP_SECTION);
+
+        // ── Share: write a template out, read one back in ───────────────────
+        ui.label(section("SHARE — WRITE A TEMPLATE OUT, READ ONE BACK IN"));
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("file").size(theme::SIZE_BODY).color(TEXT));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.share_path)
+                        .desired_width((inner - 60.0).min(560.0))
+                        .hint_text("where to write the file, or the file to read"),
+                );
+            });
+            ui.add_space(theme::GAP_XS);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Write the settings in use here")
+                    .on_hover_text("Write a small JSON file that can be sent to anyone.")
+                    .clicked()
+                {
+                    let path = std::path::PathBuf::from(self.share_path.trim());
+                    let name = if self.template_name.trim().is_empty() {
+                        if self.settings.active.is_empty() {
+                            "shared settings".to_string()
+                        } else {
+                            self.settings.active.clone()
+                        }
+                    } else {
+                        self.template_name.clone()
+                    };
+                    let note = self.template_note.clone();
+                    match self.settings.export_current(&name, &note, &path) {
+                        Ok(p) => self.settings_note(
+                            Tone::Info,
+                            format!(
+                                "wrote {} — send that file to anyone; they read it in with the button beside this one",
+                                p.display()
+                            ),
+                        ),
+                        Err(e) => self.settings_note(Tone::Failed, format!("could not write: {e}")),
+                    }
+                }
+                if ui
+                    .button("Read a template from this file")
+                    .on_hover_text("Read a settings file and switch to it, keeping it as a template.")
+                    .clicked()
+                {
+                    let path = std::path::PathBuf::from(self.share_path.trim());
+                    match self.settings.import(&path) {
+                        Ok(name) => {
+                            let _ = self.settings.save();
+                            self.rec.tuning = self.settings.tuning;
+                            self.refresh_suggestions();
+                            self.settings_note(
+                                Tone::Info,
+                                format!("read \"{name}\" in and switched to it"),
+                            );
+                        }
+                        Err(e) => self.settings_note(Tone::Failed, format!("could not read: {e}")),
+                    }
+                }
+            });
+            ui.add_space(theme::GAP_XS);
+            wrapped(
+                ui,
+                &format!(
+                    "The file is ordinary JSON — a name, a note and the settings — so it \
+                     can also be pasted into a message. The settings on this computer are \
+                     kept at {} and are applied the moment the app opens.",
+                    crate::settings::Settings::path().display()
+                ),
+                account_ui::HELP_SIZE,
+                TEXT_DIM,
+                inner,
+            );
+        });
+        ui.add_space(theme::GAP_SECTION);
+
+        // ── Storage & cache ─────────────────────────────────────────────────
+        // The person asked to be able to clear the cached songs, and to clear
+        // everything cached except the sign-in. Both are here, under the
+        // original's own heading: `settings_player_storage_title` = "Storage &
+        // cache", with its own button ("Clear cache") and its own promise
+        // ("This will free up space by removing temporary files. Your downloads
+        // and library won't be affected.").
+        ui.label(section("STORAGE & CACHE"));
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            let (song_files, song_bytes) = crate::cache::songs_usage();
+            let (all_files, all_bytes) = crate::cache::all_usage();
+            wrapped(
+                ui,
+                &format!(
+                    "songs kept here: {} file(s), {} of the original's own {}-byte limit — a track played once is played from the disk the next time, so the Qobuz API is not asked about it again.\ncached in all: {} file(s), {} — the songs, the covers and the saved copy of your library.",
+                    song_files,
+                    crate::cache::human_bytes(song_bytes),
+                    crate::cache::SONG_CACHE_BYTES,
+                    all_files,
+                    crate::cache::human_bytes(all_bytes),
+                ),
+                account_ui::HELP_SIZE,
+                TEXT_DIM,
+                inner,
+            );
+            ui.add_space(theme::GAP_M);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Clear cache")
+                    .on_hover_text(
+                        "Clear app cache? This will free up space by removing temporary files. Your downloads and library won't be affected.",
+                    )
+                    .clicked()
+                {
+                    self.clear_song_cache();
+                }
+                if ui
+                    .button("Clear all cached data (keeps you signed in)")
+                    .on_hover_text(format!(
+                        "Removes every cached copy — the songs, the covers, the saved library and the kept search replies. The sign-in is not cached data: it lives in {} and is left exactly as it is.",
+                        crate::paths::config_dir().display()
+                    ))
+                    .clicked()
+                {
+                    self.clear_every_cache();
+                }
+            });
+            ui.add_space(theme::GAP_XS);
+            wrapped(
+                ui,
+                "Clearing all cached data does not sign you out and does not forget what you have played: your taste profile is kept in the app's data folder, not in the cache.",
+                account_ui::HELP_SIZE,
+                TEXT_DIM,
+                inner,
+            );
+            if !self.storage_status.is_empty() {
+                ui.add_space(theme::GAP_XS);
+                account_ui::status_line(ui, Tone::Info, &self.storage_status.clone(), inner);
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
     }
 
     /// The account's own library, straight from Qobuz: what it saved and the
@@ -8697,12 +8850,17 @@ impl ResonanceApp {
         };
         match self.finish_pasted_signin(&address) {
             Ok(note) => {
-                self.qobuz_note =
-                    format!("{note} · handed over by the browser that finished the sign-in");
+                self.note(
+                    Tone::Info,
+                    format!("{note} · handed over by the browser that finished the sign-in"),
+                );
             }
             Err(e) => {
-                self.qobuz_note = format!(
-                    "the address the browser handed over did not finish the sign-in: {e} — it is in the box below"
+                self.note(
+                    Tone::Failed,
+                    format!(
+                        "the address the browser handed over did not finish the sign-in: {e} — it is in the box below"
+                    ),
                 );
                 self.paste_url = address;
             }
@@ -8740,6 +8898,11 @@ impl ResonanceApp {
                             Err(e) => account_err = Some(e),
                         }
                         let saved = session.save();
+                        self.qobuz_note_tone = if saved.is_ok() && account_err.is_none() {
+                            Tone::Info
+                        } else {
+                            Tone::Failed
+                        };
                         self.qobuz_note = match (&saved, &account_err) {
                             (Ok(p), None) => {
                                 format!("signed in — session saved to {}", p.display())
@@ -8753,13 +8916,13 @@ impl ResonanceApp {
                         };
                         self.qobuz = Some(session);
                     }
-                    Err(e) => self.qobuz_note = format!("sign-in failed: {e}"),
+                    Err(e) => self.note(Tone::Failed, format!("sign-in failed: {e}")),
                 }
             }
             Some(Ok(None)) => {}
             Some(Err(e)) => {
                 self.pending = None;
-                self.qobuz_note = format!("sign-in stopped: {e}");
+                self.note(Tone::Failed, format!("sign-in stopped: {e}"));
             }
             None => {}
         }
@@ -8777,7 +8940,8 @@ impl ResonanceApp {
         } else {
             "Back to sign-in"
         };
-        let mut go_back = false;
+        // Esc goes back too (`account_ui::escape_leaves`).
+        let mut go_back = account_ui::escape_leaves(ctx);
         egui::TopBottomPanel::top("about-top")
             .exact_height(58.0)
             .frame(
@@ -8795,16 +8959,20 @@ impl ResonanceApp {
                     );
                     ui.label(
                         egui::RichText::new("about this build")
-                            .size(12.0)
+                            .size(theme::SIZE_BODY)
                             .color(TEXT_DIM),
                     );
                     ui.label(
                         egui::RichText::new(format!("v{}", version::VERSION_TEXT))
-                            .size(12.0)
-                            .color(ACCENT_DIM),
+                            .size(theme::SIZE_BODY)
+                            .color(account_ui::NOTE_TEXT),
                     );
-                    ui.add_space(18.0);
-                    if ui.button(back).clicked() {
+                    ui.add_space(theme::GAP_SECTION);
+                    if ui
+                        .button(format!("← {back}"))
+                        .on_hover_text("Esc")
+                        .clicked()
+                    {
                         go_back = true;
                     }
                 });
@@ -8822,6 +8990,7 @@ impl ResonanceApp {
                         self.about_body(ui);
                     });
             });
+        account_ui::remember_focus(ctx);
         if go_back {
             self.view = View::Discover;
         }
@@ -8846,8 +9015,8 @@ impl ResonanceApp {
             );
             ui.label(
                 egui::RichText::new(format!("released {} · {}", now.date, now.title))
-                    .size(12.5)
-                    .color(ACCENT_DIM),
+                    .size(theme::SIZE_BODY_LARGE)
+                    .color(account_ui::NOTE_TEXT),
             );
             // Which step this release was: the number alone says it, but only
             // the previous version makes it readable.
@@ -8949,7 +9118,7 @@ impl ResonanceApp {
                             .monospace()
                             .size(12.0)
                             .color(if r.version == version::VERSION_TEXT {
-                                ACCENT
+                                account_ui::NOTE_TEXT
                             } else {
                                 TEXT
                             }),
@@ -8989,19 +9158,19 @@ impl ResonanceApp {
                     egui::RichText::new(format!("{:<8}", r.name()))
                         .monospace()
                         .size(13.0)
-                        .color(if is_here { ACCENT } else { TEXT }),
+                        .color(if is_here { account_ui::NOTE_TEXT } else { TEXT }),
                 );
                 ui.label(egui::RichText::new(&r.date).size(11.5).color(TEXT_DIM));
                 ui.label(egui::RichText::new(&r.title).size(12.5).color(if is_here {
-                    ACCENT
+                    account_ui::NOTE_TEXT
                 } else {
                     TEXT
                 }));
                 if is_here {
                     ui.label(
                         egui::RichText::new("← you are here")
-                            .size(11.0)
-                            .color(ACCENT),
+                            .size(account_ui::HELP_SIZE)
+                            .color(account_ui::NOTE_TEXT),
                     );
                 }
             });
@@ -9095,18 +9264,25 @@ impl ResonanceApp {
             }
         }
         ui.add_space(8.0);
-        for (name, what) in [
+        // A two-column table, so every description starts at the same x and
+        // the file names read as a list.
+        egui::Grid::new("about-copies")
+            .num_columns(2)
+            .spacing(egui::vec2(16.0, 6.0))
+            .max_col_width((w - 200.0).max(240.0))
+            .show(ui, |ui| {
+                for (name, what) in [
             ("resonance-baseline", "the Linux copy that starts on any 64-bit Intel or AMD processor — the safe one"),
             ("resonance-v3", "the Linux AVX2 copy: Intel from 2013 (Haswell) or AMD from 2015, and newer"),
             ("resonance-v4", "the Linux AVX-512 copy: Intel Skylake-X (2017) or AMD Zen 4 (2022), and newer"),
             ("resonance.exe", "the Windows copy — one file, for any 64-bit Windows 10 or newer"),
             ("android/…/app-debug.apk", "the phone and car copy, under \"android\" in the project folder — the same app for a phone, and it answers Android Auto"),
-        ] {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(name).monospace().size(12.0).color(TEXT));
-                ui.label(egui::RichText::new(what).size(12.0).color(TEXT_DIM));
+                ] {
+                    ui.label(egui::RichText::new(name).monospace().size(12.0).color(TEXT));
+                    ui.add(egui::Label::new(egui::RichText::new(what).size(12.0).color(TEXT_DIM)).wrap());
+                    ui.end_row();
+                }
             });
-        }
         ui.add_space(8.0);
         wrapped(ui,
             "So the copy built for the newest processors is the file named \"resonance-v4\", and the copy built for AVX2 is \"resonance-v3\". If you are not sure what your other computer is, start with v4: if it does not start — nothing happens when you run it — use v3; if that also does not start, use baseline. Any copy can be asked what it was built for; it prints the answer and the kind of processor it needs.",
@@ -9193,8 +9369,18 @@ impl ResonanceApp {
     }
 
     /// The Qobuz screen: the stored account and the OIDC/OAuth2 sign-in.
+    ///
+    /// Three cards, in the order they are needed: the account itself with what
+    /// can be done to it (and the line saying what the last attempt did), the
+    /// other ways to sign in, and the technical details — the credentials, the
+    /// original's own settings, the cover cache and the calls the app makes —
+    /// all still on screen, grouped where a person looking for them expects
+    /// them.
     fn account(&mut self, ui: &mut egui::Ui) {
-        let maxw = ui.available_width() - 24.0;
+        // Running text and cards stop at a readable width rather than the
+        // whole window; at the 900-point minimum this is the full column.
+        let maxw = (ui.available_width() - 24.0).min(account_ui::CONTENT_MAX);
+        let inner = maxw - 2.0 * 14.0;
         // Taken out of `self` so the drawing closures never borrow it.
         let mut token_input = std::mem::take(&mut self.token_input);
         let mut paste_url = std::mem::take(&mut self.paste_url);
@@ -9209,6 +9395,7 @@ impl ResonanceApp {
             )
         });
         let note = self.qobuz_note.clone();
+        let note_tone = self.qobuz_note_tone;
         let stream = self.stream.clone();
         // The port this window answers a browser's return on, and whether it
         // could take it. Shown so the address can be checked by hand, which is
@@ -9245,86 +9432,98 @@ impl ResonanceApp {
         let cover_dir = self.covers.dir().display().to_string();
 
         let mut flags = SignInFlags::default();
+        let card = || {
+            egui::Frame::none()
+                .fill(PANEL)
+                .rounding(egui::Rounding::same(theme::RADIUS_SMALL))
+                .inner_margin(egui::Margin::same(14.0))
+        };
 
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            ui.add_space(6.0);
+            ui.add_space(theme::GAP_S);
             ui.label(heading("Qobuz"));
             wrapped(ui,
                 "The original is a thin client for www.qobuz.com/api.json/0.2 — every shelf, every search result and every stream URL comes from there, behind an app_id and a per-user user_auth_token. This rebuild signs in the same way: Qobuz's OIDC/OAuth2 browser round-trip, caught on a loopback redirect, then the same endpoints.",
-                12.5, TEXT_DIM, maxw);
-            ui.add_space(10.0);
+                theme::SIZE_BODY_LARGE, TEXT_DIM, maxw);
+            ui.add_space(theme::GAP_L);
 
-            egui::Frame::none().fill(PANEL).rounding(egui::Rounding::same(6.0))
-                .inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width(maxw.min(820.0));
-                        match &session {
-                            Some(s) => {
-                                ui.label(egui::RichText::new(format!(
-                                    "Signed in as {}",
-                                    s.display_name.clone().unwrap_or_else(|| "your Qobuz account".into())
-                                )).size(16.0).strong().color(ACCENT));
-                                ui.label(egui::RichText::new(format!(
-                                    "user {} · {} · app_id {} · token …{}",
-                                    s.user_id.clone().unwrap_or_else(|| "?".into()),
-                                    s.plan.clone().unwrap_or_else(|| "plan not reported".into()),
-                                    s.app_id,
-                                    &s.token[s.token.len().saturating_sub(6)..]
-                                )).size(11.5).color(TEXT_DIM));
+            // ── The account ─────────────────────────────────────────────────
+            card().show(ui, |ui| {
+                ui.set_width(inner);
+                ui.vertical(|ui| {
+                    match &session {
+                        Some(s) => {
+                            ui.label(egui::RichText::new(format!(
+                                "Signed in as {}",
+                                s.display_name.clone().unwrap_or_else(|| "your Qobuz account".into())
+                            )).size(16.0).strong().color(account_ui::NOTE_TEXT));
+                            wrapped(ui, &format!(
+                                "user {} · {} · app_id {} · token …{}",
+                                s.user_id.clone().unwrap_or_else(|| "?".into()),
+                                s.plan.clone().unwrap_or_else(|| "plan not reported".into()),
+                                s.app_id,
+                                &s.token[s.token.len().saturating_sub(6)..]
+                            ), account_ui::HELP_SIZE, TEXT_DIM, inner);
+                        }
+                        None => {
+                            ui.label(egui::RichText::new("Not signed in").size(16.0).strong().color(TEXT));
+                            wrapped(ui,
+                                "Without an account the app shows nothing at all — it has no catalogue of its own. Sign in and its screens are built from your saved music, your playlists and the live Qobuz catalogue.",
+                                account_ui::HELP_SIZE, TEXT_DIM, inner);
+                        }
+                    }
+                    ui.add_space(theme::GAP_M);
+                    ui.horizontal_wrapped(|ui| {
+                        if session.is_none() {
+                            if account_ui::primary_button(ui, "Sign in with Qobuz (opens your browser)", theme::SIZE_LEAD).clicked() {
+                                flags.sign_in = true;
                             }
-                            None => {
-                                ui.label(egui::RichText::new("Not signed in").size(16.0).strong().color(TEXT));
-                                ui.label(egui::RichText::new(
-                                    "Without an account the app shows nothing at all — it has no catalogue of its own. Sign in and its screens are built from your saved music, your playlists and the live Qobuz catalogue.")
-                                    .size(11.5).color(TEXT_DIM));
+                        } else {
+                            if ui
+                                .button("Re-check the account")
+                                .on_hover_text("Ask Qobuz (user/get) for the account's name and plan again.")
+                                .clicked()
+                            {
+                                flags.refresh = true;
+                            }
+                            if ui
+                                .button("Sign out")
+                                .on_hover_text("Forget the saved session on this computer. The library shown here belonged to it and is cleared too.")
+                                .clicked()
+                            {
+                                flags.sign_out = true;
                             }
                         }
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new(format!("player-bundle credentials: {creds_state}"))
-                            .size(11.0).color(TEXT_DIM));
-                        // The original's own settings, not hand-written here: its
-                        // `RemoteConfiguration` (`Lkm3;->u()Lhuc;`) is four string
-                        // resources plus the three native secrets, and these are
-                        // two of them. Shown so the endpoints this build talks to
-                        // can be compared with the phone app's own.
-                        let original = qobuz::remote_configuration();
-                        ui.label(egui::RichText::new(format!(
-                            "the original's own settings, read out of its resources: base_url {} · ws_version {} · editorial cdn {}",
-                            original.api_base_url, original.api_version, original.api_arc_xp_url
-                        )).size(11.0).color(TEXT_DIM));
-                        ui.label(egui::RichText::new(format!(
-                            "cover cache: {} textures in memory · {} files in {} · {} fetched, {} read from disk, {} texture hits, {} misses, {} loading, {} failed",
-                            covers.memory,
-                            covers.disk_files,
-                            cover_dir,
-                            covers.disk_writes,
-                            covers.disk_hits,
-                            covers.hits,
-                            covers.misses,
-                            covers.pending,
-                            covers.errors
-                        )).size(11.0).color(TEXT_DIM));
                     });
+                    if !note.is_empty() {
+                        ui.add_space(theme::GAP_S);
+                        account_ui::status_line(ui, note_tone, &note, inner);
+                    }
+                    if let Some(f) = &stream {
+                        ui.label(egui::RichText::new(format!("last signed stream · {}", f.quality_label()))
+                            .size(theme::SIZE_SMALL).color(TEXT_DIM));
+                    }
                 });
-            ui.add_space(10.0);
+            });
+            ui.add_space(theme::GAP_L);
 
             if let Some((redirect, authorize, state)) = &pending {
-                egui::Frame::none().fill(PANEL_HI).rounding(egui::Rounding::same(6.0))
+                egui::Frame::none().fill(PANEL_HI).rounding(egui::Rounding::same(theme::RADIUS_SMALL))
                     .inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
+                        ui.set_width(inner);
                         ui.vertical(|ui| {
-                            ui.set_max_width(maxw.min(820.0));
-                            ui.label(egui::RichText::new("Waiting for Qobuz").size(15.0).strong().color(ACCENT));
-                            ui.label(egui::RichText::new(
-                                "Finish signing in in the browser tab that just opened — Qobuz then redirects straight back to the listener below, so nothing is copied by hand.")
-                                .size(11.5).color(TEXT_DIM));
+                            ui.label(egui::RichText::new("Waiting for Qobuz").size(15.0).strong().color(account_ui::NOTE_TEXT));
+                            wrapped(ui,
+                                "Finish signing in in the browser tab that just opened — Qobuz then redirects straight back to the listener below, so nothing is copied by hand.",
+                                account_ui::HELP_SIZE, TEXT_DIM, inner);
                             ui.label(egui::RichText::new(format!("redirect  {redirect}"))
-                                .size(11.0).color(TEXT_DIM).monospace());
+                                .size(theme::SIZE_SMALL).color(TEXT_DIM).monospace());
                             ui.label(egui::RichText::new(format!("state     {state}  (checked against the redirect)"))
-                                .size(11.0).color(TEXT_DIM).monospace());
-                            ui.add_space(4.0);
-                            ui.label(egui::RichText::new(authorize).size(10.5).color(ACCENT_DIM).monospace());
+                                .size(theme::SIZE_SMALL).color(TEXT_DIM).monospace());
+                            ui.add_space(theme::GAP_XS);
+                            ui.add(egui::Label::new(egui::RichText::new(authorize.as_str()).size(theme::SIZE_SMALL).color(account_ui::NOTE_TEXT).monospace()).wrap());
                             ui.horizontal(|ui| {
-                                if ui.button("Open the sign-in page again").clicked() {
+                                if account_ui::primary_button(ui, "Open the sign-in page again", theme::SIZE_LEAD).clicked() {
                                     let _ = qobuz::open_in_browser(authorize);
                                 }
                                 if ui.button("Cancel").clicked() {
@@ -9333,90 +9532,126 @@ impl ResonanceApp {
                             });
                         });
                     });
-                ui.add_space(10.0);
+                ui.add_space(theme::GAP_L);
             }
 
-            ui.horizontal_wrapped(|ui| {
-                if session.is_none() {
-                    if ui.button("Sign in with Qobuz (opens your browser)").clicked() {
-                        flags.sign_in = true;
+            // ── Other ways to sign in ───────────────────────────────────────
+            ui.label(section(if session.is_some() {
+                "SIGN IN ANOTHER WAY"
+            } else {
+                "OTHER WAYS TO SIGN IN"
+            }));
+            ui.add_space(theme::GAP_XS);
+            card().show(ui, |ui| {
+                ui.set_width(inner);
+                ui.vertical(|ui| {
+                    let field_w = (inner - 160.0).clamp(220.0, 420.0);
+                    ui.label(account_ui::subheading("Paste the address the browser ended on"));
+                    wrapped(ui,
+                        "Or paste the address the browser ended on — the fallback for a sign-in started on another device, where the redirect cannot reach this machine's loopback listener. Any shape works: the localhost callback, resonance://oauth?code=…, or just the code.",
+                        account_ui::HELP_SIZE, TEXT_DIM, inner);
+                    ui.horizontal(|ui| {
+                        let r = ui.add(egui::TextEdit::singleline(&mut paste_url)
+                            .hint_text("http://127.0.0.1:43051/callback?code=…")
+                            .desired_width(field_w));
+                        if ui.button("Finish this sign-in").clicked() || account_ui::submitted(ui, &r) {
+                            flags.paste_login = true;
+                        }
+                    });
+                    ui.add_space(theme::GAP_L);
+                    ui.label(account_ui::subheading("Paste a user_auth_token"));
+                    wrapped(ui,
+                        "Or paste a user_auth_token from a signed-in play.qobuz.com session (DevTools → Network → any api.json request → Request Headers → X-User-Auth-Token):",
+                        account_ui::HELP_SIZE, TEXT_DIM, inner);
+                    ui.horizontal(|ui| {
+                        let r = ui.add(egui::TextEdit::singleline(&mut token_input)
+                            .password(true)
+                            .hint_text("X-User-Auth-Token")
+                            .desired_width(field_w));
+                        if ui.button("Use this token").clicked() || account_ui::submitted(ui, &r) {
+                            flags.use_token = true;
+                        }
+                    });
+                    ui.add_space(theme::GAP_L);
+                    ui.label(account_ui::subheading("Email and password"));
+                    wrapped(ui,
+                        "Or sign in with your Qobuz email and password — the OAuth2 password grant (oauth2/login), the fallback for accounts or regions where the browser round-trip is not offered:",
+                        account_ui::HELP_SIZE, TEXT_DIM, inner);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut pw_user)
+                            .hint_text("email")
+                            .desired_width(220.0));
+                        let r = ui.add(egui::TextEdit::singleline(&mut pw_pass)
+                            .password(true)
+                            .hint_text("password")
+                            .desired_width(220.0));
+                        if ui.button("Sign in").clicked() || account_ui::submitted(ui, &r) {
+                            flags.pw_signin = true;
+                        }
+                    });
+                });
+            });
+            ui.add_space(theme::GAP_SECTION);
+
+            // ── Technical details ───────────────────────────────────────────
+            ui.label(section("TECHNICAL DETAILS"));
+            ui.add_space(theme::GAP_XS);
+            card().show(ui, |ui| {
+                ui.set_width(inner);
+                ui.vertical(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button("Re-read the credentials from the player bundle")
+                            .on_hover_text("Fetch play.qobuz.com's player bundle again and read the app_id and secrets out of it.")
+                            .clicked()
+                        {
+                            flags.fetch_creds = true;
+                        }
+                    });
+                    wrapped(ui, &format!("player-bundle credentials: {creds_state}"),
+                        theme::SIZE_SMALL, TEXT_DIM, inner);
+                    ui.add_space(theme::GAP_XS);
+                    // The original's own settings, not hand-written here: its
+                    // `RemoteConfiguration` (`Lkm3;->u()Lhuc;`) is four string
+                    // resources plus the three native secrets, and these are
+                    // two of them. Shown so the endpoints this build talks to
+                    // can be compared with the phone app's own.
+                    let original = qobuz::remote_configuration();
+                    wrapped(ui, &format!(
+                        "the original's own settings, read out of its resources: base_url {} · ws_version {} · editorial cdn {}",
+                        original.api_base_url, original.api_version, original.api_arc_xp_url
+                    ), theme::SIZE_SMALL, TEXT_DIM, inner);
+                    ui.add_space(theme::GAP_XS);
+                    wrapped(ui, &format!(
+                        "cover cache: {} textures in memory · {} files in {} · {} fetched, {} read from disk, {} texture hits, {} misses, {} loading, {} failed",
+                        covers.memory,
+                        covers.disk_files,
+                        cover_dir,
+                        covers.disk_writes,
+                        covers.disk_hits,
+                        covers.hits,
+                        covers.misses,
+                        covers.pending,
+                        covers.errors
+                    ), theme::SIZE_SMALL, TEXT_DIM, inner);
+                    ui.add_space(theme::GAP_XS);
+                    wrapped(ui, &handoff_line, theme::SIZE_SMALL, account_ui::NOTE_TEXT, inner);
+                    ui.add_space(theme::GAP_M);
+                    ui.label(account_ui::group_label("WHAT THE APP CALLS"));
+                    for line in [
+                        "catalog/search?query=…&limit=…&offset=… — the original's own search call; the rebuild keeps its Meilisearch-style ranker for the local index.",
+                        "album/get · track/get · artist/get · playlist/get · discover/index",
+                        "user/get — the account and plan shown above",
+                        "track/getFileUrl?track_id=…&format_id=…&intent=stream&request_ts=…&request_sig=… — signed with md5(app_secret); formats 5 MP3, 6 CD, 7 96k, 27 192k",
+                        "favorite/getUserFavorites?type=tracks|albums|artists · playlist/getUserPlaylists · playlist/get — the account's own library, which feeds every screen",
+                        "favorite/create · favorite/delete",
+                        "signin/oauth → oauth/callback (OIDC/OAuth2 authorization code), with oauth2/login (password grant) as a fallback",
+                    ] {
+                        wrapped(ui, &format!("· {line}"), theme::SIZE_SMALL, TEXT_DIM, inner);
                     }
-                } else {
-                    if ui.button("Sign out").clicked() {
-                        flags.sign_out = true;
-                    }
-                    if ui.button("Re-check the account").clicked() {
-                        flags.refresh = true;
-                    }
-                }
-                if ui.button("Re-read the credentials from the player bundle").clicked() {
-                    flags.fetch_creds = true;
-                }
+                });
             });
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(
-                "Or paste the address the browser ended on — the fallback for a sign-in started on another device, where the redirect cannot reach this machine's loopback listener. Any shape works: the localhost callback, resonance://oauth?code=…, or just the code.")
-                .size(11.5).color(TEXT_DIM));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut paste_url)
-                    .hint_text("http://127.0.0.1:43051/callback?code=…")
-                    .desired_width(420.0));
-                if ui.button("Finish this sign-in").clicked() {
-                    flags.paste_login = true;
-                }
-            });
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(
-                "Or paste a user_auth_token from a signed-in play.qobuz.com session (DevTools → Network → any api.json request → Request Headers → X-User-Auth-Token):")
-                .size(11.5).color(TEXT_DIM));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut token_input)
-                    .password(true)
-                    .hint_text("X-User-Auth-Token")
-                    .desired_width(420.0));
-                if ui.button("Use this token").clicked() {
-                    flags.use_token = true;
-                }
-            });
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(
-                "Or sign in with your Qobuz email and password — the OAuth2 password grant (oauth2/login), the fallback for accounts or regions where the browser round-trip is not offered:")
-                .size(11.5).color(TEXT_DIM));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut pw_user)
-                    .hint_text("email")
-                    .desired_width(220.0));
-                ui.add(egui::TextEdit::singleline(&mut pw_pass)
-                    .password(true)
-                    .hint_text("password")
-                    .desired_width(220.0));
-                if ui.button("Sign in").clicked() {
-                    flags.pw_signin = true;
-                }
-            });
-            ui.add_space(10.0);
-            if !note.is_empty() {
-                ui.label(egui::RichText::new(&note).size(11.5).color(ACCENT_DIM));
-            }
-            if let Some(f) = &stream {
-                ui.label(egui::RichText::new(format!("last signed stream · {}", f.quality_label()))
-                    .size(10.5).color(TEXT_DIM));
-            }
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new("WHAT THE APP CALLS").size(12.0).color(TEXT_DIM));
-            for line in [
-                "catalog/search?query=…&limit=…&offset=… — the original's own search call; the rebuild keeps its Meilisearch-style ranker for the local index.",
-                "album/get · track/get · artist/get · playlist/get · discover/index",
-                "user/get — the account and plan shown above",
-                "track/getFileUrl?track_id=…&format_id=…&intent=stream&request_ts=…&request_sig=… — signed with md5(app_secret); formats 5 MP3, 6 CD, 7 96k, 27 192k",
-                "favorite/getUserFavorites?type=tracks|albums|artists · playlist/getUserPlaylists · playlist/get — the account's own library, which feeds every screen",
-                "favorite/create · favorite/delete",
-                "signin/oauth → oauth/callback (OIDC/OAuth2 authorization code), with oauth2/login (password grant) as a fallback",
-            ] {
-                ui.label(egui::RichText::new(format!("· {line}")).size(11.0).color(TEXT_DIM));
-            }
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(handoff_line).size(11.0).color(ACCENT_DIM));
+            ui.add_space(theme::GAP_SECTION);
         });
 
         // Everything the form raised is applied by the shared handler, the
