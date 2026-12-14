@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,9 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -65,7 +61,7 @@ fun UpdatesCard(model: AppModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("App updates")
             Spacer(Modifier.weight(1f))
-            Text("this copy $BUILD_VERSION", color = Palette.accentSoft, fontSize = 11.sp)
+            Text("this copy $BUILD_VERSION", color = Palette.accentSoft, fontSize = 12.sp)
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -73,15 +69,17 @@ fun UpdatesCard(model: AppModel) {
                 "and 22:00, and when this screen opens (at most once per quarter of an hour). " +
                 "A newer APK downloads on Wi-Fi and is handed to Android's installer once the " +
                 "music has been stopped a while.",
-            color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
         )
         Spacer(Modifier.height(8.dp))
 
         if (status.line.isNotBlank()) {
+            // a failed check or install reads in the amber of every "why this
+            // did not happen" line; any other state in the accent
             Text(
                 status.line,
-                color = if (status.phase == UpdatePhase.FAILED) Palette.text else Palette.accentSoft,
-                fontSize = 12.sp, lineHeight = 17.sp
+                color = if (status.phase == UpdatePhase.FAILED) Palette.warning else Palette.accentSoft,
+                fontSize = 14.sp, lineHeight = 20.sp
             )
         }
         val progress = status.progress
@@ -96,24 +94,27 @@ fun UpdatesCard(model: AppModel) {
         }
         Text(
             whenLine(status.lastCheckAt),
-            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
         )
 
         val busy = status.phase == UpdatePhase.CHECKING ||
             status.phase == UpdatePhase.DOWNLOADING ||
             status.phase == UpdatePhase.INSTALLING
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val available = status.available
             if (available != null && !busy) {
-                TextButton(onClick = { updater.installNow() }) {
-                    Text("Install $available", color = Palette.accentSoft, fontSize = 12.sp)
+                // a newer build waiting is the one thing to do here: the
+                // filled, primary button
+                Button(onClick = { updater.installNow() }) {
+                    Text("Install $available", fontSize = 14.sp)
                 }
             }
             TextButton(
                 onClick = { updater.request(UpdatePolicy.Trigger.MANUAL) },
                 enabled = !busy
             ) {
-                Text("Check now", color = if (busy) Palette.textDim else Palette.accentSoft, fontSize = 12.sp)
+                Text("Check now", color = if (busy) Palette.textDim else Palette.accentSoft, fontSize = 14.sp)
             }
         }
 
@@ -122,7 +123,7 @@ fun UpdatesCard(model: AppModel) {
             Text(
                 "Android has not yet allowed Resonance to install apps. It asks the first time " +
                     "an update installs; it can also be allowed now.",
-                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             TextButton(onClick = {
                 runCatching {
@@ -134,7 +135,7 @@ fun UpdatesCard(model: AppModel) {
                     )
                 }.onFailure { model.notify("Android's settings page could not be opened") }
             }) {
-                Text("Allow installing updates", color = Palette.accentSoft, fontSize = 12.sp)
+                Text("Allow installing updates", color = Palette.accentSoft, fontSize = 14.sp)
             }
         }
 
@@ -150,26 +151,21 @@ fun UpdatesCard(model: AppModel) {
         Spacer(Modifier.height(8.dp))
         Text(
             if (status.hasToken) "A GitHub token is saved." else "No GitHub token is saved yet.",
-            color = Palette.text, fontSize = 13.sp
+            color = Palette.text, fontSize = 14.sp
         )
         Text(
             "The repository is private, so reading its releases needs a fine-grained token " +
                 "with Contents: read on ${GitHubReleases.REPO}. It is kept encrypted on this " +
                 "phone and only ever sent to api.github.com.",
-            color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
         )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
+        Spacer(Modifier.height(8.dp))
+        // dotted out as before, with an eye to check a pasted token first
+        SecretField(
             value = tokenText,
             onValueChange = { tokenText = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(if (status.hasToken) "Replace the token…" else "GitHub token", fontSize = 11.sp) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done
-            )
+            label = if (status.hasToken) "Replace the token…" else "GitHub token",
+            modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
@@ -180,14 +176,14 @@ fun UpdatesCard(model: AppModel) {
                     model.notify("That does not look like a token (empty, or with spaces in it)")
                 }
             }) {
-                Text("Save token", color = Palette.accentSoft, fontSize = 12.sp)
+                Text("Save token", color = Palette.accentSoft, fontSize = 14.sp)
             }
             if (status.hasToken) {
                 TextButton(onClick = {
                     updater.forgetToken()
                     model.notify("Token forgotten")
                 }) {
-                    Text("Forget token", color = Palette.textDim, fontSize = 12.sp)
+                    Text("Forget token", color = Palette.textDim, fontSize = 14.sp)
                 }
             }
         }

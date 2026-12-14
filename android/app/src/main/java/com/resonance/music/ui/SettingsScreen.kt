@@ -2,21 +2,24 @@ package com.resonance.music.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -32,9 +35,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.resonance.music.taste.MAX_EXPLORATION
@@ -105,13 +114,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
-                }
-                Spacer(Modifier.width(4.dp))
-                Text("Settings", color = Palette.textDim, fontSize = 12.sp)
-            }
+            // the way back and the screen's name, in the bar every screen
+            // reached from somewhere else shares
+            BackTopBar("Settings", onBack = onBack)
             Spacer(Modifier.height(6.dp))
             Text(
                 "Suggestions",
@@ -123,7 +128,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 "The suggestion engine's own settings. Nothing here is about the account, so it " +
                     "works signed out; whichever way of listening you last chose is kept and used " +
                     "for the next batch.",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
             )
             Spacer(Modifier.height(14.dp))
         }
@@ -136,14 +141,14 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                     Spacer(Modifier.weight(1f))
                     Text(
                         if (settings.active.isBlank()) "nothing applied" else "using ${settings.active}",
-                        color = Palette.accentSoft, fontSize = 11.sp
+                        color = Palette.accentSoft, fontSize = 12.sp
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "A whole way of listening under a name. Tap one to apply it, or keep the " +
                         "settings you have now as your own.",
-                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 Spacer(Modifier.height(8.dp))
                 for (t in settings.templates) {
@@ -153,36 +158,36 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                             Text(
                                 t.name,
                                 color = if (active) Palette.accentSoft else Palette.text,
-                                fontSize = 14.sp,
+                                fontSize = 16.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                             )
                             if (active) {
                                 Spacer(Modifier.width(6.dp))
-                                Text("in use", color = Palette.accentSoft, fontSize = 10.sp)
+                                Text("in use", color = Palette.accentSoft, fontSize = 12.sp)
                             }
                         }
                         if (t.note.isNotBlank()) {
                             Text(
                                 t.note,
-                                color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp
+                                color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
                             )
                         }
                         Text(
                             summarize(t),
-                            color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { model.applyTemplate(t.name) }) {
                                 Text(
                                     if (active) "Applied" else "Use",
-                                    color = Palette.accentSoft, fontSize = 12.sp
+                                    color = Palette.accentSoft, fontSize = 14.sp
                                 )
                             }
                             TextButton(onClick = { model.exportTemplate(t.name) }) {
-                                Text("Share", color = Palette.textDim, fontSize = 12.sp)
+                                Text("Share", color = Palette.textDim, fontSize = 14.sp)
                             }
                             TextButton(onClick = { model.deleteTemplate(t.name) }) {
-                                Text("Delete", color = Palette.textDim, fontSize = 12.sp)
+                                Text("Delete", color = Palette.textDim, fontSize = 14.sp)
                             }
                         }
                     }
@@ -192,7 +197,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                     value = newName,
                     onValueChange = { newName = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Keep these settings as…", fontSize = 11.sp) },
+                    label = { Text("Keep these settings as…", fontSize = 14.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                 )
@@ -201,7 +206,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                     value = newNote,
                     onValueChange = { newNote = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("A sentence about it (optional)", fontSize = 11.sp) },
+                    label = { Text("A sentence about it (optional)", fontSize = 14.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                 )
@@ -213,7 +218,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                             newNote = ""
                         }
                     }) {
-                        Text("Save as a template", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Save as a template", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                 }
             }
@@ -228,10 +233,10 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 for (knob in Tuning.KNOBS) {
                     val value = knob.get(tuning)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(knob.label, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(knob.label, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(
                             "%.2f".format(value),
-                            color = Palette.accentSoft, fontSize = 12.sp,
+                            color = Palette.accentSoft, fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -282,7 +287,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                         "item rating (out of %.0f) and the stretch share caps at %.0f%%.".format(
                             RATING_CEILING, MAX_EXPLORATION * 100
                         ),
-                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -296,7 +301,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 Text(
                     "A template is a small JSON file — small enough to paste into a message. " +
                         "The desktop build writes and reads the same shape.",
-                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,10 +309,10 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                         model.pendingExport = model.templateText(settings.active)
                         exportLauncher.launch("resonance-template.json")
                     }) {
-                        Text("Export a file", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Export a file", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                     TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
-                        Text("Import a file", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Import a file", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -315,16 +320,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                     value = pasted,
                     onValueChange = { pasted = it },
                     modifier = Modifier.fillMaxWidth().height(120.dp),
-                    label = { Text("…or paste a template here", fontSize = 11.sp) }
+                    label = { Text("…or paste a template here", fontSize = 14.sp) }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         if (model.importTemplate(pasted)) pasted = ""
                     }) {
-                        Text("Read it in", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Read it in", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                     TextButton(onClick = { pasted = model.templateText(settings.active) }) {
-                        Text("Show the JSON here", color = Palette.textDim, fontSize = 12.sp)
+                        Text("Show the JSON here", color = Palette.textDim, fontSize = 14.sp)
                     }
                 }
             }
@@ -339,21 +344,50 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     }
 }
 
+/**
+ * A whole number with a way down and a way up. The "−" and "+" are each a full
+ * [MinTouchTarget] and are announced as "Fewer: <label>" / "More: <label>", so
+ * a screen reader says which number they change rather than "minus".
+ */
 @Composable
-private fun Stepper(
+internal fun Stepper(
     label: String,
     value: String,
     onMinus: () -> Unit,
     onPlus: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Palette.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = onMinus) { Text("−", color = Palette.accentSoft, fontSize = 16.sp) }
-        Text(value, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        TextButton(onClick = onPlus) { Text("+", color = Palette.accentSoft, fontSize = 16.sp) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        StepButton("−", "Fewer: $label", onMinus)
+        Text(
+            value,
+            color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 24.dp)
+        )
+        StepButton("+", "More: $label", onPlus)
     }
 }
 
+@Composable
+private fun StepButton(glyph: String, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(MinTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(glyph, color = Palette.accentSoft, fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
+/**
+ * An on/off setting: its name, a line on what each side does, and the switch.
+ * The whole row is the switch — a tap on the words flips it as well — and a
+ * screen reader hears the name, the line and the state as one control.
+ */
 @Composable
 internal fun SwitchRow(
     label: String,
@@ -361,15 +395,22 @@ internal fun SwitchRow(
     checked: Boolean,
     onChecked: (Boolean) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinTouchTarget)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = Palette.text, fontSize = 13.sp)
-            Text(hint, color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(label, color = Palette.text, fontSize = 14.sp)
+            Text(hint, color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onChecked,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Palette.background,
                 checkedTrackColor = Palette.accent
