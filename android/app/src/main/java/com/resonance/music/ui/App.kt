@@ -24,11 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -66,8 +64,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -353,6 +349,10 @@ private fun Toast(
 fun AccountScreen(model: AppModel) {
     var tokenField by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
+    // The chosen format lives in the store's preferences, which Compose does
+    // not watch: this copy of it is what redraws the chips the moment one is
+    // tapped. It is written through to the store on the same tap.
+    var formatId by remember { mutableStateOf(model.repo.store.formatId) }
     @Suppress("UNUSED_EXPRESSION") model.version
 
     Column(
@@ -373,15 +373,15 @@ fun AccountScreen(model: AppModel) {
                 )
                 Text(
                     model.repo.store.plan.ifBlank { "Qobuz account" },
-                    color = Palette.textDim, fontSize = 12.sp
+                    color = Palette.textDim, fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { model.syncLibrary() }) {
-                        Text("Sync library", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Sync library", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                     TextButton(onClick = { model.signOut() }) {
-                        Text("Sign out", color = Palette.textDim, fontSize = 12.sp)
+                        Text("Sign out", color = Palette.textDim, fontSize = 14.sp)
                     }
                 }
             } else {
@@ -390,99 +390,53 @@ fun AccountScreen(model: AppModel) {
                 Text(
                     "Discovery needs your account: the taste profile is built from what you play, " +
                         "and the new records come from Qobuz's own radio and “more like this”.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+                    color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { model.startSignIn() }) {
-                        Text("Sign in with Qobuz", color = Palette.accentSoft)
+                Spacer(Modifier.height(12.dp))
+                // the way in for nearly everyone is the primary, filled button;
+                // pasting a token is the fallback beside it
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(onClick = { model.startSignIn() }) {
+                        Text("Sign in with Qobuz", fontSize = 14.sp)
                     }
                     TextButton(onClick = { showToken = !showToken }) {
-                        Text("Use a token", color = Palette.textDim, fontSize = 12.sp)
+                        Text("Use a token", color = Palette.textDim, fontSize = 14.sp)
                     }
                 }
                 if (showToken) {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
+                    Spacer(Modifier.height(8.dp))
+                    SecretField(
                         value = tokenField,
                         onValueChange = { tokenField = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("user_auth_token", fontSize = 11.sp) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        )
+                        label = "user_auth_token",
+                        modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(onClick = { model.useExistingToken(tokenField) }) {
-                        Text("Use this token", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("Use this token", color = Palette.accentSoft, fontSize = 14.sp)
                     }
                 }
             }
             if (model.signInError != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(model.signInError!!, color = Color(0xFFE0A458), fontSize = 11.sp)
+                SignInErrorLine(model.signInError!!)
             }
         }
 
         Spacer(Modifier.height(12.dp))
         CardBlock {
             SectionLabel("Streaming quality")
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("MP3 320", model.repo.store.formatId == 5) { model.repo.store.formatId = 5 }
-                Chip("FLAC 16/44", model.repo.store.formatId == 6) { model.repo.store.formatId = 6 }
-                Chip("Hi-res", model.repo.store.formatId == 7) { model.repo.store.formatId = 7 }
+            Spacer(Modifier.height(4.dp))
+            QualityChoices(selected = formatId) {
+                formatId = it
+                model.repo.store.formatId = it
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "The format id is the one the original asks for: 5, 6 and 7.",
-                color = Palette.textDim, fontSize = 11.sp
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-        CardBlock {
-            SectionLabel("Storage & cache")
-            Spacer(Modifier.height(6.dp))
-            val songs = model.songCacheUsage()
-            val all = model.allCacheUsage()
-            Text(
-                "Cache ${com.resonance.music.play.SongCache.humanBytes(songs.second)} — " +
-                    "${songs.first} track${if (songs.first == 1) "" else "s"} kept on the phone. " +
-                    "Everything cached: ${com.resonance.music.play.SongCache.humanBytes(all.second)}.",
-                color = Palette.text, fontSize = 12.sp, lineHeight = 17.sp
-            )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
-                    "we'll automatically clear older files when you reach this limit. It is the player's own " +
-                    "figure from the original package (defaultMaxSpace=5000000000).",
-                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { model.clearSongCache() }) {
-                    Text("Clear cache", color = Palette.accentSoft, fontSize = 12.sp)
-                }
-                TextButton(onClick = { model.clearAllCached() }) {
-                    Text("Clear all cached data", color = Palette.textDim, fontSize = 12.sp)
-                }
-            }
-            Text(
-                "Clear app cache? This will free up space by removing temporary files. Your downloads " +
-                    "and library won't be affected — and neither button goes near the sign-in, which is " +
-                    "not kept in the cache folder at all.",
-                color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
-                    "after the typing stops, asks at most once per query, keeps the last " +
-                    "${com.resonance.music.data.Brakes.REMOTE_CACHE_QUERIES} replies " +
-                    "(using ${model.repo.remoteCacheSize}) and will not pull new music twice inside " +
-                    "${com.resonance.music.data.Brakes.UPSTREAM_MIN_GAP_S}s.",
-                color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                "The format id is the one the original asks for: 5, 6 and 7.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
         }
 
@@ -494,13 +448,14 @@ fun AccountScreen(model: AppModel) {
                 "Stretch %.0f%% — the share of each batch drawn from outside your taste.".format(
                     model.exploration * 100
                 ),
-                color = Palette.text, fontSize = 12.sp
+                color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
             )
+            Spacer(Modifier.height(4.dp))
             Text(
                 "Default ${(EXPLORATION_SHARE * 100).toInt()}%, up to ${(MAX_EXPLORATION * 100).toInt()}%. " +
                     "A page is ${com.resonance.music.taste.SUGGESTION_BATCH}; Autoplay queues " +
                     "${com.resonance.music.taste.AUTOPLAY_LIMIT}; at most $MAX_PER_ARTIST tracks per artist.",
-                color = Palette.textDim, fontSize = 11.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(8.dp))
             val scoring = (
@@ -512,7 +467,82 @@ fun AccountScreen(model: AppModel) {
                     ALREADY_PLAYED_PENALTY, RATING_CEILING, NOVELTY_WEIGHT,
                     UPSTREAM_NOVELTY_WEIGHT, DIVERSITY_WEIGHT
                 )
-            Text(scoring, color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp)
+            Text(scoring, color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(4.dp))
+            // Discovery's own action: ask Qobuz for new records now, rather than
+            // wait for the next automatic pull.
+            TextButton(onClick = { model.discover() }) {
+                Text("Pull new music from Qobuz now", color = Palette.accentSoft, fontSize = 14.sp)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Suggestions & settings")
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Every knob of the engine under a name you can keep, switch between and hand " +
+                    "to somebody else — the stretch share, the new-to-you bonuses, EPs on the " +
+                    "album shelf, and whether a new discovery arrives as its whole release.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { model.route = Route.Settings }) {
+                    Text("Open settings", color = Palette.accentSoft, fontSize = 14.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "using ${model.settings.active.ifBlank { "custom" }}",
+                    color = Palette.textDim, fontSize = 12.sp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        CardBlock {
+            SectionLabel("Storage & cache")
+            Spacer(Modifier.height(8.dp))
+            val songs = model.songCacheUsage()
+            val all = model.allCacheUsage()
+            Text(
+                "Cache ${com.resonance.music.play.SongCache.humanBytes(songs.second)} — " +
+                    "${songs.first} track${if (songs.first == 1) "" else "s"} kept on the phone. " +
+                    "Everything cached: ${com.resonance.music.play.SongCache.humanBytes(all.second)}.",
+                color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Max cache size ${com.resonance.music.play.SongCache.humanBytes(com.resonance.music.play.SongCache.CACHE_BYTES)} — " +
+                    "we'll automatically clear older files when you reach this limit. It is the player's own " +
+                    "figure from the original package (defaultMaxSpace=5000000000).",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { model.clearSongCache() }) {
+                    Text("Clear cache", color = Palette.accentSoft, fontSize = 14.sp)
+                }
+                TextButton(onClick = { model.clearAllCached() }) {
+                    Text("Clear all cached data", color = Palette.textDim, fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Clear app cache? This will free up space by removing temporary files. Your downloads " +
+                    "and library won't be affected — and neither button goes near the sign-in, which is " +
+                    "not kept in the cache folder at all.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "The live Qobuz search waits ${model.repo.let { "%.1f".format(com.resonance.music.data.Brakes.SEARCH_DEBOUNCE_S) }}s " +
+                    "after the typing stops, asks at most once per query, keeps the last " +
+                    "${com.resonance.music.data.Brakes.REMOTE_CACHE_QUERIES} replies " +
+                    "(using ${model.repo.remoteCacheSize}) and will not pull new music twice inside " +
+                    "${com.resonance.music.data.Brakes.UPSTREAM_MIN_GAP_S}s.",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -521,49 +551,22 @@ fun AccountScreen(model: AppModel) {
             Spacer(Modifier.height(8.dp))
             Text(
                 "Resonance $BUILD_VERSION for Android — $BUILD_SUMMARY",
-                color = Palette.text, fontSize = 12.sp, lineHeight = 17.sp
+                color = Palette.text, fontSize = 14.sp, lineHeight = 20.sp
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "In the car it appears under media apps: For You, New for you, your library and " +
                     "artists are browsable there, and the car's search box uses the same index.",
-                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "Library ${model.repo.library.size} records · new ${model.repo.upstreamTracks} · " +
                     "plays ${model.repo.profile.plays} · ${model.repo.store.recentSearches().size} recent searches",
-                color = Palette.textDim, fontSize = 11.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-        CardBlock {
-            SectionLabel("Suggestions & settings")
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Every knob of the engine under a name you can keep, switch between and hand " +
-                    "to somebody else — the stretch share, the new-to-you bonuses, EPs on the " +
-                    "album shelf, and whether a new discovery arrives as its whole release.",
-                color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { model.route = Route.Settings }) {
-                    Text("Open settings", color = Palette.accentSoft, fontSize = 12.sp)
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "using ${model.settings.active.ifBlank { "custom" }}",
-                    color = Palette.textDim, fontSize = 11.sp
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        TextButton(onClick = { model.discover() }) {
-            Text("Pull new music from Qobuz now", color = Palette.accentSoft, fontSize = 12.sp)
-        }
         Spacer(Modifier.height(70.dp))
     }
 }
@@ -597,26 +600,18 @@ fun SignInScreen(model: AppModel) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().background(Palette.surface).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { model.route = Route.Main }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.text)
-            }
-            Text("Sign in to Qobuz", color = Palette.text, fontSize = 15.sp)
-        }
+        BackTopBar(
+            "Sign in to Qobuz",
+            onBack = { model.route = Route.Main },
+            modifier = Modifier.background(Palette.surface)
+        )
 
         Column(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (model.signInError != null) {
-                Text(
-                    model.signInError!!,
-                    color = Color(0xFFE0A458),
-                    fontSize = 12.sp
-                )
+                SignInErrorLine(model.signInError!!)
             }
 
             if (url == null) {
@@ -624,7 +619,8 @@ fun SignInScreen(model: AppModel) {
                     "No sign-in is in progress. Start one and the browser will open the " +
                         "Qobuz sign-in page.",
                     color = Palette.textDim,
-                    fontSize = 12.sp
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 )
                 Button(onClick = { model.startSignIn() }) {
                     Text("Start sign-in")
@@ -634,34 +630,41 @@ fun SignInScreen(model: AppModel) {
                     "Your browser opens Qobuz's own sign-in page, and hands the answer " +
                         "straight back to this app when you are done.",
                     color = Palette.textDim,
-                    fontSize = 12.sp
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 )
                 Button(onClick = { openInBrowser(url) }) {
                     Text("Open the Qobuz sign-in page")
                 }
                 TextButton(onClick = { model.startSignIn() }) {
-                    Text("Start again", color = Palette.accentSoft, fontSize = 12.sp)
+                    Text("Start again", color = Palette.accentSoft, fontSize = 14.sp)
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
+            // The fallback, set apart from the main way in: the field takes the
+            // whole width, so a long pasted address stays readable, and the
+            // button that uses it sits right under it.
             Text(
                 "If the browser ends on an address it cannot open, copy the whole address " +
                     "(it carries the code) and paste it here.",
                 color = Palette.textDim,
-                fontSize = 11.sp
+                fontSize = 12.sp,
+                lineHeight = 17.sp
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = pasted,
                     onValueChange = { pasted = it },
                     singleLine = true,
-                    label = { Text("resonance://oauth?code=…", fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f)
+                    label = { Text("resonance://oauth?code=…", fontSize = 14.sp) },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { model.completeFromAddress(pasted) }) {
-                    Text("Finish sign-in", color = Palette.accentSoft, fontSize = 12.sp)
+                TextButton(
+                    onClick = { model.completeFromAddress(pasted) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Finish sign-in", color = Palette.accentSoft, fontSize = 14.sp)
                 }
             }
         }
