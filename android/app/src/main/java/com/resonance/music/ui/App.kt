@@ -356,14 +356,10 @@ fun AccountScreen(model: AppModel) {
     @Suppress("UNUSED_EXPRESSION") model.version
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.screen)
     ) {
-        Text(
-            "Account",
-            style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-            color = Palette.text
-        )
-        Spacer(Modifier.height(12.dp))
+        ScreenTitle("Account")
+        Spacer(Modifier.height(Spacing.block))
 
         CardBlock {
             if (model.repo.isSignedIn) {
@@ -614,11 +610,7 @@ fun SignInScreen(model: AppModel) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        BackTopBar(
-            "Sign in to Qobuz",
-            onBack = { model.route = Route.Main },
-            modifier = Modifier.background(Palette.surface)
-        )
+        BackTopBar("Sign in to Qobuz", onBack = { model.route = Route.Main })
 
         Column(
             Modifier.fillMaxWidth().padding(16.dp),

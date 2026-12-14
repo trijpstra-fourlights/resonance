@@ -22,18 +22,13 @@ import androidx.compose.ui.unit.sp
 // Pieces of the Account and sign-in screens (App.kt) that carry their own
 // behaviour for a screen reader, kept here so the screens read as layout.
 
-/** Why a sign-in did not go through, in the amber every "why this did not
- *  happen" line uses. It is a polite live region: a screen reader reads it
- *  out as soon as it appears, without the person having to find it. */
+/** Why a sign-in did not go through: the app's one [ErrorNotice], in the
+ *  amber every "why this did not happen" line uses. It is a polite live
+ *  region: a screen reader reads it out as soon as it appears, without the
+ *  person having to find it. */
 @Composable
 internal fun SignInErrorLine(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        color = Palette.warning,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    )
+    ErrorNotice(text, modifier)
 }
 
 /** The Qobuz format ids the streaming-quality choice offers, with the label
@@ -48,18 +43,9 @@ internal val STREAMING_QUALITIES = listOf(5 to "MP3 320", 6 to "FLAC 16/44", 7 t
  */
 @Composable
 internal fun QualityChoices(selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipRow {
         for ((formatId, label) in STREAMING_QUALITIES) {
-            val isSelected = selected == formatId
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(formatId) }
-                    .heightIn(min = MinTouchTarget),
-                contentAlignment = Alignment.Center
-            ) {
-                Chip(label, isSelected)
-            }
+            SelectChip(label, selected == formatId, role = Role.RadioButton) { onSelect(formatId) }
         }
     }
 }
