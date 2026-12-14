@@ -14,6 +14,8 @@ import com.resonance.music.ui.AppModel
 import com.resonance.music.ui.AppRoot
 import com.resonance.music.ui.CoverCache
 import com.resonance.music.ui.ResonanceTheme
+import com.resonance.music.update.UpdateSchedule
+import com.resonance.music.update.Updater
 
 class MainActivity : ComponentActivity() {
 
@@ -26,12 +28,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CoverCache.init(applicationContext)
         askForNotifications()
+        // the hourly update tick (update/UpdateWorker.kt); keeps its schedule
+        UpdateSchedule.ensure(this)
         handleIntent(intent)
         setContent {
             ResonanceTheme {
                 AppRoot(model)
             }
         }
+    }
+
+    /** Whether an update prompt can be opened at once or goes into a
+     *  notification (Android does not let a background app open a screen). */
+    override fun onStart() {
+        super.onStart()
+        Updater.foreground = true
+    }
+
+    override fun onStop() {
+        Updater.foreground = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

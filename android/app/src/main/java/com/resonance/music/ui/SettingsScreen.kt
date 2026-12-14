@@ -25,6 +25,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,8 @@ import com.resonance.music.taste.MAX_EXPLORATION
 import com.resonance.music.taste.RATING_CEILING
 import com.resonance.music.taste.Tuning
 import com.resonance.music.taste.summarize
+import com.resonance.music.update.UpdatePolicy
+import com.resonance.music.update.Updater
 
 /**
  * The engine's own settings, and the named templates they can be kept as.
@@ -50,6 +53,9 @@ import com.resonance.music.taste.summarize
  * file and read back — handed to somebody else, or carried to another phone.
  * The desktop build keeps the same set in `settings.json`, so a template made
  * on one copy opens on the other.
+ *
+ * The last card is the phone's own updates (`UpdatesCard`, `update/Updater.kt`):
+ * opening this screen is one of the times the app asks GitHub for a newer build.
  */
 @Composable
 fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
@@ -62,6 +68,11 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     var newNote by remember { mutableStateOf("") }
     var pasted by remember { mutableStateOf("") }
     val context = LocalContext.current
+
+    // Opening Settings is one of the self-updater's doors (update/Updater.kt):
+    // once per visit, and the updater's own debounce keeps a screen opened and
+    // closed in a row from asking GitHub more than once per quarter of an hour.
+    LaunchedEffect(Unit) { Updater.get(context).request(UpdatePolicy.Trigger.SETTINGS_OPENED) }
 
     // Share a template out: the system asks where to put it, then the text is
     // written there. Nothing leaves the phone until the person picks a place.
@@ -317,6 +328,12 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // ── the app's own updates ────────────────────────────────────────────
+        item {
+            UpdatesCard(model)
             Spacer(Modifier.height(60.dp))
         }
     }
@@ -338,7 +355,7 @@ private fun Stepper(
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     label: String,
     hint: String,
     checked: Boolean,

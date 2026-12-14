@@ -32,7 +32,7 @@ row is not deleted: it gains a note saying so, with the date. Removing the code
 of a listed feature without touching this file makes the build fail, which is
 the point.
 
-## Every copy carries these — thirty-seven of the forty rows
+## Every copy carries these — thirty-seven of the forty-one rows
 
 | Feature | What it is | Desktop (Rust) | Phone + car (Kotlin) |
 | --- | --- | --- | --- |
@@ -81,6 +81,7 @@ the point.
 | **Artist stations** | Phone | The desktop reaches the same artist radio through its upstream pull ("More from Qobuz"). |
 | **The car's dashboard** | Phone | A desktop program has no dashboard to answer; Android Auto asks the phone app. |
 | **The window photographs itself** | Desktop | The build check runs it before the app is looked at; a phone has no window to photograph. |
+| **The phone app updates itself from the GitHub releases** | Phone | Every four hours between 08:00 and 22:00, and when Settings opens (at most once per quarter of an hour, never two checks at once), the phone asks the repository's releases for a newer APK — the rolling dev build too while *Dev builds* is on — downloads it on Wi-Fi, checks it against `SHA256SUMS`, its package name and its version, and hands it to Android's own installer once the music has been stopped a while. The token the private repository needs is typed into Settings and kept encrypted on the phone. Asked for on 2026-12-14: *"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this."* The desktop builds are plain executables with no platform installer to hand an update to, and it was asked for the phone. `update/Updater.kt`, `update/UpdatePolicy.kt`, `update/ApkInstaller.kt`, `ui/UpdatesCard.kt`; `MECHANICS.md` §72. |
 
 ## Where the list lives
 
