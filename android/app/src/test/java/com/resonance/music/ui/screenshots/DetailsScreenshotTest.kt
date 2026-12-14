@@ -140,6 +140,7 @@ class DetailsScreenshotTest {
 
     @Test
     fun settingsOpened() {
+        ScreenshotHarness.holdUpdaterChecks(RuntimeEnvironment.getApplication())
         show(route = Route.Settings)
         open("Whole releases for new discoveries", "Fatigue subtracts")
         compose.shoot("15_details_settings_open")

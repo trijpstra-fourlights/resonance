@@ -111,18 +111,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = Spacing.screen, end = Spacing.screen, bottom = Spacing.screen
+        )
     ) {
         item {
             // the way back and the screen's name, in the bar every screen
-            // reached from somewhere else shares
-            BackTopBar("Settings", onBack = onBack)
+            // reached from somewhere else shares, at the top edge as there
+            BackTopBar("Settings", onBack = onBack, modifier = Modifier.bleed(Spacing.screen))
             Spacer(Modifier.height(6.dp))
-            Text(
-                "Suggestions",
-                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                color = Palette.text
-            )
+            ScreenTitle("Suggestions")
             Spacer(Modifier.height(6.dp))
             Text(
                 "The suggestion engine's own settings. Nothing here is about the account, so it " +
@@ -136,9 +134,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
         // ── templates ────────────────────────────────────────────────────────
         item {
             CardBlock {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("Templates")
-                    Spacer(Modifier.weight(1f))
+                SectionHeader("Templates") {
                     Text(
                         if (settings.active.isBlank()) "nothing applied" else "using ${settings.active}",
                         color = Palette.accentSoft, fontSize = 12.sp
@@ -240,15 +236,13 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                    // named after its knob, so a screen reader says which one it moves
                     Slider(
                         value = value,
                         onValueChange = { v -> model.setTuning(knob.set(tuning, v)) },
                         valueRange = knob.range,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Palette.accent,
-                            activeTrackColor = Palette.accent,
-                            inactiveTrackColor = Palette.line
-                        )
+                        modifier = Modifier.semantics { contentDescription = knob.label },
+                        colors = sliderColors()
                     )
                 }
                 Spacer(Modifier.height(4.dp))

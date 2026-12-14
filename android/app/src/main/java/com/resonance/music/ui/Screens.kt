@@ -38,7 +38,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AddToQueue
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -153,55 +156,6 @@ fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScopeAli
  *  Compose's receiver in every call site. */
 typealias ColumnScopeAlias = androidx.compose.foundation.layout.ColumnScope
 
-/**
- * A small rounded choice: a view switch ("Tracks" / "Albums" / "Artists"), a
- * filter or a setting's value.
- *
- * The pill keeps its size; a chip that does something answers a press anywhere
- * in a [MinTouchTarget]-tall box around it, says it is a button, and says when
- * it is the one selected. The ripple stays inside the pill.
- */
-@Composable
-fun Chip(
-    text: String,
-    selected: Boolean = false,
-    onClick: (() -> Unit)? = null
-) {
-    val bg = if (selected) Palette.accent.copy(alpha = 0.18f) else Palette.surfaceHigh
-    val fg = if (selected) Palette.accentSoft else Palette.textDim
-    val pill: @Composable (Modifier) -> Unit = { extra ->
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(bg)
-                .then(extra)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-    if (onClick == null) {
-        pill(Modifier)
-        return
-    }
-    val presses = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .heightIn(min = MinTouchTarget)
-            .widthIn(min = MinTouchTarget)
-            .clickable(
-                interactionSource = presses,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .semantics { if (selected) this.selected = true },
-        contentAlignment = Alignment.Center
-    ) {
-        pill(Modifier.indication(presses, ripple()))
-    }
-}
-
 fun fmtDuration(seconds: Int): String {
     if (seconds <= 0) return "—"
     val m = seconds / 60
@@ -276,7 +230,7 @@ fun TrackRow(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Palette.accent.copy(alpha = 0.16f))
+                            .background(Palette.accentFill)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(badge, color = Palette.accentSoft, fontSize = 11.sp)
@@ -298,6 +252,8 @@ fun TrackRow(
             color = Palette.textDim,
             style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
         )
+        // a row that has a menu (the long press) shows it as a button too
+        if (onLongClick != null) RowMenuButton(onLongClick)
     }
 }
 
@@ -372,7 +328,7 @@ fun ReleasePickRow(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Palette.accent.copy(alpha = 0.16f))
+                        .background(Palette.accentFill)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text("WHOLE RELEASE", color = Palette.accentSoft, fontSize = 10.sp, letterSpacing = 0.4.sp)
@@ -388,6 +344,7 @@ fun ReleasePickRow(
             Text("Open", color = Palette.accentSoft, fontSize = 12.sp)
         }
         Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(20.dp))
+        if (onLongClick != null) RowMenuButton(onLongClick)
     }
 }
 
@@ -423,24 +380,10 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
     LazyColumn(
         Modifier.fillMaxSize().forYouTag(FOR_YOU_LIST_TAG),
         state = listState,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        contentPadding = ScreenPadding
     ) {
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    "For you",
-                    style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                    color = Palette.text,
-                    modifier = Modifier.asHeading()
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "${picks.size}",
-                    color = Palette.accentSoft,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(bottom = 6.dp).describedAs("${picks.size} picks")
-                )
-            }
+            ScreenTitle("For you", count = "${picks.size}", countDescription = "${picks.size} picks")
             Spacer(Modifier.height(6.dp))
             Text(
                 "Picked from your own plays across genre, artist, label and era — then re-ranked for " +
@@ -469,9 +412,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         item {
             Spacer(Modifier.height(12.dp))
             CardBlock {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("For you playlist", Modifier.asHeading())
-                    Spacer(Modifier.weight(1f))
+                SectionHeader("For you playlist") {
                     Text(
                         "page ${model.repo.pageIndex + 1} of ${model.repo.pageCount.coerceAtLeast(1)}",
                         color = Palette.textDim, fontSize = 12.sp
@@ -561,12 +502,12 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             Spacer(Modifier.height(10.dp))
             val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
             if (onWheel.isEmpty()) {
-                ForYouEmptyState {
-                    Text(
-                        "Nothing on the wheel yet — follow a few artists, play something, or tap " +
-                            "“New from Qobuz” below, and the wheel fills in.",
-                        color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
-                    )
+                EmptyState(
+                    icon = Icons.Filled.Album,
+                    title = null,
+                    body = "Nothing on the wheel yet — follow a few artists, play something, or tap " +
+                        "“New from Qobuz” below, and the wheel fills in."
+                ) {
                     // the same action as the Stretch card's, right where the
                     // empty wheel asks for it
                     TextButton(onClick = { model.discover() }) {
@@ -587,9 +528,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
 
         item {
             Spacer(Modifier.height(ForYouSectionGap))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(FOR_YOU_SECTIONS[1], Modifier.asHeading())
-                Spacer(Modifier.weight(1f))
+            SectionHeader(FOR_YOU_SECTIONS[1]) {
                 Text(
                     "${albumPicks.size} releases",
                     color = Palette.textDim, fontSize = 12.sp
@@ -614,14 +553,13 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         }
         item {
             if (albumPicks.isEmpty()) {
-                ForYouEmptyState {
-                    Text(
-                        "No whole-release suggestions yet. The shelf fills from your own plays — " +
-                            "and from Qobuz's own “more like this” and artist radio, re-ranked by " +
-                            "your listening.",
-                        color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Filled.Album,
+                    title = null,
+                    body = "No whole-release suggestions yet. The shelf fills from your own plays — " +
+                        "and from Qobuz's own “more like this” and artist radio, re-ranked by " +
+                        "your listening."
+                )
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(albumPicks) { a ->
@@ -639,9 +577,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
 
         item {
             Spacer(Modifier.height(ForYouSectionGap))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(FOR_YOU_SECTIONS[2], Modifier.asHeading())
-                Spacer(Modifier.weight(1f))
+            SectionHeader(FOR_YOU_SECTIONS[2]) {
                 Text(
                     "${shelf.count { it is ShelfEntry.Release }} whole releases",
                     color = Palette.textDim, fontSize = 12.sp
@@ -759,9 +695,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         item {
             Spacer(Modifier.height(ForYouSectionGap))
             CardBlock {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("How it scores", Modifier.asHeading())
-                    Spacer(Modifier.weight(1f))
+                SectionHeader("How it scores") {
                     DetailsToggle(
                         expanded = showHow,
                         onToggle = { showHow = !showHow },
@@ -814,11 +748,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     onValueChange = { model.updateStretch(it) },
                     valueRange = 0f..1f,
                     modifier = Modifier.describedAs("Stretch"),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Palette.accent,
-                        activeTrackColor = Palette.accent,
-                        inactiveTrackColor = Palette.line
-                    )
+                    colors = sliderColors()
                 )
                 // the engine's numbers on their own line, and the action under
                 // them at the far end, so neither has to wrap into the other
@@ -933,8 +863,8 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
 @Composable
 fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int) -> Unit) {
     @Suppress("UNUSED_EXPRESSION") model.version
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(12.dp))
+    Column(Modifier.fillMaxSize().padding(horizontal = Spacing.screen)) {
+        Spacer(Modifier.height(Spacing.block))
         OutlinedTextField(
             value = model.query,
             onValueChange = { model.onQueryChange(it) },
@@ -983,13 +913,15 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         // A failed Qobuz call, in full and in the warning colour, with the
         // keyboard's search key beside it as "Retry".
         model.remoteError?.let {
-            SearchFailed(it, actionLabel = "Retry", onAction = { model.submitSearch() })
+            ErrorNotice(it, actionLabel = "Retry", onAction = { model.submitSearch() })
         }
-        Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SearchFilterChip("All", model.kindFilter == null) { model.chooseKind(null) }
-            SearchFilterChip("Tracks", model.kindFilter == Kind.TRACK) { model.chooseKind(Kind.TRACK) }
-            SearchFilterChip("Albums", model.kindFilter == Kind.ALBUM) { model.chooseKind(Kind.ALBUM) }
-            SearchFilterChip("Artists", model.kindFilter == Kind.ARTIST) { model.chooseKind(Kind.ARTIST) }
+        // one chip per kind of result the page lists, Playlists included (the
+        // desktop copy's kind filter has the same five)
+        ChipRow {
+            SelectChip("All", model.kindFilter == null) { model.chooseKind(null) }
+            for ((label, kind) in SEARCH_KIND_CHIPS) {
+                SelectChip(label, model.kindFilter == kind) { model.chooseKind(kind) }
+            }
         }
 
         if (model.query.isBlank()) {
@@ -1022,17 +954,13 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     }
                 }
             } else {
-                SearchEmptyState(
+                EmptyState(
                     icon = SearchIcons.start,
                     title = "Search your library and Qobuz",
-                    body = {
-                        Text(
-                            "One results page: your library and Qobuz's whole catalogue, merged and " +
-                                "de-duplicated by the same engine the desktop runs. Typos and prefixes " +
-                                "are matched: try “o/i”, “i/o” or “peter gabriel”.",
-                            color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
-                        )
-                    }
+                    body = "One results page: your library and Qobuz's whole catalogue, merged and " +
+                        "de-duplicated by the same engine the desktop runs. Typos and prefixes " +
+                        "are matched: try “o/i”, “i/o” or “peter gabriel”.",
+                    modifier = Modifier.padding(top = Spacing.block)
                 )
             }
             return
@@ -1044,18 +972,22 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 SearchWaiting("Searching Qobuz…", Modifier.padding(top = 24.dp))
             } else {
                 val filter = model.kindFilter
-                SearchEmptyState(
+                EmptyState(
                     icon = SearchIcons.nothingFound,
                     title = "Unable to find «${model.query}»",
-                    body = {
-                        Text(
-                            "Check spelling or use other key words.",
-                            color = Palette.textDim, fontSize = 14.sp, lineHeight = 20.sp
-                        )
-                    },
+                    body = "Check spelling or use other key words.",
+                    modifier = Modifier.padding(top = Spacing.block),
                     // a filter can hide what the other kinds would find
-                    actionLabel = if (filter != null) "Search all kinds" else null,
-                    onAction = { model.chooseKind(null) }
+                    action = if (filter == null) null else {
+                        {
+                            TextButton(onClick = { model.chooseKind(null) }) {
+                                Text(
+                                    "Search all kinds", color = Palette.accentSoft,
+                                    fontSize = 14.sp, fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
                 )
             }
             return
@@ -1136,14 +1068,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
 ) {
     if (rows.isEmpty()) return
     item(key = "header-$kind") {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionLabel(title, Modifier.searchHeading())
-            Spacer(Modifier.width(6.dp))
-            Text("$total", color = Palette.textDim, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
+        SectionHeader(title, Modifier.padding(top = 12.dp, bottom = 4.dp), count = "$total") {
             if (capped && total > rows.size) {
                 TextButton(
                     onClick = { model.chooseKind(kind) },
@@ -1329,31 +1254,33 @@ fun LibraryScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (In
         .groupBy { it.albumKey }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        contentPadding = ScreenPadding
     ) {
         item {
-            Text(
-                "Your library",
-                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                color = Palette.text,
-                modifier = Modifier.screenHeading()
-            )
+            ScreenTitle("Your library")
             Spacer(Modifier.height(4.dp))
             Text(
                 "${model.repo.library.size} recordings · ${model.repo.library.artistNames.size} artists",
                 color = Palette.textDim, fontSize = 13.sp
             )
-            Spacer(Modifier.height(12.dp))
-            ViewChipRow {
-                ViewChip("Tracks", view == LibraryView.TRACKS) { view = LibraryView.TRACKS }
-                ViewChip("Albums", view == LibraryView.ALBUMS) { view = LibraryView.ALBUMS }
-                ViewChip("Artists", view == LibraryView.ARTISTS) { view = LibraryView.ARTISTS }
-                Chip(if (model.repo.isSignedIn) "Sync" else "Sign in") {
-                    if (model.repo.isSignedIn) model.syncLibrary() else model.tab = Tab.ACCOUNT
+            Spacer(Modifier.height(Spacing.block))
+            // the three views are one choice; syncing (or signing in to sync)
+            // is an action, so it sits apart at the row's end with its icon
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChipRow(Modifier.weight(1f)) {
+                    SelectChip("Tracks", view == LibraryView.TRACKS) { view = LibraryView.TRACKS }
+                    SelectChip("Albums", view == LibraryView.ALBUMS) { view = LibraryView.ALBUMS }
+                    SelectChip("Artists", view == LibraryView.ARTISTS) { view = LibraryView.ARTISTS }
+                }
+                Spacer(Modifier.width(Spacing.gap))
+                if (model.repo.isSignedIn) {
+                    Chip("Sync", icon = Icons.Filled.Sync) { model.syncLibrary() }
+                } else {
+                    Chip("Sign in", icon = Icons.AutoMirrored.Filled.Login) { model.tab = Tab.ACCOUNT }
                 }
             }
             if (model.repo.demo) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(Spacing.block))
                 SampleLibraryNote(
                     "This is a small sample library so the app is usable before signing in. " +
                         "Your own saved music replaces it on the Account tab."
@@ -1483,11 +1410,11 @@ fun AlbumScreen(model: AppModel, key: Int, onBack: () -> Unit) {
     val real = model.repo.merged.albumTracksCount(key)
     Column(Modifier.fillMaxSize()) {
         // the way back stays at the top while the track list scrolls
-        BackTopBar("Album", onBack = onBack, modifier = Modifier.padding(horizontal = 8.dp))
+        BackTopBar("Album", onBack = onBack)
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp
+                start = Spacing.screen, end = Spacing.screen, top = 4.dp, bottom = Spacing.screen
             )
         ) {
             item {
@@ -1585,11 +1512,11 @@ fun ArtistScreen(model: AppModel, key: Int, onBack: () -> Unit) {
     val releases = remember(songs) { songs.map { it.albumKey }.distinct().size }
     Column(Modifier.fillMaxSize()) {
         // the way back stays at the top while the track list scrolls
-        BackTopBar("Artist", onBack = onBack, modifier = Modifier.padding(horizontal = 8.dp))
+        BackTopBar("Artist", onBack = onBack)
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp
+                start = Spacing.screen, end = Spacing.screen, top = 4.dp, bottom = Spacing.screen
             )
         ) {
             item {
@@ -1670,11 +1597,7 @@ internal fun playerCoverSize(maxWidth: Dp, maxHeight: Dp): Dp =
 fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
     val p = model.playback
     val title = p.currentTitle ?: "Nothing playing"
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = Palette.accent,
-        activeTrackColor = Palette.accent,
-        inactiveTrackColor = Palette.line
-    )
+    val sliderColors = sliderColors()
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -1689,10 +1612,11 @@ fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            BackTopBar("Now playing", onBack = onBack) {
+            // at the top edge, its arrow in line with the other screens' arrows
+            BackTopBar("Now playing", onBack = onBack, modifier = Modifier.bleed(20.dp)) {
                 // The queue is one press away from what is playing, the way the
                 // original's own player reaches it.
                 IconButton(onClick = onOpenQueue, modifier = Modifier.size(MinTouchTarget)) {
@@ -1848,15 +1772,10 @@ fun PlaylistsScreen(model: AppModel) {
     val lists = remember(v) { model.repo.playlists }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        contentPadding = ScreenPadding
     ) {
         item {
-            Text(
-                "Playlists",
-                style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                color = Palette.text,
-                modifier = Modifier.screenHeading()
-            )
+            ScreenTitle("Playlists")
             Spacer(Modifier.height(4.dp))
             Text(
                 if (lists.isEmpty()) {
@@ -1996,18 +1915,20 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = Spacing.screen, end = Spacing.screen, bottom = Spacing.screen
+        )
     ) {
         item {
-            BackTopBar("Queue", onBack = onBack) {
-                Text(
-                    if (current != null) "item ${current + 1} of ${rows.size}"
-                    else "${rows.size} item${if (rows.size == 1) "" else "s"}",
-                    color = Palette.textDim, fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-            }
-            Spacer(Modifier.height(4.dp))
+            // the way back at the top edge, as on every screen, and the queue's
+            // own name as big as every other screen's, with its count beside it
+            BackTopBar(title = null, onBack = onBack, modifier = Modifier.bleed(Spacing.screen))
+            ScreenTitle(
+                "Queue",
+                count = if (current != null) "item ${current + 1} of ${rows.size}"
+                else "${rows.size} item${if (rows.size == 1) "" else "s"}"
+            )
+            Spacer(Modifier.height(6.dp))
             Text(
                 "These actions apply to all tracks in your queue: previous, current, and upcoming. " +
                     "A row can be jumped into, moved, or taken out; a play from For you queues its " +
@@ -2064,23 +1985,18 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 
         if (rows.isEmpty()) {
             item {
-                Text("Nothing here yet.", color = Palette.text, fontSize = 14.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Nothing else is queued up — play something from a shelf, or use a row's own " +
+                EmptyState(
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    title = "Nothing here yet.",
+                    body = "Nothing else is queued up — play something from a shelf, or use a row's own " +
                         "menu to add it here.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Try adding new tracks to your queue.",
-                    color = Palette.textDim, fontSize = 12.sp
+                    note = "Try adding new tracks to your queue."
                 )
             }
             return@LazyColumn
         }
 
-        item { SectionLabel("Upcoming (${upcoming.size})") }
+        item { SectionHeader("Upcoming", count = "${upcoming.size}") }
         if (upcoming.isEmpty()) {
             item {
                 Text("Nothing else is queued up", color = Palette.textDim, fontSize = 12.sp)
@@ -2105,7 +2021,7 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 
         item {
             Spacer(Modifier.height(12.dp))
-            SectionLabel("Current")
+            SectionHeader("Current")
             Spacer(Modifier.height(6.dp))
         }
         item {
@@ -2131,7 +2047,7 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 
         item {
             Spacer(Modifier.height(12.dp))
-            SectionLabel("Previous (${before.size})")
+            SectionHeader("Previous", count = "${before.size}")
             Spacer(Modifier.height(6.dp))
         }
         if (before.isEmpty()) {
@@ -2155,7 +2071,7 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "%3d".format(i + 1), color = Palette.textDim.copy(alpha = 0.6f),
+                    "%3d".format(i + 1), color = Palette.textDim,
                     fontSize = 11.sp, fontFamily = FontFamily.Monospace
                 )
                 Spacer(Modifier.width(8.dp))
@@ -2226,7 +2142,7 @@ private fun QueueRowCard(
         QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
         QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
         QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
-        QueueRowButton(Icons.Filled.MoreVert, "More options", onMenu, tint = Palette.accentSoft)
+        RowMenuButton(onMenu)
     }
 }
 
@@ -2268,13 +2184,9 @@ fun RowMenuSheet(model: AppModel) {
     var pulled by remember(menu) { mutableStateOf(0f) }
     val dismissAt = with(density) { 96.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        // a scrim: a press anywhere else puts the menu away, as a menu does
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .clickable { model.closeMenu() }
-        )
+        // a scrim: a press anywhere else puts the menu away, as a menu does,
+        // and a screen reader hears it as "Close menu"
+        Scrim(label = "Close menu") { model.closeMenu() }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -2419,7 +2331,7 @@ fun ArtistQScreen(model: AppModel, route: Route.ArtistQ, onBack: () -> Unit) {
     val name = route.name.ifBlank { model.remoteArtist?.name ?: "Artist" }
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Artist", onBack = onBack)
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = Spacing.screen)) {
             // the same head as a library artist's page: picture, name, one line
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoverArt(name, 88.dp, radius = 44.dp, cover = model.remoteArtist?.cover ?: route.cover)
@@ -2446,7 +2358,7 @@ fun ArtistQScreen(model: AppModel, route: Route.ArtistQ, onBack: () -> Unit) {
             val page = model.remoteArtist
             if (page == null) {
                 // the reason itself arrives as the "artist/get failed: …" notice
-                SearchFailed(
+                ErrorNotice(
                     "No artist came back.",
                     actionLabel = "Try again",
                     onAction = { model.loadRemoteArtist(route.qid) },
@@ -2454,14 +2366,11 @@ fun ArtistQScreen(model: AppModel, route: Route.ArtistQ, onBack: () -> Unit) {
                 )
                 return
             }
-            Row(
+            SectionHeader(
+                "Releases",
                 Modifier.padding(top = 20.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionLabel("Releases", Modifier.searchHeading())
-                Spacer(Modifier.width(6.dp))
-                Text("${page.albums.size}", color = Palette.textDim, fontSize = 11.sp)
-            }
+                count = "${page.albums.size}"
+            )
             if (page.albums.isEmpty()) {
                 Text(
                     "Qobuz lists no releases for this artist.",

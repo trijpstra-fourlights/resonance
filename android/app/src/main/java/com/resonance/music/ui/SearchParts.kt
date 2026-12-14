@@ -76,6 +76,15 @@ internal fun Modifier.searchHeading(): Modifier = semantics { heading() }
 internal fun Modifier.searchSpoken(description: String): Modifier =
     semantics { contentDescription = description }
 
+/** The kinds the page's chips filter to, after "All": one per kind of
+ *  result the page lists. */
+internal val SEARCH_KIND_CHIPS = listOf(
+    "Tracks" to Kind.TRACK,
+    "Albums" to Kind.ALBUM,
+    "Artists" to Kind.ARTIST,
+    "Playlists" to Kind.PLAYLIST
+)
+
 /** What pressing a result does, as a screen reader says it ("double-tap to
  *  open release"). Mirrors `openRow`: a track opens its release. A playlist
  *  result only explains itself, so it gets no verb. */
@@ -83,26 +92,6 @@ internal fun searchOpenLabel(kind: Kind): String? = when (kind) {
     Kind.TRACK, Kind.ALBUM -> "Open release"
     Kind.ARTIST -> "Open artist"
     Kind.PLAYLIST -> null
-}
-
-/** One of the page's kind filters (All, Tracks, …): Material's filter chip,
- *  so it is announced as selected or not and is pressable over 48dp, drawn in
- *  the app's pill colours. */
-@Composable
-internal fun SearchFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium) },
-        shape = RoundedCornerShape(50),
-        border = null,
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = Palette.surfaceHigh,
-            labelColor = Palette.textDim,
-            selectedContainerColor = Palette.accent.copy(alpha = 0.18f),
-            selectedLabelColor = Palette.accentSoft
-        )
-    )
 }
 
 /** What a result is (TRACK, ALBUM, ARTIST, EP, …), as a small outlined tag. */
@@ -123,7 +112,7 @@ internal fun SearchKindBadge(text: String, modifier: Modifier = Modifier) {
 internal fun SearchTag(text: String, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .background(Palette.accent.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+            .background(Palette.accentFill, RoundedCornerShape(4.dp))
             .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(text, color = Palette.accentSoft, fontSize = 10.sp, fontWeight = FontWeight.Medium)
@@ -152,61 +141,3 @@ internal fun SearchWaiting(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Something did not work: the message in full, in the warning colour, and
- *  the way to try again beside it. */
-@Composable
-internal fun SearchFailed(
-    message: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Outlined.ErrorOutline, contentDescription = null, tint = Palette.warning,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            message, color = Palette.warning, fontSize = 12.sp, lineHeight = 16.sp,
-            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
-        )
-        TextButton(onClick = onAction) {
-            Text(actionLabel, color = Palette.accentSoft, fontSize = 13.sp)
-        }
-    }
-}
-
-/** A page with nothing to list yet: an icon in a soft disc, a short title
- *  (a heading), the page's own words below it, and an optional way on. */
-@Composable
-internal fun SearchEmptyState(
-    icon: ImageVector,
-    title: String,
-    modifier: Modifier = Modifier,
-    body: @Composable () -> Unit = {},
-    actionLabel: String? = null,
-    onAction: () -> Unit = {}
-) {
-    Column(modifier.fillMaxWidth().padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            Modifier.size(56.dp).background(Palette.surfaceHigh, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = Palette.textDim, modifier = Modifier.size(28.dp))
-        }
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            color = Palette.text,
-            modifier = Modifier.searchHeading()
-        )
-        body()
-        if (actionLabel != null) {
-            // flush with the text above; the button keeps its 48dp height
-            TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) {
-                Text(actionLabel, color = Palette.accentSoft, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}

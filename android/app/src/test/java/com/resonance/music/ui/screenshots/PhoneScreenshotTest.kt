@@ -33,6 +33,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.TimeZone
 
 /**
  * Every phone screen, drawn by the real composables ([AppRoot] inside
@@ -194,14 +195,30 @@ class PhoneScreenshotTest {
         compose.shoot("06_sign_in")
     }
 
+    /**
+     * Settings, down to the updates card. The card prints the time of the next
+     * automatic check, worked out from the clock; here that clock is
+     * Robolectric's own, which stands still at the start of 1 January 1970 (UTC
+     * for the test), so the line always reads "Not checked yet · next automatic
+     * check after 08:00". Only the card's file is put on that clock
+     * (`instrumentedPackages`); the updater is held from asking GitHub.
+     */
     @Test
+    @Config(instrumentedPackages = ["com.resonance.music.ui.UpdatesCard"])
     fun settings() {
-        show(route = Route.Settings)
-        compose.shoot("07_settings")
-        for ((n, label) in listOf("The knobs", "Hand a setting to somebody else", "App updates").withIndex()) {
-            scrollTo(label.uppercase())
-            // the updates card prints the clock time of the next automatic check
-            compose.shoot("07_settings_${n + 2}_${slug(label)}", showsClock = label == "App updates")
+        val zone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        try {
+            ScreenshotHarness.holdUpdaterChecks(app)
+            show(route = Route.Settings)
+            compose.shoot("07_settings")
+            for ((n, label) in listOf("The knobs", "Hand a setting to somebody else", "App updates").withIndex()) {
+                scrollTo(label.uppercase())
+                compose.shoot("07_settings_${n + 2}_${slug(label)}")
+            }
+            compose.onNodeWithText("Not checked yet · next automatic check after 08:00").assertExists()
+        } finally {
+            TimeZone.setDefault(zone)
         }
     }
 

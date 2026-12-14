@@ -17,7 +17,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -52,12 +60,19 @@ import kotlinx.coroutines.launch
 const val FOR_YOU_LIST_TAG = "forYouList"
 const val FOR_YOU_INDEX_TAG = "forYouSectionIndex"
 
+/** Test tag of the fade and arrow at the index's right edge that show more
+ *  names lie further along. */
+const val FOR_YOU_INDEX_MORE_TAG = "forYouSectionIndexMore"
+
+/** How wide that fade is; the lit name is scrolled clear of it. */
+private val INDEX_HINT_WIDTH = 40.dp
+
 /** The list item that is the sticky section index: after the title (item 0). */
 internal const val FOR_YOU_INDEX_ITEM = 1
 
 /** The breathing room above each of the For you screen's sections, so a long
  *  screen reads as a run of sections rather than one column of text. */
-internal val ForYouSectionGap = 28.dp
+internal val ForYouSectionGap = Spacing.section
 
 /**
  * Where the heading of each For you section sits among the screen's list
@@ -143,7 +158,9 @@ internal fun Modifier.forYouTag(tag: String): Modifier = testTag(tag)
  * that scrolls the screen to its section; the section being read is lit, and a
  * section the screen leaves out (nothing in it) is shown dimmed and does
  * nothing. It scrolls sideways when the names do not fit (a phone shows about
- * four of the five), and brings the lit name into view by itself.
+ * four of the five), and brings the lit name into view by itself. While more
+ * names lie to the right, the row's end fades out under an arrow, so a name
+ * cut off at the edge reads as "scroll for more" rather than as a word cut short.
  */
 @Composable
 internal fun ForYouSectionIndex(
@@ -156,16 +173,20 @@ internal fun ForYouSectionIndex(
     // where each name sits along the row, to scroll the lit one into view
     val lefts = remember { IntArray(FOR_YOU_SECTIONS.size) }
     val rights = remember { IntArray(FOR_YOU_SECTIONS.size) }
+    val hint = with(LocalDensity.current) { INDEX_HINT_WIDTH.roundToPx() }
     LaunchedEffect(current) {
         if (current < 0) return@LaunchedEffect
         val viewport = scroll.viewportSize
+        // a name that is not the last is scrolled clear of the fade at the end
+        val room = if (current < FOR_YOU_SECTIONS.size - 1) hint else 0
         when {
             viewport <= 0 -> Unit
-            rights[current] > scroll.value + viewport -> scroll.animateScrollTo(rights[current] - viewport)
+            rights[current] + room > scroll.value + viewport ->
+                scroll.animateScrollTo((rights[current] + room - viewport).coerceAtMost(scroll.maxValue))
             lefts[current] < scroll.value -> scroll.animateScrollTo(lefts[current])
         }
     }
-    Row(
+    Box(
         modifier
             .fillMaxWidth()
             .background(Palette.background)
@@ -173,55 +194,63 @@ internal fun ForYouSectionIndex(
                 val y = size.height - 0.5.dp.toPx()
                 drawLine(Palette.line, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
             }
-            .testTag(FOR_YOU_INDEX_TAG)
-            .horizontalScroll(scroll)
-            .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        FOR_YOU_SECTIONS.forEachIndexed { i, name ->
-            val selected = i == current
-            val enabled = present(i)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .testTag(FOR_YOU_INDEX_TAG)
+                .horizontalScroll(scroll)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FOR_YOU_SECTIONS.forEachIndexed { i, name ->
+                val selected = i == current
+                val enabled = present(i)
+                Box(
+                    Modifier
+                        .onPlaced {
+                            lefts[i] = it.positionInParent().x.toInt()
+                            rights[i] = lefts[i] + it.size.width
+                        }
+                        .heightIn(min = MinTouchTarget)
+                        .selectable(selected = selected, enabled = enabled, role = Role.Tab) { onJump(i) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        name,
+                        color = when {
+                            selected -> Palette.accentSoft
+                            enabled -> Palette.textDim
+                            else -> Palette.textDim.copy(alpha = 0.45f)
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Palette.accentFill else Color.Transparent)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+        if (scroll.canScrollForward) {
+            // drawn only: a press here still reaches the name under it
             Box(
                 Modifier
-                    .onPlaced {
-                        lefts[i] = it.positionInParent().x.toInt()
-                        rights[i] = lefts[i] + it.size.width
-                    }
-                    .heightIn(min = MinTouchTarget)
-                    .selectable(selected = selected, enabled = enabled, role = Role.Tab) { onJump(i) },
-                contentAlignment = Alignment.Center
+                    .align(Alignment.CenterEnd)
+                    .width(INDEX_HINT_WIDTH)
+                    .height(MinTouchTarget)
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.background)))
+                    .testTag(FOR_YOU_INDEX_MORE_TAG),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Text(
-                    name,
-                    color = when {
-                        selected -> Palette.accentSoft
-                        enabled -> Palette.textDim
-                        else -> Palette.textDim.copy(alpha = 0.45f)
-                    },
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                    tint = Palette.textDim, modifier = Modifier.size(20.dp)
                 )
             }
         }
     }
-}
-
-/** What an empty For you section shows in its place: its own explanation in a
- *  quiet outlined box, and whatever action fills it. */
-@Composable
-internal fun ForYouEmptyState(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, Palette.line, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        content = content
-    )
 }
 
 /** A row of controls that carries on onto a second line when the phone is too

@@ -81,32 +81,6 @@ internal fun PrimaryButton(
     }
 }
 
-/** The library's row of view chips: a group of tabs, one of them selected. */
-@Composable
-internal fun ViewChipRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.selectableGroup(),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content
-    )
-}
-
-/**
- * One of the library's view chips. It looks exactly like [Chip]; what it adds
- * is that a screen reader hears it as a tab and hears which one is selected.
- */
-@Composable
-internal fun ViewChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-    ) {
-        Chip(text, selected)
-    }
-}
-
 /**
  * A note about the sample library, set apart from the list as an amber-edged
  * panel in the same amber as the sample-library banner's heading.
@@ -127,43 +101,3 @@ internal fun SampleLibraryNote(text: String) {
     )
 }
 
-/**
- * What a list says when it has nothing in it: an icon, (optionally) one line
- * saying so, a line on how it fills, and (optionally) the action that fills it.
- */
-@Composable
-internal fun EmptyState(
-    icon: ImageVector,
-    title: String?,
-    body: String,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Palette.surface)
-            .border(1.dp, Palette.line, RoundedCornerShape(16.dp))
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = null, tint = Palette.textDim, modifier = Modifier.size(36.dp))
-        Spacer(Modifier.height(12.dp))
-        if (title != null) {
-            Text(title, color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-        }
-        Text(
-            body,
-            color = Palette.textDim,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
-        if (action != null) {
-            Spacer(Modifier.height(16.dp))
-            action()
-        }
-    }
-}

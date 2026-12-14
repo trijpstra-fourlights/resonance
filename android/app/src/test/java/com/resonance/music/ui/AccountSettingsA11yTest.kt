@@ -221,6 +221,7 @@ class AccountSettingsA11yTest {
     @Test
     fun settingsHasALabelledWayBackAndAHeading() {
         val model = model()
+        ScreenshotHarness.holdUpdaterChecks(RuntimeEnvironment.getApplication())
         var backs = 0
         compose.setContent { ResonanceTheme { SettingsScreen(model) { backs++ } } }
 
