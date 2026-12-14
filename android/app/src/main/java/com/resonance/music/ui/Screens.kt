@@ -325,19 +325,36 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
     val topGenres = remember(v) { profile.topGenres(5) }
     var showHow by remember { mutableStateOf(false) }
 
+    // The sticky index jumps to each section: where each one starts in the list
+    // below, which one is being read, and the scroll that brings one under the
+    // index (ForYouParts.kt).
+    val shelfRows = shelf.take(SUGGESTION_BATCH).size
+    val sectionRows = remember(shelfRows, stations.size, mixes.size) {
+        forYouSectionRows(shelfRows, stations.size, mixes.size)
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val currentSection by rememberCurrentForYouSection(listState, sectionRows)
+    val jump = rememberForYouJump(listState)
+
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().forYouTag(FOR_YOU_LIST_TAG),
+        state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("For you", style = androidx.compose.material3.MaterialTheme.typography.displaySmall, color = Palette.text)
+                Text(
+                    "For you",
+                    style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                    color = Palette.text,
+                    modifier = Modifier.asHeading()
+                )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     "${picks.size}",
                     color = Palette.accentSoft,
                     fontSize = 14.sp,
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 6.dp).describedAs("${picks.size} picks")
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -345,22 +362,20 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 "Picked from your own plays across genre, artist, label and era — then re-ranked for " +
                     "rarity, with a deliberate slice of things you have never played.",
                 color = Palette.textDim,
-                fontSize = 13.sp,
-                lineHeight = 18.sp
+                fontSize = 14.sp,
+                lineHeight = 20.sp
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
         }
 
+        // Every section name is a tab-sized target that brings its section up
+        // under the index; the section being read is lit.
         stickyHeader {
-            Row(
-                Modifier.fillMaxWidth().background(Palette.background).padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FOR_YOU_SECTIONS.forEachIndexed { i, name ->
-                    if (i > 0) Text("·", color = Palette.line, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                    Text(name, color = Palette.textDim, fontSize = 11.sp)
-                }
-            }
+            ForYouSectionIndex(
+                current = currentSection,
+                present = { sectionRows[it] >= 0 },
+                onJump = { jump(sectionRows[it]) }
+            )
         }
 
         // ── The For you playlist, and the pages behind it ────────────────────
@@ -368,74 +383,97 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         // whole, and the batches already built are pages to step back and forth
         // between — instead of losing the one that was being looked at.
         item {
+            Spacer(Modifier.height(12.dp))
             CardBlock {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("For you playlist")
+                    SectionLabel("For you playlist", Modifier.asHeading())
                     Spacer(Modifier.weight(1f))
                     Text(
                         "page ${model.repo.pageIndex + 1} of ${model.repo.pageCount.coerceAtLeast(1)}",
-                        color = Palette.textDim, fontSize = 11.sp
+                        color = Palette.textDim, fontSize = 12.sp
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "Each page is ${SUGGESTION_BATCH} tracks — the size the original asks its own suggestion " +
                         "service for when it builds the mix behind this screen. Autoplay queues the first " +
                         "$AUTOPLAY_LIMIT of a page, the size of its other request.",
-                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 16.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 Spacer(Modifier.height(8.dp))
+                // The arrows still answer at either end (the model says why
+                // there is no page there); a screen reader hears that state
+                // too, not only the dimmer colour.
+                val hasEarlier = model.repo.pageIndex > 0
+                val hasLater = model.repo.pageIndex < model.repo.pageCount - 1
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { model.stepPage(-1) }) {
+                    IconButton(
+                        onClick = { model.stepPage(-1) },
+                        modifier = Modifier
+                            .size(MinTouchTarget)
+                            .stateDescribedAs(if (hasEarlier) null else "No earlier page")
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack, "Earlier page",
-                            tint = if (model.repo.pageIndex > 0) Palette.accentSoft else Palette.line
+                            tint = if (hasEarlier) Palette.accentSoft else Palette.line
                         )
                     }
-                    IconButton(onClick = { model.stepPage(1) }) {
+                    IconButton(
+                        onClick = { model.stepPage(1) },
+                        modifier = Modifier
+                            .size(MinTouchTarget)
+                            .stateDescribedAs(if (hasLater) null else "No later page")
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward, "Later page",
-                            tint = if (model.repo.pageIndex < model.repo.pageCount - 1) Palette.accentSoft else Palette.line
+                            tint = if (hasLater) Palette.accentSoft else Palette.line
                         )
                     }
                     Spacer(Modifier.width(4.dp))
                     PillAction("Play playlist", filled = true) { model.playPage() }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     PillAction("Queue it") { model.queuePage() }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PillAction("Autoplay") { model.autoplay() }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         "Continue playing similar content at the end of the queue.",
-                        color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
         // The wheel first, always drawn: the picker is the point, and it does
         // not wait for the shelf behind it to fill up. When there is nothing to
         // put on it yet the screen says so rather than silently dropping it.
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(FOR_YOU_SECTIONS[0])
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "the dial \u00b7 hold a finger down and move to pick \u00b7 Replace suggestion swaps one out",
-                    color = Palette.textDim, fontSize = 11.sp
-                )
-            }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(ForYouSectionGap))
+            SectionLabel(FOR_YOU_SECTIONS[0], Modifier.asHeading())
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "the dial · hold a finger down and move to pick · Replace suggestion swaps one out",
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
             val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
             if (onWheel.isEmpty()) {
-                Text(
-                    "Nothing on the wheel yet \u2014 follow a few artists, play something, or tap " +
-                        "\u201cNew from Qobuz\u201d below, and the wheel fills in.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-                )
+                ForYouEmptyState {
+                    Text(
+                        "Nothing on the wheel yet — follow a few artists, play something, or tap " +
+                            "“New from Qobuz” below, and the wheel fills in.",
+                        color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
+                    )
+                    // the same action as the Stretch card's, right where the
+                    // empty wheel asks for it
+                    TextButton(onClick = { model.discover() }) {
+                        Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
+                    }
+                }
             } else {
                 AlbumDial(
                     albums = onWheel,
@@ -444,43 +482,45 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     onWaveAway = { model.waveAway(it) }
                 )
             }
-            Spacer(Modifier.height(14.dp))
         }
 
         item {
+            Spacer(Modifier.height(ForYouSectionGap))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(FOR_YOU_SECTIONS[1])
+                SectionLabel(FOR_YOU_SECTIONS[1], Modifier.asHeading())
                 Spacer(Modifier.weight(1f))
                 Text(
                     "${albumPicks.size} releases",
-                    color = Palette.textDim, fontSize = 11.sp
+                    color = Palette.textDim, fontSize = 12.sp
                 )
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 "Whole releases, not single tracks: each is scored on its strongest track, " +
                     "kept to one per artist, and a record you do not already hold comes first.",
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+                color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
             )
             val held = remember(v) { model.repo.undescribedReleases() }
             if (held > 0) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     "$held release${if (held == 1) "" else "s"} Qobuz has not described are " +
                         "held back rather than guessed to be albums.",
-                    color = Palette.textDim, fontSize = 11.sp, lineHeight = 15.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
                 )
             }
             Spacer(Modifier.height(10.dp))
         }
         item {
             if (albumPicks.isEmpty()) {
-                Text(
-                    "No whole-release suggestions yet. The shelf fills from your own plays \u2014 " +
-                        "and from Qobuz's own \u201cmore like this\u201d and artist radio, re-ranked by " +
-                        "your listening.",
-                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-                )
+                ForYouEmptyState {
+                    Text(
+                        "No whole-release suggestions yet. The shelf fills from your own plays — " +
+                            "and from Qobuz's own “more like this” and artist radio, re-ranked by " +
+                            "your listening.",
+                        color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
+                    )
+                }
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(albumPicks) { a ->
@@ -494,16 +534,16 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
         }
 
         item {
+            Spacer(Modifier.height(ForYouSectionGap))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(FOR_YOU_SECTIONS[2])
+                SectionLabel(FOR_YOU_SECTIONS[2], Modifier.asHeading())
                 Spacer(Modifier.weight(1f))
                 Text(
                     "${shelf.count { it is ShelfEntry.Release }} whole releases",
-                    color = Palette.textDim, fontSize = 11.sp
+                    color = Palette.textDim, fontSize = 12.sp
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -520,9 +560,9 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${i + 1}",
-                    color = Palette.textDim.copy(alpha = 0.6f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.width(22.dp)
+                    color = Palette.textDim,
+                    fontSize = 12.sp,
+                    modifier = Modifier.width(24.dp)
                 )
                 Box(Modifier.weight(1f)) {
                     when (entry) {
@@ -555,12 +595,13 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
 
         if (stations.isNotEmpty()) {
             item {
-                SectionLabel(FOR_YOU_SECTIONS[3])
+                Spacer(Modifier.height(ForYouSectionGap))
+                SectionLabel(FOR_YOU_SECTIONS[3], Modifier.asHeading())
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "A station around each artist you play — a run of tracks, not a list of " +
                         "other similar artists.",
-                    color = Palette.textDim, fontSize = 12.sp
+                    color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
                 )
                 Spacer(Modifier.height(6.dp))
             }
@@ -568,7 +609,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { model.playList(st.songs) }
+                        .clickable(onClickLabel = "Play station") { model.playList(st.songs) }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -584,19 +625,19 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(22.dp))
                 }
             }
-            item { Spacer(Modifier.height(10.dp)) }
         }
 
         if (mixes.isNotEmpty()) {
             item {
-                SectionLabel(FOR_YOU_SECTIONS[4])
+                Spacer(Modifier.height(ForYouSectionGap))
+                SectionLabel(FOR_YOU_SECTIONS[4], Modifier.asHeading())
                 Spacer(Modifier.height(6.dp))
             }
             items(mixes) { (name, songs) ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { model.playList(songs) }
+                        .clickable(onClickLabel = "Play mix") { model.playList(songs) }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -612,22 +653,23 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(22.dp))
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
         }
 
         item {
+            Spacer(Modifier.height(ForYouSectionGap))
             CardBlock {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("How it scores")
+                    SectionLabel("How it scores", Modifier.asHeading())
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { showHow = !showHow }) {
-                        Text(if (showHow) "Hide" else "Details", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text(if (showHow) "Hide" else "Details", color = Palette.accentSoft, fontSize = 13.sp)
                     }
                 }
                 Text(
                     TASTE_WEIGHTS.joinToString("  ·  ") { "${it.first} ${(it.second * 100).toInt()}%" },
                     color = Palette.text,
-                    fontSize = 12.sp
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
                 )
                 if (showHow) {
                     Spacer(Modifier.height(10.dp))
@@ -647,13 +689,14 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             CardBlock {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        SectionLabel("Stretch")
-                        Spacer(Modifier.height(2.dp))
+                        SectionLabel("Stretch", Modifier.asHeading())
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             "How much of the list comes from outside your taste",
-                            color = Palette.textDim, fontSize = 12.sp
+                            color = Palette.textDim, fontSize = 13.sp, lineHeight = 18.sp
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         "%.0f%%".format(model.exploration * 100),
                         color = Palette.accentSoft,
@@ -665,63 +708,66 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     value = model.exploration,
                     onValueChange = { model.updateStretch(it) },
                     valueRange = 0f..1f,
+                    modifier = Modifier.describedAs("Stretch"),
                     colors = SliderDefaults.colors(
                         thumbColor = Palette.accent,
                         activeTrackColor = Palette.accent,
                         inactiveTrackColor = Palette.line
                     )
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Batch ${SUGGESTION_BATCH} · Autoplay ${AUTOPLAY_LIMIT} · seeds ${RADIO_SEEDS_PER_KIND}/kind",
-                        color = Palette.textDim, fontSize = 11.sp
-                    )
-                    Spacer(Modifier.weight(1f))
+                // the engine's numbers on their own line, and the action under
+                // them at the far end, so neither has to wrap into the other
+                Text(
+                    "Batch ${SUGGESTION_BATCH} · Autoplay ${AUTOPLAY_LIMIT} · seeds ${RADIO_SEEDS_PER_KIND}/kind",
+                    color = Palette.textDim, fontSize = 12.sp
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { model.discover() }) {
                         Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 12.sp)
+                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
                     }
                 }
                 if (EXCLUDE_QUEUED_TRACKS) {
                     Text(
                         "A track already in the play queue, or playing, is never offered back as a " +
                             "suggestion — the original's own filter on the list it gets back (Lfr4;->a).",
-                        color = Palette.textDim, fontSize = 10.sp, lineHeight = 14.sp
+                        color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                     )
+                    Spacer(Modifier.height(6.dp))
                 }
                 Text(
                     model.repo.status,
-                    color = Palette.textDim, fontSize = 11.sp
+                    color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                 )
                 if (model.repo.upstreamNote.isNotBlank()) {
-                    Text(model.repo.upstreamNote, color = Color(0xFFE0A458), fontSize = 10.sp)
+                    Text(model.repo.upstreamNote, color = Palette.warning, fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
-            Spacer(Modifier.height(16.dp))
         }
 
         if (topGenres.isNotEmpty()) {
             item {
-                SectionLabel("Your taste")
+                Spacer(Modifier.height(ForYouSectionGap))
+                SectionLabel("Your taste", Modifier.asHeading())
                 Spacer(Modifier.height(8.dp))
                 CardBlock {
                     Row {
                         if (profile.plays > 0) {
-                            Text("${profile.plays} plays", color = Palette.text, fontSize = 13.sp)
+                            Text("${profile.plays} plays", color = Palette.text, fontSize = 14.sp)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 "${profile.windowPlays} in the last 7 days",
-                                color = Palette.textDim, fontSize = 13.sp
+                                color = Palette.textDim, fontSize = 14.sp
                             )
                         } else {
                             Text(
                                 "shaped by your saved library — play something and it sharpens",
-                                color = Palette.textDim, fontSize = 12.sp
+                                color = Palette.textDim, fontSize = 13.sp
                             )
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     for ((genre, weight) in topGenres) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(genre, color = Palette.text, fontSize = 13.sp, modifier = Modifier.width(104.dp))
@@ -741,32 +787,31 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text("%.2f".format(weight), color = Palette.textDim, fontSize = 11.sp)
+                            Text("%.2f".format(weight), color = Palette.textDim, fontSize = 12.sp)
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
                     Spacer(Modifier.height(2.dp))
                     val artists = remember(v) { profile.topArtists(model.repo.catalog, 4) }
                     if (artists.isNotEmpty()) {
                         Text(
                             "Artists: " + artists.joinToString(", ") { it.first },
-                            color = Palette.textDim, fontSize = 11.sp
+                            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
 
         item {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(ForYouSectionGap))
             Text(
                 if (model.repo.demo) {
                     "Sample library. Sign in on the Account tab to build this list from your own music."
                 } else {
                     "Every pick carries a reason. Play one and the list re-ranks around what you did."
                 },
-                color = Palette.textDim, fontSize = 11.sp
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
             )
             Spacer(Modifier.height(60.dp))
         }
