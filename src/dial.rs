@@ -75,6 +75,41 @@ pub fn on_the_ring(distance: f32, radius: f32) -> bool {
     distance >= radius * DIAL_SCRUB_MIN
 }
 
+/// What a click at `offset` from the middle lands on: the middle (play)
+/// inside `DIAL_CENTRE_HIT` of the radius, otherwise the sleeve on that angle.
+/// The click and the hover feedback that announces it both ask this, so what
+/// the wheel lights up under the pointer is what a click there does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Middle,
+    Sleeve(usize),
+}
+
+pub fn click_target(offset: Vec2, radius: f32, count: usize) -> Target {
+    if offset.length() <= radius * DIAL_CENTRE_HIT {
+        Target::Middle
+    } else {
+        Target::Sleeve(index_at(offset, count))
+    }
+}
+
+/// The size of the hint under the wheel, in points: the screens' caption size,
+/// not fine print.
+pub const HINT_SIZE: f32 = 11.5;
+
+/// The colour of the "stretch:" reason under the wheel: the soft accent, lifted
+/// towards the text colour just enough to read at AA on the wheel's lightest
+/// surface — still blue, because the blue is what marks a stretch.
+fn stretch_text(look: Look) -> Color32 {
+    crate::app::legible_on(look.accent_soft, look.text, look.surface)
+}
+
+/// The colour of the hint under the wheel: the dim text colour at full
+/// strength.
+fn hint_text(look: Look) -> Color32 {
+    look.text_dim
+}
+
 /// The colours the wheel draws in, handed in by the screen so the dial uses the
 /// same tokens as everything around it rather than a second palette.
 #[derive(Clone, Copy)]
@@ -210,11 +245,22 @@ pub fn quick_pick(
             let ring = radius * DIAL_SLEEVE_RING;
             let sleeve = radius * DIAL_SLEEVE_SIZE;
 
+            // What a click would do where the pointer rests, lit before the
+            // click: the sleeve it would pick gets a faint ring, the middle a
+            // brighter play disc. Not while the button is held — then the
+            // selection itself follows the pointer.
+            let hover = if resp.hovered() && !resp.dragged() {
+                resp.hover_pos().map(|p| click_target(p - centre, radius, count))
+            } else {
+                None
+            };
+
             for (i, item) in shown.iter().enumerate() {
                 let angle = -std::f32::consts::FRAC_PI_2
                     + i as f32 * (std::f32::consts::TAU / count as f32);
                 let pos = centre + Vec2::new(angle.cos() * ring, angle.sin() * ring);
-                draw_sleeve(ui, &painter, pos, sleeve, item, look, cover(item), i == chosen);
+                let lit = hover == Some(Target::Sleeve(i)) && i != chosen;
+                draw_sleeve(ui, &painter, pos, sleeve, item, look, cover(item), i == chosen, lit);
             }
 
             // ---- the round screen in the middle ----
@@ -236,8 +282,18 @@ pub fn quick_pick(
                 Stroke::new(1.5_f32, look.accent.gamma_multiply(0.55)),
             );
 
-            // The play triangle, white, in the middle of the screen.
+            // The play triangle, white, in the middle of the screen — on a
+            // soft disc that brightens when the pointer is over the middle, so
+            // the one place that plays looks like a button.
             let t = radius * 0.115;
+            painter.circle_filled(
+                centre,
+                t * 1.9,
+                Color32::from_black_alpha(if hover == Some(Target::Middle) { 40 } else { 70 }),
+            );
+            if hover == Some(Target::Middle) {
+                painter.circle_stroke(centre, t * 1.9, Stroke::new(2.0_f32, look.accent));
+            }
             painter.add(egui::Shape::convex_polygon(
                 vec![
                     Pos2::new(centre.x - t * 0.75, centre.y - t),
@@ -251,12 +307,10 @@ pub fn quick_pick(
             // ---- what a click and a scroll mean ----
             if resp.clicked() {
                 if let Some(pos) = resp.interact_pointer_pos() {
-                    let offset = pos - centre;
-                    if offset.length() <= radius * DIAL_CENTRE_HIT {
+                    match click_target(pos - centre, radius, count) {
                         // The middle plays: one gesture from the wheel to music.
-                        action = DialAction::Play(shown[chosen].key);
-                    } else {
-                        state.selected = index_at(offset, count);
+                        Target::Middle => action = DialAction::Play(shown[chosen].key),
+                        Target::Sleeve(i) => state.selected = i,
                     }
                 }
             }
@@ -298,6 +352,16 @@ pub fn quick_pick(
                 }
             }
 
+            // The pointer over the wheel says it can be pressed, and a pause
+            // names what a press there does.
+            if let Some(target) = hover {
+                let text = match target {
+                    Target::Middle => format!("Play {}", shown[chosen].title),
+                    Target::Sleeve(i) => format!("Bring {} to the middle", shown[i].title),
+                };
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(text);
+            }
+
             // ---- the words under the wheel ----
             let item = &shown[state.chosen(count)];
             ui.add_space(10.0);
@@ -308,7 +372,7 @@ pub fn quick_pick(
                     .color(look.text),
             );
             ui.label(egui::RichText::new(&item.artist).size(13.0).color(look.text_dim));
-            ui.label(egui::RichText::new(&item.meta).size(11.0).color(look.text_dim));
+            ui.label(egui::RichText::new(&item.meta).size(12.0).color(look.text_dim));
             if !item.why.is_empty() {
                 ui.label(
                     egui::RichText::new(if item.stretch {
@@ -316,28 +380,38 @@ pub fn quick_pick(
                     } else {
                         item.why.clone()
                     })
-                    .size(11.0)
-                    .color(if item.stretch { look.accent_soft } else { look.text_dim }),
+                    .size(12.0)
+                    .color(if item.stretch { stretch_text(look) } else { look.text_dim }),
                 );
             }
-            ui.add_space(8.0);
+            ui.add_space(10.0);
+            // The three actions, at a height a pointer can hit; Play album is
+            // the one the wheel exists for, so it is the filled one.
+            let action_h = Vec2::new(0.0, 26.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add(egui::Button::new("Play album").small())
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Play album").color(Color32::WHITE),
+                        )
+                        .fill(look.accent)
+                        .small()
+                        .min_size(action_h),
+                    )
                     .on_hover_text("Queue the whole release and start it.")
                     .clicked()
                 {
                     action = DialAction::Play(item.key);
                 }
                 if ui
-                    .add(egui::Button::new("Open album").small())
+                    .add(egui::Button::new("Open album").small().min_size(action_h))
                     .on_hover_text("The release's own page.")
                     .clicked()
                 {
                     action = DialAction::Open(item.key);
                 }
                 if ui
-                    .add(egui::Button::new("Replace suggestion").small())
+                    .add(egui::Button::new("Replace suggestion").small().min_size(action_h))
                     .on_hover_text(
                         "Ask for another record in this one's place. This one never comes \
                          back on the wheel, and its artist and genre drop with it.",
@@ -347,10 +421,11 @@ pub fn quick_pick(
                     action = DialAction::ReplaceSuggestion(item.key);
                 }
             });
-            ui.add_space(6.0);
+            ui.add_space(8.0);
+            let chevron = Vec2::new(32.0, 26.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button("\u{2039}")
+                    .add(egui::Button::new("\u{2039}").min_size(chevron))
                     .on_hover_text("The release before this one on the wheel.")
                     .clicked()
                 {
@@ -358,11 +433,11 @@ pub fn quick_pick(
                 }
                 ui.label(
                     egui::RichText::new(format!("{} of {count}", state.chosen(count) + 1))
-                        .size(11.0)
+                        .size(12.0)
                         .color(look.text_dim),
                 );
                 if ui
-                    .button("\u{203a}")
+                    .add(egui::Button::new("\u{203a}").min_size(chevron))
                     .on_hover_text("The release after this one on the wheel.")
                     .clicked()
                 {
@@ -373,8 +448,8 @@ pub fn quick_pick(
                 egui::RichText::new(
                     "press the button anywhere on the wheel — the middle too — and move to bring each suggestion to the middle \u{b7} tap the middle to play it \u{b7} Replace suggestion asks for another \u{b7} shift + scroll or the chevrons to step round",
                 )
-                .size(10.0)
-                .color(look.text_dim.gamma_multiply(0.7)),
+                .size(HINT_SIZE)
+                .color(hint_text(look)),
             );
         },
     );
@@ -393,6 +468,8 @@ fn draw_sleeve(
     look: Look,
     texture: Option<egui::TextureHandle>,
     selected: bool,
+    // The pointer rests on this sleeve: a click would bring it to the middle.
+    lit: bool,
 ) {
     let rounding = egui::Rounding::same(side * DIAL_CORNER);
     let srect = Rect::from_center_size(pos, Vec2::splat(side));
@@ -424,6 +501,8 @@ fn draw_sleeve(
 
     if selected {
         painter.rect_stroke(srect, rounding, Stroke::new(2.5_f32, look.accent));
+    } else if lit {
+        painter.rect_stroke(srect, rounding, Stroke::new(1.5_f32, look.text_dim));
     }
 }
 
@@ -576,6 +655,68 @@ mod tests {
                 let offset = Vec2::new(angle.cos() * 100.0, angle.sin() * 100.0);
                 assert_eq!(index_at(offset, n), i, "n = {n}, sleeve {i}");
             }
+        }
+    }
+
+    /// What a click lands on is one rule, shared by the click itself and by the
+    /// hover feedback that says beforehand what the click will do: inside
+    /// `DIAL_CENTRE_HIT` of the radius it is the middle (play), anywhere else
+    /// on the wheel it is the sleeve on that angle.
+    #[test]
+    fn a_click_is_the_middle_inside_the_tap_area_and_a_sleeve_outside_it() {
+        let radius = 200.0f32;
+        assert_eq!(click_target(Vec2::ZERO, radius, 5), Target::Middle);
+        assert_eq!(
+            click_target(Vec2::new(radius * DIAL_CENTRE_HIT, 0.0), radius, 5),
+            Target::Middle,
+            "the tap area's own edge still plays"
+        );
+        for i in 0..5usize {
+            let angle = -std::f32::consts::FRAC_PI_2
+                + i as f32 * (std::f32::consts::TAU / 5.0);
+            let at = Vec2::new(angle.cos(), angle.sin()) * (radius * DIAL_SLEEVE_RING);
+            assert_eq!(click_target(at, radius, 5), Target::Sleeve(i), "sleeve {i}");
+        }
+    }
+
+    /// The "stretch:" reason under the wheel is small text, so it has to reach
+    /// WCAG AA (4.5:1) on the panels the wheel sits on — the soft accent alone
+    /// reaches only about 3.7:1 there. Whatever the wheel draws it in stays a
+    /// blue, not a grey: the colour is what says "stretch".
+    #[test]
+    fn the_stretch_reason_is_readable_on_the_wheel_panel() {
+        let look = test_look();
+        let c = stretch_text(look);
+        for bg in [look.background, look.panel, look.surface] {
+            let ratio = crate::app::contrast_ratio(c, bg);
+            assert!(ratio >= 4.5, "stretch text at {ratio:.2}:1 on {bg:?}");
+        }
+        let [r, _, b, _] = c.to_array();
+        assert!(b > r + 60, "the stretch colour lost its blue: {c:?}");
+    }
+
+    /// The hint under the wheel is drawn at full dim-text strength: faded to
+    /// 70% it would be under AA on the wheel's panel.
+    #[test]
+    fn the_hint_under_the_wheel_is_readable() {
+        let look = test_look();
+        for bg in [look.background, look.panel] {
+            let ratio = crate::app::contrast_ratio(hint_text(look), bg);
+            assert!(ratio >= 4.5, "hint at {ratio:.2}:1");
+        }
+        assert!(HINT_SIZE >= 11.5, "the hint is still fine print: {HINT_SIZE}");
+    }
+
+    fn test_look() -> Look {
+        Look {
+            background: crate::app::BG,
+            panel: crate::app::PANEL,
+            surface: crate::app::PANEL_HI,
+            line: crate::app::LINE,
+            accent: crate::app::ACCENT,
+            accent_soft: crate::app::ACCENT_DIM,
+            text: crate::app::TEXT,
+            text_dim: crate::app::TEXT_DIM,
         }
     }
 
