@@ -83,11 +83,14 @@ android {
         // The JVM tests load the host build of the engine (`cargo build -p
         // resonance_taste_ffi`, run by ../build.sh). Gradle runs from android/,
         // so the workspace's target/debug is one directory up.
+        // Cargo builds into CARGO_TARGET_DIR when that is set (a git worktree
+        // with its own target folder, or one pointed at the main checkout's), so
+        // the library is read from there, the same way as in :app.
         unitTests.all {
-            it.systemProperty(
-                "jna.library.path",
-                rootProject.projectDir.parentFile.resolve("target/debug").absolutePath
-            )
+            val cargoTarget = System.getenv("CARGO_TARGET_DIR")?.takeIf { it.isNotBlank() }
+                ?.let { file(it) }
+                ?: rootProject.projectDir.parentFile.resolve("target")
+            it.systemProperty("jna.library.path", cargoTarget.resolve("debug").absolutePath)
         }
     }
 
