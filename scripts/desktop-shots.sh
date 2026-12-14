@@ -64,7 +64,7 @@ shift
 # test fixture::tests::the_desktop_shots_script_draws_every_scene fails when one
 # is missing, and record/verify/compare report a scene the binary knows that is
 # not drawn here.
-WIDE="discover discover-idle search search-results search-no-results search-filtered-out for-you quick-pick queue queue-empty queue-end library album artist remote-album remote-album-error remote-artist remote-artist-error row-menu playlists account settings about signed-out"
+WIDE="discover discover-idle search search-results search-no-results search-filtered-out for-you quick-pick queue queue-clear-confirm queue-empty queue-end library album artist remote-album remote-album-error remote-artist remote-artist-error row-menu playlists account settings about signed-out"
 NARROW="discover search-results for-you queue library album artist account"
 
 shots() {

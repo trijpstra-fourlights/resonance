@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -82,9 +83,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1889,6 +1892,44 @@ fun DemoBanner(onSignIn: () -> Unit) {
 // ── the queue, in the open ───────────────────────────────────────────────────
 
 /**
+ * The original's own question before the queue is emptied:
+ * `player_queue_clear_title` = "Clear queue?", `player_queue_clear_desc` =
+ * "This will empty your queue, stop playback, and close the player.", and
+ * `player_queue_clear_positive_button` = "Clear queue". The warning is the
+ * original's, with what it empties counted in: [Playback.clearQueue] stops the
+ * player and takes every item out, the playing one too, so the player really
+ * closes. Cancel, Back and a tap outside all leave the queue as it was.
+ */
+@Composable
+fun ClearQueueDialog(count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val what = if (count == 1) "its one track" else "all $count tracks"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.surface,
+        titleContentColor = Palette.text,
+        textContentColor = Palette.textDim,
+        title = { Text("Clear queue?") },
+        text = {
+            Text(
+                "This will empty your queue — $what, the playing one too — stop playback, " +
+                    "and close the player.",
+                fontSize = 14.sp, lineHeight = 20.sp
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text("Clear queue", color = Palette.danger, fontWeight = FontWeight.Medium)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text("Cancel", color = Palette.text)
+            }
+        }
+    )
+}
+
+/**
  * The queue, open and navigable: what is playing, what is coming, and what has
  * already been played — the original's own three groups
  * (`player_queue_next_items` = "Upcoming", `player_queue_current_item` =
@@ -1896,7 +1937,9 @@ fun DemoBanner(onSignIn: () -> Unit) {
  * `player_queue_tab_title` = "Queue"). A row can be jumped into, moved up or
  * down, or taken out, and the whole queue can be emptied in one go
  * ("Clear queue?", whose own warning reads "This will empty your queue, stop
- * playback, and close the player.").
+ * playback, and close the player."). As in the original, "Clear play queue"
+ * asks that question first ([ClearQueueDialog]); with nothing queued it is
+ * drawn disabled and does nothing.
  *
  * The original drags a row to reorder it (`player_content_desc_drag` = "Drag
  * queue item"); this is the same move with two buttons on the row, like the
@@ -1912,6 +1955,20 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
     val upcoming = if (current != null) (current + 1 until rows.size).toList()
         else (0 until rows.size).toList()
     val before = if (current != null) (0 until current).toList() else emptyList()
+    // "Clear queue?" is open. Put away when the queue empties some other way,
+    // so it never reopens by itself over a queue filled again later.
+    var askClear by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(rows.isEmpty()) { if (rows.isEmpty()) askClear = false }
+    if (askClear && rows.isNotEmpty()) {
+        ClearQueueDialog(
+            count = rows.size,
+            onConfirm = {
+                askClear = false
+                model.queueClear()
+            },
+            onDismiss = { askClear = false }
+        )
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -1953,14 +2010,18 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             // Throws the whole queue away, so it is drawn apart from the pills
-            // above: outlined in red, with a bin, and its warning beside it.
+            // above: outlined in red, with a bin, and its warning beside it. It
+            // asks "Clear queue?" before anything goes; an empty queue has
+            // nothing to clear, so there it stays in place but faded and inert.
+            val canClear = rows.isNotEmpty()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier
                         .heightIn(min = MinTouchTarget)
+                        .alpha(if (canClear) 1f else 0.38f)
                         .clip(RoundedCornerShape(50))
                         .border(1.dp, Palette.danger.copy(alpha = 0.6f), RoundedCornerShape(50))
-                        .clickable(role = Role.Button) { model.queueClear() }
+                        .clickable(enabled = canClear, role = Role.Button) { askClear = true }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

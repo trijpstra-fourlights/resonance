@@ -841,6 +841,9 @@ pub enum Scene {
     SignedOut,
     /// The queue page after "Clear play queue": the queue's empty state.
     QueueEmpty,
+    /// The queue page with "Clear play queue" pressed: its "Clear queue?"
+    /// question open over the full queue.
+    QueueClearConfirm,
     /// The queue page with its last item playing: nothing upcoming, and the
     /// original's "Nothing else is queued up" line.
     QueueEnd,
@@ -867,7 +870,7 @@ pub const MISSING_ALBUM_ID: &str = "sa999";
 
 /// Every scene name `--scene` takes, in the order the screenshot script
 /// records them.
-pub const SCENE_NAMES: [&str; 24] = [
+pub const SCENE_NAMES: [&str; 25] = [
     "discover",
     "discover-idle",
     "search",
@@ -892,6 +895,7 @@ pub const SCENE_NAMES: [&str; 24] = [
     "search-filtered-out",
     "remote-artist-error",
     "remote-album-error",
+    "queue-clear-confirm",
 ];
 
 impl Scene {
@@ -921,6 +925,7 @@ impl Scene {
             "search-filtered-out" => Scene::SearchFilteredOut,
             "remote-artist-error" => Scene::RemoteArtistError,
             "remote-album-error" => Scene::RemoteAlbumError,
+            "queue-clear-confirm" => Scene::QueueClearConfirm,
             _ => return None,
         })
     }
@@ -1211,8 +1216,14 @@ fn apply_scene(app: &mut ResonanceApp, ctx: &egui::Context, world: &World, scene
         }
         Scene::QueueEmpty => {
             app.view = View::Queue;
-            // The same call "Clear play queue" makes.
+            // The same call "Clear play queue" makes once its "Clear queue?"
+            // is answered "Clear queue".
             app.queue_clear();
+        }
+        Scene::QueueClearConfirm => {
+            app.view = View::Queue;
+            // What a press of "Clear play queue" does: ask, clear nothing.
+            app.ask_queue_clear();
         }
         Scene::QueueEnd => {
             app.view = View::Queue;
