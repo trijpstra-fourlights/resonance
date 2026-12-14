@@ -101,7 +101,7 @@ pub const HINT_SIZE: f32 = 11.5;
 /// towards the text colour just enough to read at AA on the wheel's lightest
 /// surface — still blue, because the blue is what marks a stretch.
 fn stretch_text(look: Look) -> Color32 {
-    crate::app::legible_on(look.accent_soft, look.text, look.surface)
+    crate::theme::legible_on(look.accent_soft, look.text, look.surface)
 }
 
 /// The colour of the hint under the wheel: the dim text colour at full
@@ -688,7 +688,7 @@ mod tests {
         let look = test_look();
         let c = stretch_text(look);
         for bg in [look.background, look.panel, look.surface] {
-            let ratio = crate::app::contrast_ratio(c, bg);
+            let ratio = crate::theme::contrast_ratio(c, bg);
             assert!(ratio >= 4.5, "stretch text at {ratio:.2}:1 on {bg:?}");
         }
         let [r, _, b, _] = c.to_array();
@@ -701,7 +701,7 @@ mod tests {
     fn the_hint_under_the_wheel_is_readable() {
         let look = test_look();
         for bg in [look.background, look.panel] {
-            let ratio = crate::app::contrast_ratio(hint_text(look), bg);
+            let ratio = crate::theme::contrast_ratio(hint_text(look), bg);
             assert!(ratio >= 4.5, "hint at {ratio:.2}:1");
         }
         assert!(HINT_SIZE >= 11.5, "the hint is still fine print: {HINT_SIZE}");

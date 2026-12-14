@@ -1,64 +1,27 @@
 //! The small parts the sign-in gate, the Qobuz account screen, Settings and
 //! About draw with: what a status line looks like when it is good news and
-//! when it is a failure, the one filled ("primary") button a form leads with,
-//! the sub-headings inside a card, how the Settings weights line up, and the
+//! when it is a failure (in the shared `shell::StatusTone`), the sub-headings
+//! inside a card, how the Settings weights line up, and the
 //! two keyboard answers a desktop form is expected to give — Enter in a field
 //! submits that field's form, Esc on a full-window page goes back.
 //!
 //! Kept apart from `app.rs` so the pieces can be tested without building the
 //! whole window.
 
-use crate::app::{ACCENT, TEXT, TEXT_DIM};
+use crate::app::TEXT;
+#[cfg(test)]
+use crate::app::{ACCENT, TEXT_DIM};
+use crate::shell::StatusTone;
 use crate::theme;
-use egui::{Color32, RichText};
-
-/// The accent blue for *small text* on these screens (a status line, the
-/// signed-in name, the version). `ACCENT` (about 3.8:1 on the panels) and
-/// `ACCENT_DIM` (about 3.7:1) are fills and large marks; as 11–13 point text
-/// they fall short of WCAG AA's 4.5:1. This lighter step of the same blue
-/// clears it on BG, PANEL and PANEL_HI (`tests`).
-pub const NOTE_TEXT: Color32 = Color32::from_rgb(0x5A, 0xA4, 0xFF);
+use egui::RichText;
 
 /// The size of a help line under a control or a field: the type scale's
 /// caption (11.5), so no explanatory text on these screens is drawn smaller
 /// than that except the monospace provenance lines.
 pub const HELP_SIZE: f32 = theme::SIZE_CAPTION;
 
-/// The widest a block of running text or a card is drawn on these screens.
-/// Past roughly 110 characters a line is hard to follow back to its start, and
-/// on a 1440-point window the account screen's paragraphs ran the full width.
-pub const CONTENT_MAX: f32 = 820.0;
-
-/// Whether a status line reports something that worked (or is merely
-/// information) or something that failed. The colour follows it, so a refused
-/// token no longer looks like a confirmation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Info,
-    Failed,
-}
-
-impl Tone {
-    pub fn colour(self) -> Color32 {
-        match self {
-            Tone::Info => NOTE_TEXT,
-            Tone::Failed => theme::ERROR_TEXT,
-        }
-    }
-
-    /// A short word in front of a failure, so the state does not rest on
-    /// colour alone (WCAG 1.4.1).
-    pub fn prefix(self) -> &'static str {
-        match self {
-            Tone::Info => "",
-            Tone::Failed => "⚠ ",
-        }
-    }
-}
-
 /// A status line in its tone's colour, wrapped inside `max_w`.
-pub fn status_line(ui: &mut egui::Ui, tone: Tone, text: &str, max_w: f32) {
+pub fn status_line(ui: &mut egui::Ui, tone: StatusTone, text: &str, max_w: f32) {
     let w = max_w.max(240.0).min(ui.available_width());
     ui.scope(|ui| {
         ui.set_width(w);
@@ -73,48 +36,6 @@ pub fn status_line(ui: &mut egui::Ui, tone: Tone, text: &str, max_w: f32) {
     });
 }
 
-/// The one button a form leads with, filled in the accent blue with white
-/// text (4.6:1), lighter under the pointer and darker while pressed, so the
-/// first thing to do on the screen is the first thing seen.
-pub fn primary_button(ui: &mut egui::Ui, text: &str, size: f32) -> egui::Response {
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.weak_bg_fill = ACCENT;
-        w.inactive.bg_fill = ACCENT;
-        w.hovered.weak_bg_fill = lighten(ACCENT, 0.12);
-        w.hovered.bg_fill = lighten(ACCENT, 0.12);
-        w.active.weak_bg_fill = ACCENT.gamma_multiply(0.8);
-        w.active.bg_fill = ACCENT.gamma_multiply(0.8);
-        ui.add(egui::Button::new(
-            RichText::new(text).size(size).color(Color32::WHITE),
-        ))
-    })
-    .inner
-}
-
-/// The same, at a fixed size (the gate's wide sign-in button).
-pub fn primary_button_sized(
-    ui: &mut egui::Ui,
-    size: [f32; 2],
-    text: &str,
-    text_size: f32,
-) -> egui::Response {
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.weak_bg_fill = ACCENT;
-        w.inactive.bg_fill = ACCENT;
-        w.hovered.weak_bg_fill = lighten(ACCENT, 0.12);
-        w.hovered.bg_fill = lighten(ACCENT, 0.12);
-        w.active.weak_bg_fill = ACCENT.gamma_multiply(0.8);
-        w.active.bg_fill = ACCENT.gamma_multiply(0.8);
-        ui.add_sized(
-            size,
-            egui::Button::new(RichText::new(text).size(text_size).color(Color32::WHITE)),
-        )
-    })
-    .inner
-}
-
 /// A button whose action removes something (a template): an ordinary button
 /// with its word in the failure colour, so it does not read as one more
 /// "Use".
@@ -126,26 +47,13 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ))
 }
 
-fn lighten(c: Color32, by: f32) -> Color32 {
-    let up = |v: u8| (v as f32 + (255.0 - v as f32) * by).round() as u8;
-    Color32::from_rgb(up(c.r()), up(c.g()), up(c.b()))
-}
-
 /// A heading inside a card ("Paste a user_auth_token"): bold, a step above the
-/// body, below the screen's `section(…)` titles.
+/// body, below the screen's section headers (`shell::section_header`).
 pub fn subheading(text: &str) -> RichText {
     RichText::new(text)
         .family(theme::bold())
         .size(theme::SIZE_LEAD)
         .color(TEXT)
-}
-
-/// A small upper-case group label inside a card ("OTHER WAYS TO SIGN IN").
-pub fn group_label(text: &str) -> RichText {
-    RichText::new(text)
-        .family(theme::bold())
-        .size(theme::SIZE_CAPTION)
-        .color(TEXT_DIM)
 }
 
 /// True on the frame the person pressed Enter in the field `resp` belongs to:
@@ -197,28 +105,16 @@ pub fn weight_columns(inner: f32) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::app::{BG, PANEL, PANEL_HI};
+    use crate::shell::StatusTone as Tone;
 
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        fn channel(c: u8) -> f32 {
-            let c = c as f32 / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        }
-        fn lum(c: Color32) -> f32 {
-            0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-        }
-        let (x, y) = (lum(a), lum(b));
-        let (hi, lo) = if x >= y { (x, y) } else { (y, x) };
-        (hi + 0.05) / (lo + 0.05)
-    }
+    use crate::shell::lighten;
+    use crate::theme::contrast_ratio as contrast;
+    use egui::Color32;
 
     #[test]
     fn a_failure_is_drawn_in_the_error_colour_and_says_so_in_words() {
         assert_eq!(Tone::Failed.colour(), theme::ERROR_TEXT);
-        assert_eq!(Tone::Info.colour(), NOTE_TEXT);
+        assert_eq!(Tone::Info.colour(), theme::ACCENT_TEXT);
         assert_ne!(Tone::Failed.colour(), Tone::Info.colour());
         assert!(
             !Tone::Failed.prefix().is_empty(),

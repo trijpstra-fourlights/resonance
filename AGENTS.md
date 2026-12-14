@@ -94,5 +94,6 @@ From the repo root, `target/release/resonance`:
 - Finish every change by pushing its branch and opening a pull request against `main` (the person's standing instruction of 2026-12-14: "always open a PR in the future"); do not stop at a pushed branch.
 - When writing tests, stub upstream services out of our control; the test is about our program, not about services out of our control.
 - Source docs and comments are deliberately long and provenance-heavy; preserve them, and cite evidence ids when extending `MECHANICS.md` or `FEATURES.md`.
+- Desktop screens share one set of parts, listed in `src/shell.rs`'s module doc: `section_header` (every list or group header: upper case, plain dim count) and `page_section` (a Discover / For you shelf title), `group_caption`, `empty_state`, `primary_button`, `StatusTone`, the track-row ▶ / ⋮ (`row_play_mark`, `row_menu_button` in `app.rs`), `theme::ACCENT_TEXT` for small accent text, `theme::LIST_MAX_W` for lists and `theme::CONTENT_MAX` for forms. Use them rather than a screen-local copy.
 - Tests never hit live Qobuz; use or extend `StubUpstream`.
 - `checks/…`, `pinned/…`, `capture/…` and `investigation.cany/…` citations in `MECHANICS.md`/`mechanics.json` refer to Craft Anything evidence that is not in this tree (see git history at `44a6c04` and the external workspace).
