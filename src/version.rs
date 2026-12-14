@@ -214,7 +214,27 @@ impl Release {
 /// explaining the numbering, blank lines) is prose for people.
 fn parse_releases(text: &str) -> Vec<Release> {
     let mut out: Vec<Release> = Vec::new();
+    // Whether the last line was a change that the next indented line continues:
+    // a note written by hand wraps like any markdown list item, its later lines
+    // indented under the bullet, and every one of them is part of the note.
+    let mut open = false;
     for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            open = false;
+            continue;
+        }
+        let indented = trimmed.len() < line.len();
+        let new_bullet = trimmed.starts_with("- ") || trimmed.starts_with("* ");
+        if open && indented && !new_bullet {
+            if let Some(change) = out.last_mut().and_then(|r| r.changes.last_mut()) {
+                let more = trimmed.trim_end().replace('`', "").replace("**", "");
+                change.text.push(' ');
+                change.text.push_str(&more);
+                continue;
+            }
+        }
+        open = false;
         if let Some(rest) = line.strip_prefix("## ") {
             // `1.12.0 — 2026-11-10 — Version tracking`
             let mut fields = rest.split('\u{2014}').map(|s| s.trim());
@@ -243,7 +263,6 @@ fn parse_releases(text: &str) -> Vec<Release> {
         // A change is a bullet (`- `, `* `) or a line that simply opens with a
         // kind word and a colon. Both are accepted because this file is meant to
         // be written by hand: forgetting the dash should not lose a release note.
-        let trimmed = line.trim_start();
         let (is_bullet, item) = match trimmed.strip_prefix("- ") {
             Some(rest) => (true, rest),
             None => match trimmed.strip_prefix("* ") {
@@ -279,6 +298,7 @@ fn parse_releases(text: &str) -> Vec<Release> {
                     kind,
                     text: body,
                 });
+                open = true;
             }
         }
     }
@@ -967,6 +987,28 @@ mod tests {
         assert_eq!(list[0].changes.len(), 2);
         assert_eq!(list[0].changes[0].kind, ChangeKind::New);
         assert_eq!(list[0].changes[1].kind, ChangeKind::Fix);
+    }
+
+    /// A note written over several lines (the bullet, then lines indented
+    /// under it) is one change with all of its words: the About screen and the
+    /// update notice drew only the first line ("… holds the").
+    #[test]
+    fn a_note_wrapped_over_several_lines_keeps_every_line() {
+        let sample = "## 1.0.0 — 2026-01-01 — First\n\nA paragraph for people,\nover two lines.\n\n- build: the `:taste` module holds the\n  bindings and the `.so` files; it\n  refuses to package without them.\n- fix: a short one\n\nProse after a blank line is not part of it.\n";
+        let list = parse_releases(sample);
+        assert_eq!(list[0].changes.len(), 2);
+        assert_eq!(
+            list[0].changes[0].text,
+            "the :taste module holds the bindings and the .so files; it refuses to package without them."
+        );
+        assert_eq!(list[0].changes[1].text, "a short one");
+        // The real file: no note ends in the middle of its sentence any more.
+        let held = releases()
+            .iter()
+            .flat_map(|r| r.changes.iter())
+            .find(|c| c.text.starts_with("the :taste Android library module"))
+            .expect("the 1.31.0 build note");
+        assert!(held.text.contains("refuses to package without them"), "{}", held.text);
     }
 
     #[test]

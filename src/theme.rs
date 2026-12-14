@@ -64,8 +64,8 @@ pub const SIZE_BODY_LARGE: f32 = 12.5; // 14×: About's paragraphs
 pub const SIZE_LEAD: f32 = 13.0; // 14×: lead lines, row titles in cards
 #[allow(dead_code)]
 pub const SIZE_ROW_TITLE: f32 = 14.0; // 5×: the player bar's title
-/// `section(…)`: the bold group titles ("VERSION", "WHERE THE FINISHED
-/// PROGRAM IS").
+/// `shell::section_header` and `shell::page_section`: the bold group titles
+/// ("VERSION", "WHERE THE FINISHED PROGRAM IS").
 #[allow(dead_code)]
 pub const SIZE_SECTION: f32 = 17.0;
 /// `heading(…)`: a screen's Playfair Display title.
@@ -93,11 +93,21 @@ pub const GAP_L: f32 = 10.0;
 #[allow(dead_code)]
 pub const GAP_SECTION: f32 = 18.0;
 
+/// The widest a list view's rows grow (the queue, the Library, the search
+/// results, an album's or an artist's tracks and releases), so every list ends
+/// at the same right edge and a row's buttons stay near the title they belong
+/// to. The queue's width, which the other lists were closest to.
+pub const LIST_MAX_W: f32 = 960.0;
+
+/// The widest a block of running text or a form's card is drawn (the account
+/// screen, Settings, About). Past roughly 110 characters a line is hard to
+/// follow back to its start.
+pub const CONTENT_MAX: f32 = 820.0;
+
 /// The card the taste and scoring panels, the settings groups and the search
 /// top result each build by hand: PANEL fill, `RADIUS_SMALL` corners,
-/// `CARD_PADDING` inside. One shared shape for the UI pass to adopt; nothing
-/// draws with it yet.
-#[allow(dead_code)]
+/// `CARD_PADDING` inside. One shared shape: the settings groups, the queue
+/// and Library cards and every empty state (`shell::empty_state`) draw with it.
 pub fn card_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(crate::app::PANEL)
@@ -135,10 +145,9 @@ pub fn focus_ring(ui: &egui::Ui, resp: &egui::Response, rounding: f32) {
 
 /// WCAG 2.x contrast ratio of two opaque colours, from 1.0 (none) to 21.0
 /// (black on white): `(L1 + 0.05) / (L2 + 0.05)` with the lighter colour's
-/// relative luminance on top.
-// Only the tests call it (they hold the palette to AA); kept beside the tokens
-// so a new colour can be checked the same way.
-#[allow(dead_code)]
+/// relative luminance on top. The one contrast check: the screens use it to
+/// keep small coloured text at AA (`app::legible_on`), the tests to hold the
+/// palette to it.
 pub fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
     fn channel(c: u8) -> f32 {
         let c = c as f32 / 255.0;
@@ -154,6 +163,23 @@ pub fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));
     let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
     (hi + 0.05) / (lo + 0.05)
+}
+
+/// WCAG AA for normal-size text.
+pub const AA_TEXT: f32 = 4.5;
+
+/// `fg`, moved towards `toward` in twentieth steps until it reaches AA on
+/// `bg` — the same hue, only as much lighter as it has to be. A colour that
+/// already passes comes back unchanged. The Quick pick wheel draws its own
+/// palette (`dial::Look`) and lifts its "stretch:" reason with this.
+pub fn legible_on(fg: egui::Color32, toward: egui::Color32, bg: egui::Color32) -> egui::Color32 {
+    for i in 0..=20 {
+        let c = fg.lerp_to_gamma(toward, i as f32 / 20.0);
+        if contrast_ratio(c, bg) >= AA_TEXT {
+            return c;
+        }
+    }
+    toward
 }
 
 const QOBUZ_REGULAR: &[u8] = include_bytes!("../assets/fonts/QobuzSans-Regular.ttf");
@@ -266,6 +292,16 @@ mod tests {
 
     /// WCAG 2.x contrast, checked against the published anchors: black on
     /// white is 21:1 and a colour on itself is 1:1.
+    /// A colour that already passes is left alone; one that does not is lifted
+    /// just past AA.
+    #[test]
+    fn legible_on_lifts_a_colour_only_as_far_as_aa() {
+        use crate::app::{ACCENT_DIM, BG, PANEL_HI, TEXT};
+        assert_eq!(legible_on(TEXT, TEXT, BG), TEXT);
+        let lifted = legible_on(ACCENT_DIM, TEXT, PANEL_HI);
+        assert!(contrast_ratio(lifted, PANEL_HI) >= AA_TEXT);
+    }
+
     #[test]
     fn contrast_ratio_follows_the_wcag_formula() {
         assert!((contrast_ratio(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
