@@ -5,6 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,38 +19,54 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AddToQueue
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,11 +78,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.resonance.music.model.Kind
@@ -75,14 +106,17 @@ import com.resonance.music.taste.MIX_TRACKS_PER_ARTIST
 import com.resonance.music.taste.RADIO_SEEDS_PER_KIND
 import com.resonance.music.taste.SUGGESTION_BATCH
 import com.resonance.music.taste.TASTE_WEIGHTS
+import kotlin.math.roundToInt
 
 // ── small pieces ─────────────────────────────────────────────────────────────
 
+/** A section's small capitals heading. It is marked as a heading, so a screen
+ *  reader can jump from section to section. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text.uppercase(),
-        modifier = modifier,
+        modifier = modifier.semantics { heading() },
         color = Palette.textDim,
         fontSize = 11.sp,
         letterSpacing = 1.2.sp,
@@ -107,6 +141,14 @@ fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScopeAli
  *  Compose's receiver in every call site. */
 typealias ColumnScopeAlias = androidx.compose.foundation.layout.ColumnScope
 
+/**
+ * A small rounded choice: a view switch ("Tracks" / "Albums" / "Artists"), a
+ * filter or a setting's value.
+ *
+ * The pill keeps its size; a chip that does something answers a press anywhere
+ * in a [MinTouchTarget]-tall box around it, says it is a button, and says when
+ * it is the one selected. The ripple stays inside the pill.
+ */
 @Composable
 fun Chip(
     text: String,
@@ -115,14 +157,36 @@ fun Chip(
 ) {
     val bg = if (selected) Palette.accent.copy(alpha = 0.18f) else Palette.surfaceHigh
     val fg = if (selected) Palette.accentSoft else Palette.textDim
+    val pill: @Composable (Modifier) -> Unit = { extra ->
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(bg)
+                .then(extra)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+    if (onClick == null) {
+        pill(Modifier)
+        return
+    }
+    val presses = remember { MutableInteractionSource() }
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .heightIn(min = MinTouchTarget)
+            .widthIn(min = MinTouchTarget)
+            .clickable(
+                interactionSource = presses,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { if (selected) this.selected = true },
+        contentAlignment = Alignment.Center
     ) {
-        Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        pill(Modifier.indication(presses, ripple()))
     }
 }
 
@@ -203,11 +267,11 @@ fun TrackRow(
                             .background(Palette.accent.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(badge, color = Palette.accentSoft, fontSize = 10.sp)
+                        Text(badge, color = Palette.accentSoft, fontSize = 11.sp)
                     }
                     if (trailing != null) {
                         Spacer(Modifier.width(8.dp))
-                        Text(trailing, color = Palette.textDim, fontSize = 10.sp)
+                        Text(trailing, color = Palette.textDim, fontSize = 11.sp)
                     }
                 }
             }
@@ -216,7 +280,12 @@ fun TrackRow(
             BufferingArc(16.dp)
             Spacer(Modifier.width(6.dp))
         }
-        Text(fmtDuration(song.durationS), color = Palette.textDim, fontSize = 11.sp)
+        // tabular figures, so the times of a list line up under each other
+        Text(
+            fmtDuration(song.durationS),
+            color = Palette.textDim,
+            style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
+        )
     }
 }
 
@@ -294,14 +363,17 @@ fun ReleasePickRow(
                         .background(Palette.accent.copy(alpha = 0.16f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("WHOLE RELEASE", color = Palette.accentSoft, fontSize = 9.sp)
+                    Text("WHOLE RELEASE", color = Palette.accentSoft, fontSize = 10.sp, letterSpacing = 0.4.sp)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(entry.reason, color = Palette.textDim, fontSize = 10.sp, maxLines = 1)
+                Text(
+                    entry.reason, color = Palette.textDim, fontSize = 11.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         TextButton(onClick = onOpen) {
-            Text("Open", color = Palette.textDim, fontSize = 11.sp)
+            Text("Open", color = Palette.accentSoft, fontSize = 12.sp)
         }
         Icon(Icons.Filled.PlayArrow, null, tint = Palette.accentSoft, modifier = Modifier.size(20.dp))
     }
@@ -1657,23 +1729,23 @@ fun DemoBanner(onSignIn: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Color(0xFF3A2A16))
+            .background(Palette.demoBanner)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 "Sample library",
-                color = Color(0xFFE0A458), fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                color = Palette.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
             Text(
                 "These artists and records are invented examples, not Qobuz records. " +
                     "Sign in to replace them with your own music.",
-                color = Color(0xFFD8C3A5), fontSize = 10.sp, lineHeight = 14.sp
+                color = Palette.onDemoBanner, fontSize = 10.sp, lineHeight = 14.sp
             )
         }
         TextButton(onClick = onSignIn) {
-            Text("Sign in", color = Color(0xFFE0A458), fontSize = 12.sp)
+            Text("Sign in", color = Palette.warning, fontSize = 12.sp)
         }
     }
 }
@@ -1949,6 +2021,11 @@ private fun QueueRowCard(
 fun RowMenuSheet(model: AppModel) {
     val menu = model.menu ?: return
     val target = menu.target
+    val density = LocalDensity.current
+    // how far the sheet has been pulled down by its handle; past the threshold
+    // on release it is put away, short of it it springs back
+    var pulled by remember(menu) { mutableStateOf(0f) }
+    val dismissAt = with(density) { 96.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
         // a scrim: a press anywhere else puts the menu away, as a menu does
         Box(
@@ -1961,64 +2038,133 @@ fun RowMenuSheet(model: AppModel) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .offset { IntOffset(0, pulled.roundToInt()) }
                 .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .background(Palette.surfaceHigh)
-                .padding(16.dp)
+                // a press on the sheet itself is not a press outside it
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(bottom = 8.dp)
         ) {
-            Text(menu.title, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                when (target) {
-                    is MenuTarget.Track -> "Track options"
-                    is MenuTarget.Album -> "Release options"
-                    is MenuTarget.Artist -> "Artist options"
-                    is MenuTarget.Queued -> "Queue options"
-                },
-                color = Palette.textDim, fontSize = 11.sp
-            )
-            Spacer(Modifier.height(10.dp))
-
-            MenuEntry("Play") { model.menuPlay(target) }
-            MenuEntry("Play next") { model.menuPlayNext(target) }
-            MenuEntry("Add to play queue") { model.menuEnqueue(target) }
-
-            when (target) {
-                is MenuTarget.Track -> {
-                    MenuEntry("See Release") { model.menuSeeRelease(target) }
-                    MenuEntry("Go to artist page") { model.menuGoArtist(target) }
-                    MenuEntry("Add to favorites") { model.menuFavourite(target, true) }
-                    MenuEntry("Remove from favorites") { model.menuFavourite(target, false) }
-                }
-                is MenuTarget.Album -> {
-                    MenuEntry("Open the release") { model.menuSeeRelease(target) }
-                    MenuEntry("See Artist") { model.menuGoArtist(target) }
-                }
-                is MenuTarget.Artist -> {
-                    MenuEntry("See the artist's first release") { model.menuSeeRelease(target) }
-                }
-                is MenuTarget.Queued -> {
-                    MenuEntry("Play this queue item now") { model.menuPlay(target) }
-                    MenuEntry("See Release") { model.menuSeeRelease(target) }
-                    MenuEntry("Go to artist page") { model.menuGoArtist(target) }
-                }
+            // the handle and the heading: pull down here to put the sheet away
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { by -> pulled = (pulled + by).coerceAtLeast(0f) },
+                        onDragStopped = {
+                            if (pulled > dismissAt) model.closeMenu() else pulled = 0f
+                        }
+                    )
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp)
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 32.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Palette.textDim.copy(alpha = 0.4f))
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    menu.title,
+                    color = Palette.text,
+                    style = MaterialTheme.typography.titleMedium,
+                    // never cut short: the whole name of the held-down row is
+                    // shown, however long, as it was before (the entries below
+                    // scroll if it leaves them too little room)
+                    modifier = Modifier.semantics { heading() }
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    when (target) {
+                        is MenuTarget.Track -> "Track options"
+                        is MenuTarget.Album -> "Release options"
+                        is MenuTarget.Artist -> "Artist options"
+                        is MenuTarget.Queued -> "Queue options"
+                    },
+                    color = Palette.textDim, fontSize = 12.sp
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            MenuEntry("Close") { model.closeMenu() }
+            HorizontalDivider(color = Palette.line)
+
+            // the entries scroll if a large font or a small screen needs it
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
+            ) {
+                MenuEntry("Play", Icons.Filled.PlayArrow) { model.menuPlay(target) }
+                MenuEntry("Play next", Icons.Filled.QueuePlayNext) { model.menuPlayNext(target) }
+                MenuEntry("Add to play queue", Icons.Filled.AddToQueue) { model.menuEnqueue(target) }
+
+                MenuGroupDivider()
+                when (target) {
+                    is MenuTarget.Track -> {
+                        MenuEntry("See Release", Icons.Filled.Album) { model.menuSeeRelease(target) }
+                        MenuEntry("Go to artist page", Icons.Filled.Person) { model.menuGoArtist(target) }
+                        MenuGroupDivider()
+                        MenuEntry("Add to favorites", Icons.Filled.FavoriteBorder) { model.menuFavourite(target, true) }
+                        MenuEntry("Remove from favorites", Icons.Filled.HeartBroken, destructive = true) {
+                            model.menuFavourite(target, false)
+                        }
+                    }
+                    is MenuTarget.Album -> {
+                        MenuEntry("Open the release", Icons.Filled.Album) { model.menuSeeRelease(target) }
+                        MenuEntry("See Artist", Icons.Filled.Person) { model.menuGoArtist(target) }
+                    }
+                    is MenuTarget.Artist -> {
+                        MenuEntry("See the artist's first release", Icons.Filled.Album) { model.menuSeeRelease(target) }
+                    }
+                    is MenuTarget.Queued -> {
+                        MenuEntry("Play this queue item now", Icons.Filled.PlayCircle) { model.menuPlay(target) }
+                        MenuEntry("See Release", Icons.Filled.Album) { model.menuSeeRelease(target) }
+                        MenuEntry("Go to artist page", Icons.Filled.Person) { model.menuGoArtist(target) }
+                    }
+                }
+                MenuGroupDivider()
+                MenuEntry("Close", Icons.Filled.Close) { model.closeMenu() }
+            }
         }
     }
 }
 
+/** A thin rule between the menu's groups: what to play, where to go, what to
+ *  keep, and closing. */
 @Composable
-private fun MenuEntry(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Palette.text,
-        fontSize = 14.sp,
-        modifier = Modifier
+private fun MenuGroupDivider() {
+    HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 20.dp), color = Palette.line)
+}
+
+/** One line of the row menu: a full-width, [MinTouchTarget]-tall press with its
+ *  icon. A [destructive] entry (one that takes something away) is drawn in
+ *  [Palette.danger] so it is not pressed by habit. */
+@Composable
+private fun MenuEntry(
+    label: String,
+    icon: ImageVector,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (destructive) Palette.danger else Palette.text
+    Row(
+        Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 11.dp)
-    )
+            .heightIn(min = MinTouchTarget)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (destructive) Palette.danger else Palette.textDim,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(label, color = tint, fontSize = 14.sp)
+    }
 }
 
 /**

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -216,7 +217,10 @@ fun PlaceholderCover(
         modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(brush),
+            .background(brush)
+            // named as the loaded sleeve is (CoverArt), so a screen reader
+            // says the record's name rather than spelling out its initials
+            .clearAndSetSemantics { contentDescription = seed },
         contentAlignment = Alignment.Center
     ) {
         Text(
