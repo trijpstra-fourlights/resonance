@@ -2990,6 +2990,14 @@ impl ResonanceApp {
                         "the reply did not name a release this app can open",
                     );
                 }
+                // A wish to play that went with a page the person left must
+                // not start that track when another release lands later.
+                let want = self.play_after_merge.clone();
+                if !keep_play_after(want.as_deref(), still_wanted, |q| {
+                    self.cat.tracks.iter().any(|t| t.qobuz_id == q)
+                }) {
+                    self.play_after_merge = None;
+                }
             }
             Err(e) => self.fail_album_page(&qid, &e),
         }
@@ -7227,13 +7235,13 @@ impl ResonanceApp {
                 );
                 ui.add_space(theme::GAP_L);
                 if a.track_ids.is_empty() {
-                    theme::card_frame().show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new("none of this album's tracks are in the loaded library — open it on Qobuz, or search for it")
-                                .size(theme::SIZE_CAPTION)
-                                .color(TEXT_DIM),
-                        );
-                    });
+                    // The one empty state, as on every other screen.
+                    empty_note(
+                        ui,
+                        "none of this album's tracks are in the loaded library — open it on Qobuz, or search for it",
+                        None,
+                        LIST_MAX_W,
+                    );
                     // The artist is still one click away when the release
                     // itself has nothing to play.
                     if ui
@@ -8650,6 +8658,20 @@ pub fn queue_end_line_group(upcoming_empty: bool, has_next: bool, current: bool)
         Some(QueueGroup::Current)
     } else {
         None
+    }
+}
+
+/// Whether a pending "play this track once its release is merged" wish
+/// (`play_after_merge`) is kept after a release lands: while its page is still
+/// open (`still_wanted`) the merge takes it; once the page was left, a wish whose
+/// track is now in the catalogue (`in_catalogue`) belonged to the release just
+/// filed and is dropped, so it cannot start that track when some other release
+/// merges later.
+pub fn keep_play_after(want: Option<&str>, still_wanted: bool, in_catalogue: impl Fn(&str) -> bool) -> bool {
+    match want {
+        None => false,
+        Some(_) if still_wanted => true,
+        Some(q) => !in_catalogue(q),
     }
 }
 
@@ -11985,6 +12007,25 @@ mod tests {
             nav_highlight(View::Discover, true, &[page_entry(View::Discover, Some(1))]),
             View::Discover
         );
+    }
+
+    /// A ▶ on a search result that is not in the catalogue opens its release
+    /// and plays the track once the release is merged. When the person leaves
+    /// that page first (Back, a side-bar entry, the empty queue's buttons) the
+    /// release is still filed, and the wish to play goes with the page: it must
+    /// not fire later, when some other release is merged.
+    #[test]
+    fn a_play_wish_for_a_page_that_was_left_is_dropped_when_its_release_lands() {
+        let filed = |q: &str| q == "T1";
+        // The page is still open: the wish stays for the merge to take.
+        assert!(keep_play_after(Some("T1"), true, filed));
+        // The page was left and its track has just been filed: dropped.
+        assert!(!keep_play_after(Some("T1"), false, filed));
+        // The page was left, but the wish names a track of another release
+        // that has not landed yet: it stays for that one.
+        assert!(keep_play_after(Some("T9"), false, filed));
+        // No wish: nothing to keep.
+        assert!(!keep_play_after(None, true, filed));
     }
 
     /// The original's end-of-queue line ("Nothing else is queued up") is

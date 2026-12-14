@@ -146,7 +146,7 @@ pub fn focus_ring(ui: &egui::Ui, resp: &egui::Response, rounding: f32) {
 /// WCAG 2.x contrast ratio of two opaque colours, from 1.0 (none) to 21.0
 /// (black on white): `(L1 + 0.05) / (L2 + 0.05)` with the lighter colour's
 /// relative luminance on top. The one contrast check: the screens use it to
-/// keep small coloured text at AA (`app::legible_on`), the tests to hold the
+/// keep small coloured text at AA (`legible_on`), the tests to hold the
 /// palette to it.
 pub fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
     fn channel(c: u8) -> f32 {
