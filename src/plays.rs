@@ -70,6 +70,10 @@ pub struct PlayRow {
 }
 
 pub fn now_unix() -> u64 {
+    // A `--fixture` run tells every age against the sample's frozen clock.
+    if let Some(now) = crate::fixture::now_unix() {
+        return now;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -89,6 +93,9 @@ pub fn now_unix() -> u64 {
 /// behaviour before the time-of-day signal existed, never a wrong hour.
 #[cfg(unix)]
 pub fn local_hour(unix_s: u64) -> Option<u8> {
+    if let Some(hour) = crate::fixture::local_hour(unix_s) {
+        return hour;
+    }
     let t: libc::time_t = libc::time_t::try_from(unix_s).ok()?;
     // SAFETY: `tm` is plain old data; `localtime_r` writes into it and returns
     // null on failure, and is the re-entrant form (no shared static buffer).
@@ -101,7 +108,10 @@ pub fn local_hour(unix_s: u64) -> Option<u8> {
 }
 
 #[cfg(not(unix))]
-pub fn local_hour(_unix_s: u64) -> Option<u8> {
+pub fn local_hour(unix_s: u64) -> Option<u8> {
+    if let Some(hour) = crate::fixture::local_hour(unix_s) {
+        return hour;
+    }
     None
 }
 
