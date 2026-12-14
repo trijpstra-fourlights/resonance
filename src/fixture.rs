@@ -839,6 +839,11 @@ pub enum Scene {
     RowMenu,
     /// No account signed in: the sign-in gate.
     SignedOut,
+    /// The queue page after "Clear play queue": the queue's empty state.
+    QueueEmpty,
+    /// The queue page with its last item playing: nothing upcoming, and the
+    /// original's "Nothing else is queued up" line.
+    QueueEnd,
     /// Search with a query nothing in the library or the catalogue matches.
     SearchNoResults,
     /// The `search-results` query with the kind filter on Artists, a group the
@@ -862,7 +867,7 @@ pub const MISSING_ALBUM_ID: &str = "sa999";
 
 /// Every scene name `--scene` takes, in the order the screenshot script
 /// records them.
-pub const SCENE_NAMES: [&str; 22] = [
+pub const SCENE_NAMES: [&str; 24] = [
     "discover",
     "discover-idle",
     "search",
@@ -881,6 +886,8 @@ pub const SCENE_NAMES: [&str; 22] = [
     "settings",
     "about",
     "signed-out",
+    "queue-empty",
+    "queue-end",
     "search-no-results",
     "search-filtered-out",
     "remote-artist-error",
@@ -908,6 +915,8 @@ impl Scene {
             "remote-artist" => Scene::RemoteArtist,
             "row-menu" => Scene::RowMenu,
             "signed-out" => Scene::SignedOut,
+            "queue-empty" => Scene::QueueEmpty,
+            "queue-end" => Scene::QueueEnd,
             "search-no-results" => Scene::SearchNoResults,
             "search-filtered-out" => Scene::SearchFilteredOut,
             "remote-artist-error" => Scene::RemoteArtistError,
@@ -1198,6 +1207,18 @@ fn apply_scene(app: &mut ResonanceApp, ctx: &egui::Context, world: &World, scene
                 app.open_album_qid(&s.remote_album, None);
             } else {
                 app.open_artist_qid(&s.remote_artist, None);
+            }
+        }
+        Scene::QueueEmpty => {
+            app.view = View::Queue;
+            // The same call "Clear play queue" makes.
+            app.queue_clear();
+        }
+        Scene::QueueEnd => {
+            app.view = View::Queue;
+            if let Some(last) = app.queue.last().copied() {
+                app.now_playing = Some(last);
+                app.position_s = 0.0;
             }
         }
         Scene::SearchNoResults => {
