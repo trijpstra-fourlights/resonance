@@ -706,6 +706,10 @@ pub struct ResonanceApp {
     /// The queue page's own line: what the last queue action did ("Added to
     /// queue." is the original's own wording for it, `notify_added_to_queue`).
     pub queue_status: String,
+    /// The "Clear queue?" question "Clear play queue" asks before it empties
+    /// the queue, and the focus keys the input hook kept from egui for it.
+    pub queue_clear_ask: QueueClearAsk,
+    queue_clear_keys: Vec<QueueClearKey>,
 
     pub favourites: Vec<usize>,
     pub suggestions: Vec<Suggestion>,
@@ -986,6 +990,8 @@ impl ResonanceApp {
             queue_suggested: Vec::new(),
             last_started_from: "discover",
             queue_status: String::new(),
+            queue_clear_ask: QueueClearAsk::default(),
+            queue_clear_keys: Vec::new(),
             favourites: Vec::new(),
             suggestions: Vec::new(),
             album_suggestions: Vec::new(),
@@ -1628,6 +1634,38 @@ impl ResonanceApp {
         self.playing = false;
         self.audio.stop();
         self.queue_status = "queue emptied".to_string();
+    }
+
+    /// "Clear play queue" was pressed: ask "Clear queue?" first. Nothing is
+    /// cleared here, and with nothing queued nothing is asked.
+    pub fn ask_queue_clear(&mut self) {
+        self.queue_clear_ask.press(self.queue.len());
+    }
+
+    /// The "Clear queue?" question was answered: "Clear queue" empties the
+    /// queue exactly as the button used to at once (`queue_clear`); Cancel
+    /// leaves everything as it was.
+    pub fn answer_queue_clear(&mut self, answer: QueueClearAnswer) {
+        if self.queue_clear_ask.answer(answer, self.queue.len()) {
+            self.queue_clear();
+        }
+    }
+
+    /// Draw the open "Clear queue?" question over the window and act on its
+    /// answer. A question left open after the queue was emptied some other
+    /// way is put away without a word.
+    fn queue_clear_question(&mut self, ctx: &egui::Context) {
+        let keys = std::mem::take(&mut self.queue_clear_keys);
+        if !self.queue_clear_ask.is_open() {
+            return;
+        }
+        if self.queue.is_empty() {
+            self.answer_queue_clear(QueueClearAnswer::Cancel);
+            return;
+        }
+        if let Some(answer) = queue_clear_dialog(ctx, self.queue.len(), &keys).answer {
+            self.answer_queue_clear(answer);
+        }
     }
 
     pub fn advance(&mut self, dt: f32) {
@@ -4319,6 +4357,13 @@ impl eframe::App for ResonanceApp {
         if crate::fixture::is_active() && self.screenshot.is_some() {
             crate::fixture::pin_input(self.frame_count, raw_input);
         }
+        // While "Clear queue?" is open, Tab and the arrows move between its two
+        // buttons only, never into the page under it.
+        self.queue_clear_keys = if self.queue_clear_ask.is_open() {
+            take_queue_clear_keys(raw_input)
+        } else {
+            Vec::new()
+        };
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -4355,7 +4400,10 @@ impl eframe::App for ResonanceApp {
         self.covers.pump(ctx);
         // `/` jumps to the search box from anywhere; Esc leaves it. Both are
         // ignored while another text field owns the keyboard.
-        if ctx.input(|i| i.key_pressed(egui::Key::Slash)) && !ctx.wants_keyboard_input() {
+        if ctx.input(|i| i.key_pressed(egui::Key::Slash))
+            && !ctx.wants_keyboard_input()
+            && !self.queue_clear_ask.is_open()
+        {
             ctx.memory_mut(|m| m.request_focus(search_id()));
             self.view = View::Search;
         }
@@ -4446,7 +4494,7 @@ impl eframe::App for ResonanceApp {
             && shell::space_toggles_play(
                 ctx.wants_keyboard_input(),
                 ctx.memory(|m| m.focused().is_some()),
-                self.menu.is_some(),
+                self.menu.is_some() || self.queue_clear_ask.is_open(),
             )
         {
             self.toggle_play();
@@ -4470,6 +4518,8 @@ impl eframe::App for ResonanceApp {
         // The open row menu last, so it is drawn over the screen that opened it
         // and can be acted on in the same frame.
         self.row_menu(ctx);
+        // And "Clear queue?" over everything, while it is asked.
+        self.queue_clear_question(ctx);
     }
 }
 
@@ -8203,25 +8253,33 @@ impl ResonanceApp {
                     }
                 }
                 // Throws the whole queue away, so it stands apart at the far end
-                // of the controls and is drawn in the warning colour. Still one
-                // click, as it always was.
+                // of the controls and is drawn in the warning colour. It asks
+                // "Clear queue?" first, as the original does; with nothing in
+                // the queue it is drawn disabled and does nothing.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // The original's own wording for this button and its
                     // confirmation: `player_queue_clear_title` = "Clear queue?",
                     // `options_action_empty` = "Clear play queue",
                     // `player_queue_clear_positive_button` = "Clear queue".
+                    let enabled = queue_clear_enabled(self.queue.len());
+                    // Disabled, egui's own fade alone is too faint on the dark
+                    // page to read as "off", so the warning colour is halved too.
+                    let (text, edge) = if enabled { (1.0, 0.6) } else { (0.45, 0.3) };
                     if ui
-                        .add(
+                        .add_enabled(
+                            enabled,
                             egui::Button::new(
-                                egui::RichText::new("Clear play queue").color(theme::ERROR_TEXT),
+                                egui::RichText::new("Clear play queue")
+                                    .color(theme::ERROR_TEXT.gamma_multiply(text)),
                             )
                             .fill(egui::Color32::TRANSPARENT)
-                            .stroke(egui::Stroke::new(1.0_f32, theme::ERROR_TEXT.gamma_multiply(0.6))),
+                            .stroke(egui::Stroke::new(1.0_f32, theme::ERROR_TEXT.gamma_multiply(edge))),
                         )
-                        .on_hover_text("Clear queue? This will empty your queue and stop playback.")
+                        .on_hover_text(queue_clear_tooltip(true))
+                        .on_disabled_hover_text(queue_clear_tooltip(false))
                         .clicked()
                     {
-                        self.queue_clear();
+                        self.ask_queue_clear();
                     }
                 });
             },
@@ -8813,6 +8871,281 @@ fn queue_group_label(ui: &mut egui::Ui, text: &str, count: usize) {
                 .color(TEXT_DIM),
         );
     });
+}
+
+/// The "Clear queue?" question, asked before "Clear play queue" empties the
+/// queue. The original asks it too: `player_queue_clear_title` = "Clear
+/// queue?", `player_queue_clear_desc` = "This will empty your queue, stop
+/// playback, and close the player.", `player_queue_clear_positive_button` =
+/// "Clear queue". Only that button asks; whatever empties the queue as part of
+/// something else (a For you playlist put in its place, a sign-out) does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QueueClearAsk {
+    open: bool,
+}
+
+/// How the "Clear queue?" question was answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueClearAnswer {
+    Cancel,
+    Clear,
+}
+
+impl QueueClearAsk {
+    /// "Clear play queue" was pressed with `queued` tracks in the queue: the
+    /// question opens, unless there is nothing to clear. It clears nothing.
+    pub fn press(&mut self, queued: usize) {
+        if queue_clear_enabled(queued) {
+            self.open = true;
+        }
+    }
+
+    pub fn is_open(self) -> bool {
+        self.open
+    }
+
+    /// Put the question away with `answer`. True only when the queue is to be
+    /// cleared now: the question was open, the answer was "Clear queue", and
+    /// there is still something in the queue.
+    pub fn answer(&mut self, answer: QueueClearAnswer, queued: usize) -> bool {
+        let was_open = std::mem::take(&mut self.open);
+        was_open && answer == QueueClearAnswer::Clear && queue_clear_enabled(queued)
+    }
+}
+
+/// Whether "Clear play queue" has anything to clear.
+pub fn queue_clear_enabled(queued: usize) -> bool {
+    queued > 0
+}
+
+/// The question's title and its destructive button, in the original's words.
+pub const QUEUE_CLEAR_TITLE: &str = "Clear queue?";
+pub const QUEUE_CLEAR_CONFIRM: &str = "Clear queue";
+
+/// The "Clear play queue" button's tooltip, as it has always read.
+const QUEUE_CLEAR_HINT: &str = "Clear queue? This will empty your queue and stop playback.";
+
+/// The tooltip of "Clear play queue"; drawn disabled, it says why first.
+pub fn queue_clear_tooltip(enabled: bool) -> String {
+    if enabled {
+        QUEUE_CLEAR_HINT.to_string()
+    } else {
+        format!("Nothing to clear: the queue is already empty.\n{QUEUE_CLEAR_HINT}")
+    }
+}
+
+/// The question's one line: how much goes, and what `queue_clear` really does
+/// to the track in the player bar. The original's "and close the player" is
+/// left out because this window has no player to close: the track stays
+/// loaded in the player bar, stopped, where Play starts it again.
+pub fn queue_clear_body(queued: usize) -> String {
+    let what = if queued == 1 {
+        "the one track".to_string()
+    } else {
+        format!("all {queued} tracks")
+    };
+    format!(
+        "This will take {what} out of your queue and stop playback. The current track stays in the player bar, stopped."
+    )
+}
+
+/// A key that moves the focus inside the open "Clear queue?" question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueClearKey {
+    /// Tab or Shift+Tab: the other of the two buttons.
+    Toggle,
+    /// Left arrow (or Up): Cancel.
+    Cancel,
+    /// Right arrow (or Down): "Clear queue".
+    Clear,
+}
+
+/// Take the keys that would move the focus out of the open question out of
+/// `raw`, before egui sees them — Tab, Shift+Tab and the arrow keys — and
+/// answer them as moves between the question's two buttons. egui 0.29 has no
+/// modal of its own, and its focus walk would otherwise carry on into the page
+/// under the dimmed screen.
+pub fn take_queue_clear_keys(raw: &mut egui::RawInput) -> Vec<QueueClearKey> {
+    let mut keys = Vec::new();
+    raw.events.retain(|e| {
+        let egui::Event::Key { key, pressed, .. } = e else {
+            return true;
+        };
+        let mv = match key {
+            egui::Key::Tab => QueueClearKey::Toggle,
+            egui::Key::ArrowLeft | egui::Key::ArrowUp => QueueClearKey::Cancel,
+            egui::Key::ArrowRight | egui::Key::ArrowDown => QueueClearKey::Clear,
+            _ => return true,
+        };
+        if *pressed {
+            keys.push(mv);
+        }
+        false
+    });
+    keys
+}
+
+/// What one frame of the "Clear queue?" question showed and was answered with.
+/// The window reads the answer; the tests read where it was drawn and which
+/// button has the focus.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct QueueClearShown {
+    pub answer: Option<QueueClearAnswer>,
+    pub dialog: egui::Rect,
+    pub cancel: egui::Rect,
+    pub clear: egui::Rect,
+    pub cancel_focused: bool,
+    pub clear_focused: bool,
+}
+
+/// Draw the "Clear queue?" question for `queued` tracks: a card in the middle
+/// of the window over a dimmed screen that takes every click meant for the
+/// page beneath. Cancel is the default (it holds the focus when the question
+/// opens, so Enter cancels; Esc and a click on the dimmed screen cancel too);
+/// "Clear queue", in the warning colour, clears only when it is clicked or
+/// has the focus (Tab) when Enter is pressed. Tab and Shift+Tab stay on the
+/// two buttons.
+pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClearKey]) -> QueueClearShown {
+    let cancel_id = egui::Id::new("resonance-queue-clear-cancel");
+    let clear_id = egui::Id::new("resonance-queue-clear-confirm");
+    let screen = ctx.screen_rect();
+
+    let dim = egui::Area::new(egui::Id::new("resonance-queue-clear-dim"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter()
+                .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(150));
+            resp
+        });
+
+    let mut answer = None;
+    let mut cancel = egui::Rect::NOTHING;
+    let mut clear = egui::Rect::NOTHING;
+    let mut cancel_focused = false;
+    let mut clear_focused = false;
+    let card = egui::Area::new(egui::Id::new("resonance-queue-clear-card"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .constrain(true)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::same(theme::CARD_PADDING + 4.0))
+                .show(ui, |ui| {
+                    let width = 380.0_f32.min(screen.width() - 48.0).max(200.0);
+                    ui.set_width(width);
+                    ui.label(
+                        egui::RichText::new(QUEUE_CLEAR_TITLE)
+                            .size(theme::SIZE_SECTION)
+                            .strong()
+                            .color(TEXT),
+                    );
+                    ui.add_space(theme::GAP_S);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(queue_clear_body(queued))
+                                .size(theme::SIZE_BODY)
+                                .color(TEXT_DIM),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(theme::GAP_L);
+                    ui.horizontal(|ui| {
+                        // Right-aligned, Cancel first and "Clear queue" at the
+                        // far right, so Tab goes Cancel, then Clear queue.
+                        let gap = ui.spacing().item_spacing.x;
+                        let cancel_w = 84.0_f32;
+                        let confirm_w = shell::text_width(ui, QUEUE_CLEAR_CONFIRM) + 28.0;
+                        ui.add_space((width - cancel_w - confirm_w - 2.0 * gap).max(0.0));
+                        let c = ui
+                            .push_id(cancel_id, |ui| {
+                                ui.add(
+                                    egui::Button::new(egui::RichText::new("Cancel").color(TEXT))
+                                        .min_size(egui::vec2(cancel_w, 30.0)),
+                                )
+                            })
+                            .inner
+                            .on_hover_text("Keep the queue as it is (Esc).");
+                        let k = ui
+                            .push_id(clear_id, |ui| {
+                                ui.add(
+                                    egui::Button::new(
+                                        egui::RichText::new(QUEUE_CLEAR_CONFIRM).color(theme::ERROR_TEXT),
+                                    )
+                                    .fill(egui::Color32::TRANSPARENT)
+                                    .stroke(egui::Stroke::new(1.0_f32, theme::ERROR_TEXT))
+                                    .min_size(egui::vec2(confirm_w, 30.0)),
+                                )
+                            })
+                            .inner
+                            .on_hover_text(
+                                "Empties the queue now (player_queue_clear_positive_button = \"Clear queue\").",
+                            );
+                        if c.clicked() {
+                            answer = Some(QueueClearAnswer::Cancel);
+                        }
+                        if k.clicked() {
+                            answer = Some(QueueClearAnswer::Clear);
+                        }
+                        // The focus stays on the question's two buttons: on
+                        // Cancel when it opens, and moved by the keys the
+                        // window's input hook kept from egui.
+                        let mut on_clear = if k.has_focus() {
+                            Some(true)
+                        } else if c.has_focus() {
+                            Some(false)
+                        } else {
+                            None
+                        };
+                        for key in keys {
+                            on_clear = Some(match key {
+                                QueueClearKey::Toggle => on_clear == Some(false),
+                                QueueClearKey::Cancel => false,
+                                QueueClearKey::Clear => true,
+                            });
+                        }
+                        match on_clear {
+                            Some(true) if !k.has_focus() => k.request_focus(),
+                            Some(false) | None if !c.has_focus() => c.request_focus(),
+                            _ => {}
+                        }
+                        for resp in [&c, &k] {
+                            if resp.has_focus() {
+                                ui.painter().rect_stroke(
+                                    resp.rect.expand(2.0),
+                                    egui::Rounding::same(6.0),
+                                    egui::Stroke::new(2.0_f32, QUEUE_ACCENT_TEXT),
+                                );
+                            }
+                        }
+                        cancel = c.rect;
+                        clear = k.rect;
+                        cancel_focused = c.has_focus();
+                        clear_focused = k.has_focus();
+                    });
+                });
+        });
+    // The card above the dimmed screen, whichever was touched last.
+    ctx.move_to_top(dim.response.layer_id);
+    ctx.move_to_top(card.response.layer_id);
+
+    if answer.is_none() {
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if esc || dim.inner.clicked() {
+            answer = Some(QueueClearAnswer::Cancel);
+        }
+    }
+    QueueClearShown {
+        answer,
+        dialog: card.response.rect,
+        cancel,
+        clear,
+        cancel_focused,
+        clear_focused,
+    }
 }
 
 /// Give a drawn button its name for a screen reader.
@@ -12415,5 +12748,188 @@ mod tests {
         assert!(artist.loading && artist.error.is_empty());
         let mut fine = RemoteArtistPage::default();
         assert!(!fine.retry(), "nothing failed");
+    }
+
+    // ── "Clear queue?" ──────────────────────────────────────────────────────
+
+    /// Pressing "Clear play queue" only asks: the question opens and nothing is
+    /// cleared until it is answered "Clear queue". An empty queue has nothing to
+    /// clear, so its button is drawn disabled and a press there asks nothing.
+    #[test]
+    fn clear_play_queue_asks_first_and_an_empty_queue_asks_nothing() {
+        let mut ask = QueueClearAsk::default();
+        assert!(!ask.is_open());
+        ask.press(7);
+        assert!(ask.is_open(), "the press opens the question");
+
+        let mut empty = QueueClearAsk::default();
+        empty.press(0);
+        assert!(!empty.is_open(), "nothing to clear, nothing to ask");
+        assert!(queue_clear_enabled(1));
+        assert!(!queue_clear_enabled(0));
+    }
+
+    /// Cancel keeps the queue; "Clear queue" clears it; either answer puts the
+    /// question away. A question still open when the queue was emptied some
+    /// other way (a sign-out, say) clears nothing.
+    #[test]
+    fn only_clear_queue_answers_the_question_with_a_clear() {
+        let mut ask = QueueClearAsk::default();
+        ask.press(7);
+        assert!(!ask.answer(QueueClearAnswer::Cancel, 7), "Cancel keeps the queue");
+        assert!(!ask.is_open());
+
+        ask.press(7);
+        assert!(ask.answer(QueueClearAnswer::Clear, 7), "Clear queue clears it");
+        assert!(!ask.is_open());
+
+        ask.press(7);
+        assert!(!ask.answer(QueueClearAnswer::Clear, 0), "already empty");
+        assert!(!ask.is_open());
+
+        // A question that is not open has nothing to answer.
+        assert!(!ask.answer(QueueClearAnswer::Clear, 7));
+    }
+
+    /// The question's words: the original's title and button, and a body that
+    /// says how much goes and what really happens to the track in the player
+    /// bar (it stays there, stopped). The Clear button keeps its tooltip, and
+    /// a disabled one says why first.
+    #[test]
+    fn the_clear_question_says_how_much_goes() {
+        assert_eq!(QUEUE_CLEAR_TITLE, "Clear queue?");
+        assert_eq!(QUEUE_CLEAR_CONFIRM, "Clear queue");
+        assert_eq!(
+            queue_clear_body(7),
+            "This will take all 7 tracks out of your queue and stop playback. The current track stays in the player bar, stopped."
+        );
+        assert_eq!(
+            queue_clear_body(1),
+            "This will take the one track out of your queue and stop playback. The current track stays in the player bar, stopped."
+        );
+        assert_eq!(queue_clear_tooltip(true), "Clear queue? This will empty your queue and stop playback.");
+        assert_eq!(
+            queue_clear_tooltip(false),
+            "Nothing to clear: the queue is already empty.\nClear queue? This will empty your queue and stop playback."
+        );
+    }
+
+    /// Draw the open question over an 800×600 window and feed it `events`.
+    /// The keys go through `take_queue_clear_keys` first, as the window's
+    /// input hook sends them; the page beneath has a button of its own, so a
+    /// focus that leaks out of the question has somewhere to go.
+    fn clear_question_frame(ctx: &egui::Context, events: Vec<egui::Event>) -> QueueClearShown {
+        let mut input = egui::RawInput {
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            ..Default::default()
+        };
+        let keys = take_queue_clear_keys(&mut input);
+        let mut shown = None;
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.label("the page under the question");
+                let _ = ui.button("a button under the question");
+            });
+            shown = Some(queue_clear_dialog(ctx, 7, &keys));
+        });
+        shown.expect("drawn")
+    }
+
+    /// A click on the question's "Clear queue" button answers Clear; a click on
+    /// its Cancel, or on the dimmed window around it, answers Cancel; a click
+    /// on the question's own text answers nothing.
+    #[test]
+    fn the_clear_question_answers_to_the_pointer() {
+        let click = |at: egui::Pos2| {
+            let ctx = egui::Context::default();
+            clear_question_frame(&ctx, vec![]);
+            clear_question_frame(&ctx, vec![egui::Event::PointerMoved(at)]);
+            clear_question_frame(&ctx, vec![click_at(at, true)]);
+            clear_question_frame(&ctx, vec![click_at(at, false)]).answer
+        };
+        let ctx = egui::Context::default();
+        clear_question_frame(&ctx, vec![]);
+        let first = clear_question_frame(&ctx, vec![]);
+        assert!(first.dialog.contains(egui::pos2(400.0, 300.0)), "centred in the window");
+        assert!(first.dialog.contains_rect(first.clear) && first.dialog.contains_rect(first.cancel));
+
+        assert_eq!(click(first.clear.center()), Some(QueueClearAnswer::Clear));
+        assert_eq!(click(first.cancel.center()), Some(QueueClearAnswer::Cancel));
+        assert_eq!(click(egui::pos2(10.0, 10.0)), Some(QueueClearAnswer::Cancel), "outside");
+        assert_eq!(click(first.dialog.left_top() + egui::vec2(12.0, 12.0)), None, "its own text");
+    }
+
+    /// Cancel is the default: it has the focus as soon as the question opens,
+    /// so Enter cancels, and Esc cancels too. Enter clears only once the
+    /// "Clear queue" button has the focus (Tab), and Tab stays inside the
+    /// question.
+    #[test]
+    fn the_clear_question_defaults_to_cancel_on_the_keyboard() {
+        let ctx = egui::Context::default();
+        let first = clear_question_frame(&ctx, vec![]);
+        assert_eq!(first.answer, None, "opening it answers nothing");
+        assert!(first.cancel_focused, "Cancel has the focus");
+        assert_eq!(
+            clear_question_frame(&ctx, vec![key(egui::Key::Enter)]).answer,
+            Some(QueueClearAnswer::Cancel)
+        );
+
+        let ctx = egui::Context::default();
+        clear_question_frame(&ctx, vec![]);
+        assert_eq!(
+            clear_question_frame(&ctx, vec![key(egui::Key::Escape)]).answer,
+            Some(QueueClearAnswer::Cancel)
+        );
+
+        let ctx = egui::Context::default();
+        clear_question_frame(&ctx, vec![]);
+        let tabbed = clear_question_frame(&ctx, vec![key(egui::Key::Tab)]);
+        assert_eq!(tabbed.answer, None);
+        assert!(tabbed.clear_focused, "Tab moves to Clear queue");
+        assert_eq!(
+            clear_question_frame(&ctx, vec![key(egui::Key::Enter)]).answer,
+            Some(QueueClearAnswer::Clear)
+        );
+
+        // Tab past the last button comes back round to Cancel.
+        let ctx = egui::Context::default();
+        clear_question_frame(&ctx, vec![]);
+        clear_question_frame(&ctx, vec![key(egui::Key::Tab)]);
+        clear_question_frame(&ctx, vec![key(egui::Key::Tab)]);
+        let back = clear_question_frame(&ctx, vec![]);
+        assert!(back.cancel_focused, "the focus stays in the question");
+        assert_eq!(back.answer, None);
+
+        // Shift+Tab from Cancel goes round to Clear queue; the arrows pick a
+        // side; and in no frame does the focus sit on the page beneath.
+        let ctx = egui::Context::default();
+        clear_question_frame(&ctx, vec![]);
+        let shift_tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        };
+        for (events, on_clear) in [
+            (vec![shift_tab.clone()], true),
+            (vec![], true),
+            (vec![shift_tab], false),
+            (vec![key(egui::Key::ArrowRight)], true),
+            (vec![key(egui::Key::ArrowDown)], true),
+            (vec![key(egui::Key::ArrowLeft)], false),
+            (vec![key(egui::Key::Tab)], true),
+            (vec![key(egui::Key::Tab)], false),
+            (vec![], false),
+        ] {
+            let shown = clear_question_frame(&ctx, events);
+            assert_eq!(shown.answer, None);
+            assert_eq!(
+                (shown.cancel_focused, shown.clear_focused),
+                (!on_clear, on_clear),
+                "the focus is on exactly one of the question's buttons"
+            );
+        }
     }
 }

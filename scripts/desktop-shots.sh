@@ -57,7 +57,7 @@ shift
 
 # Every shot: scene, optionally @WxH. 1440x900 is the window's default size,
 # 900x600 its smallest.
-WIDE="discover discover-idle search search-results for-you quick-pick queue library album artist remote-album remote-artist row-menu playlists account settings about signed-out"
+WIDE="discover discover-idle search search-results for-you quick-pick queue queue-clear-confirm library album artist remote-album remote-artist row-menu playlists account settings about signed-out"
 NARROW="discover search-results for-you queue library album artist account"
 
 shots() {
