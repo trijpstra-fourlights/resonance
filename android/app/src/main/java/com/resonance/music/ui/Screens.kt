@@ -498,12 +498,18 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             Spacer(Modifier.height(ForYouSectionGap))
             SectionLabel(FOR_YOU_SECTIONS[0], Modifier.asHeading())
             Spacer(Modifier.height(4.dp))
+            // What the wheel is, not how to work it: the gestures are the
+            // wheel's own one-line hint now (AlbumDial's DIAL_SHORT_HINT, with
+            // the full text behind its Details), so this caption no longer
+            // says them a second time above it (dial UX round of 2026-12-15).
+            // It counts what is really on the wheel (dialCaption): its first
+            // wording said "five" over an empty wheel too.
+            val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
             Text(
-                "the dial · hold a finger down and move to pick · Replace suggestion swaps one out",
+                dialCaption(onWheel.size),
                 color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
             )
             Spacer(Modifier.height(10.dp))
-            val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
             if (onWheel.isEmpty()) {
                 EmptyState(
                     icon = Icons.Filled.Album,
