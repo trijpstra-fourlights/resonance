@@ -133,6 +133,21 @@ object ScreenshotHarness {
         }
     }
 
+    /** Run the main looper for [forMs] of wall time, idling it again as work
+     *  arrives from other threads (Media3's, the player's) — for a check that
+     *  something did *not* happen. [idleUntil] with a condition that already
+     *  holds returns at once without idling, so it cannot do this. Robolectric's
+     *  clock is not advanced: only work already due runs. */
+    fun drainMainLooper(forMs: Long = 100) {
+        val deadline = System.currentTimeMillis() + forMs
+        val main = shadowOf(Looper.getMainLooper())
+        do {
+            main.idle()
+            Thread.sleep(5)
+        } while (System.currentTimeMillis() < deadline)
+        main.idle()
+    }
+
     /** A model on the sample library: not signed in, so the repository loads
      *  the invented demo catalogue (`assets/sample_catalog.json`). Returns once
      *  that load has landed on the main thread. */

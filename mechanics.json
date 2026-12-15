@@ -833,7 +833,7 @@
    "value": 400,
    "unit": "files",
    "estimated": true,
-   "note": "ui::CoverCache DISK_CAP (Android) — the same one-fetch-ever disk layer the desktop build keeps in $XDG_CACHE_HOME/resonance/covers, rooted at the app's cacheDir/covers and keyed by the URL's md5. The desktop caps at 512; the phone is given 400 to stay inside a small cacheDir."
+   "note": "data::CoverFiles DISK_CAP (Android; the disk layer ui::CoverCache reads, and since the car's covers also play::CoverProvider and play::CoverBitmapLoader) — the same one-fetch-ever disk layer the desktop build keeps in $XDG_CACHE_HOME/resonance/covers, rooted at the app's cacheDir/covers and keyed by the URL's md5. The desktop caps at 512; the phone is given 400 to stay inside a small cacheDir."
   },
   {
    "name": "windows build target",
@@ -2470,6 +2470,14 @@
    "unit": "ms",
    "estimated": true,
    "note": "android play/PlaybackService.kt SNAPSHOT_MS — how often the playing item's furthest heard position and duration are read, so the outcome of the item the player leaves is known (onMediaItemTransition arrives after the player moved on); a second is finer than any classify_listen boundary (SKIP_EARLY_S = 30). This rebuild's own choice. the report of 2026-12-14 (\"as few skips as possible, and the taste playlists played as often as possible\"); MECHANICS.md §71"
+  },
+  {
+   "name": "car jump back and forward step (phone)",
+   "group": "playback",
+   "value": 10000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android play/PlaybackService.kt SEEK_STEP_MS — how far one jump back or forward goes, from the car's two jump buttons (SEEK_BACK_COMMAND / SEEK_FORWARD_COMMAND) and a headset's; the player's defaults were 5 s back and 15 s forward. Ten seconds is the size the person names them by. This rebuild's own choice. the person's report of 2026-12-15 (\"In Android Auto I can only do play/pause and +10 / -10 seconds. Not to the next or previous track.\"). A headset's, steering wheel's or car stereo's KEYCODE_MEDIA_REWIND / KEYCODE_MEDIA_FAST_FORWARD takes the same step through LibraryCallback.onMediaButtonEvent, since Media3 1.4.1 runs media keys as the media notification controller, which no longer holds COMMAND_SEEK_BACK / _FORWARD (systemPlayerCommands). MECHANICS.md §73"
   },
   {
    "name": "update check interval (phone)",
