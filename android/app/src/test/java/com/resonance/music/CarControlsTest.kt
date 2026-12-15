@@ -71,7 +71,7 @@ class CarControlsTest {
         // no cover is ever fetched from Qobuz here (`CoverBitmapLoader`,
         // `CoverCache`, `CoverProvider` all download through this)
         CoverFiles.resetForTest()
-        CoverFiles.fetcher = { null }
+        CoverFiles.fetcher = { _, _ -> null }
         service = ScreenshotHarness.bindPlaybackService(app)
         model = ScreenshotHarness.newModel(app)
         ScreenshotHarness.idleUntil("the player to connect") { model.playback.connected }

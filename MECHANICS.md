@@ -4069,7 +4069,14 @@ address to the car unchanged, so the car tree's `https` covers were never drawn.
 and the session's bitmap loader (`play/CoverBitmapLoader.kt`) loads the playing item's cover from
 them for the now-playing screen. The provider serves only `https://static.qobuz.com/images/…`
 JPEG, PNG and WebP files and refuses writes. A queue started in the car keeps the web address in
-its rows, which is what `ui::CoverCache` loads.
+its rows, which is what `ui::CoverCache` loads. Since the verifier's findings of 2026-12-15, the
+provider downloads a cover only for the car's own hosts (`CoverProvider.CAR_HOSTS`, by
+`getCallingPackage()`: `com.google.android.projection.gearhead`, `com.android.car.media`,
+`com.android.car.carlauncher`, the names Media3 1.4.1's `MediaSessionImpl` uses for the car) and
+answers any other app only from covers already on disk, so no app can fill the 400-file cache or
+time which covers are there; and the car's downloads (the provider and `CoverBitmapLoader`) follow
+no redirect (`CoverFiles.fetch(followRedirects = false)`), so a checked Qobuz address cannot lead
+anywhere else. The phone's own screens still follow one, as before.
 
 ### 45.2 The album shelf — ported from the desktop, not re-invented
 

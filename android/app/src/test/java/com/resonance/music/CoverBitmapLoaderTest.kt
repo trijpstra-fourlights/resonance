@@ -64,7 +64,7 @@ class CoverBitmapLoaderTest {
         app = RuntimeEnvironment.getApplication()
         CoverFiles.resetForTest()
         CoverFiles.init(app)
-        CoverFiles.fetcher = { downloads++; null }
+        CoverFiles.fetcher = { _, _ -> downloads++; null }
     }
 
     @After
@@ -85,10 +85,14 @@ class CoverBitmapLoaderTest {
     @Test
     fun aCoverNotOnDiskIsDownloadedIntoTheSharedCache() {
         val bytes = png(6)
-        CoverFiles.fetcher = { downloads++; bytes }
+        val follows = ArrayList<Boolean>()
+        CoverFiles.fetcher = { _, followRedirects -> downloads++; follows += followRedirects; bytes }
 
         assertEquals(6, loader.loadBitmap(Uri.parse(cover)).get().width)
         assertEquals(1, downloads)
+        // the address was checked to be a Qobuz cover; a redirect would lead
+        // the download somewhere that check never saw
+        assertEquals("a redirect is not followed", listOf(false), follows)
         assertTrue("kept for the phone and the car", CoverFiles.fileFor(cover)!!.readBytes().contentEquals(bytes))
     }
 

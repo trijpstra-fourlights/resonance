@@ -42,7 +42,8 @@ class CoverBitmapLoader(
         if (file != null && file.isFile) {
             BitmapFactory.decodeFile(file.absolutePath)?.let { return it }
         }
-        val bytes = CoverFiles.fetch(cover) ?: throw IOException("cover could not be fetched")
+        // checked to be a Qobuz cover above: a redirect is not followed away
+        val bytes = CoverFiles.fetch(cover, followRedirects = false) ?: throw IOException("cover could not be fetched")
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: throw IOException("not an image")
         if (file != null) CoverFiles.write(file, bytes)

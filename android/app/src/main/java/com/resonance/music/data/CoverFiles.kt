@@ -32,6 +32,14 @@ object CoverFiles {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /** The same client, made to stop at a redirect rather than follow it
+     *  (OkHttp follows one by default, `https` to `http` included): the
+     *  car's covers, whose address was checked before it was asked for. */
+    private val httpNoRedirects = http.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     @Volatile private var dir: File? = null
 
     /** Called from the activity and from the cover provider; safe to call
@@ -56,21 +64,30 @@ object CoverFiles {
         return File(d, "$name.img")
     }
 
-    /** Downloads one cover; null when it cannot be had or is too big. A
-     *  test stands its own download in here, so no test reaches Qobuz. */
+    /** Downloads one cover (the address, and whether a redirect may be
+     *  followed); null when it cannot be had or is too big. A test stands
+     *  its own download in here, so no test reaches Qobuz. */
     @Volatile
     @VisibleForTesting
-    var fetcher: (String) -> ByteArray? = ::download
+    var fetcher: (String, Boolean) -> ByteArray? = ::download
 
-    fun fetch(url: String): ByteArray? = fetcher(url)
+    /**
+     * Downloads one cover. The phone's own screens ([followRedirects] true)
+     * load whatever image address Qobuz handed them and follow a redirect, as
+     * they always have. The car's covers (`play/CoverProvider`,
+     * `play/CoverBitmapLoader`) pass false: their address was checked to be a
+     * Qobuz cover before anything was asked, and a redirect would lead the
+     * download somewhere that check never saw.
+     */
+    fun fetch(url: String, followRedirects: Boolean = true): ByteArray? = fetcher(url, followRedirects)
 
-    private fun download(url: String): ByteArray? = try {
+    private fun download(url: String, followRedirects: Boolean): ByteArray? = try {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "Resonance/1.0 (Android)")
             .get()
             .build()
-        http.newCall(request).execute().use { response ->
+        (if (followRedirects) http else httpNoRedirects).newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 null
             } else {

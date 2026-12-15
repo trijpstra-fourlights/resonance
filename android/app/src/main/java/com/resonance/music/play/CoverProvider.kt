@@ -40,7 +40,21 @@ import java.net.URI
  *   naming a `.jpg`, `.jpeg`, `.png` or `.webp` file;
  * - and what comes back must start like a JPEG, PNG or WebP file, or it is
  *   neither served nor kept.
- * It is not a way to reach any other address, nor any other file.
+ * The download follows no redirect (`CoverFiles.fetch(followRedirects =
+ * false)`), so it is not a way to reach any other address, nor any other
+ * file.
+ *
+ * **Who may have a cover downloaded.** Only the car's own hosts
+ * ([CAR_HOSTS], by `getCallingPackage()`): Android Auto on the phone, and
+ * Android Automotive's media app and launcher — the packages Media3 1.4.1
+ * itself treats as the car (`MediaSessionImpl.isAutoCompanionController` /
+ * `isAutomotiveController`). Any other caller is answered only from covers
+ * already on disk. Otherwise any installed app could have the provider fetch
+ * covers on the person's behalf, pushing their own covers out of the
+ * 400-file cache, and could tell from how long an answer took which covers
+ * were there already (the verifier's finding of 2026-12-15). A cover a car's
+ * host never asked for is still on disk once the phone's screens or the
+ * now-playing art (`CoverBitmapLoader`) have loaded it.
  */
 class CoverProvider : ContentProvider() {
 
@@ -64,9 +78,12 @@ class CoverProvider : ContentProvider() {
         if (file.isFile && looksLikeAnImage(head(file))) {
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
+        // Only a car's host has a cover fetched for it (see the class doc).
+        if (callingPackage !in CAR_HOSTS) throw FileNotFoundException("cover not on disk")
         // The first ask: download it here, on the caller's binder thread,
         // while the car draws its placeholder.
-        val bytes = CoverFiles.fetch(url) ?: throw FileNotFoundException("cover could not be fetched")
+        val bytes = CoverFiles.fetch(url, followRedirects = false)
+            ?: throw FileNotFoundException("cover could not be fetched")
         if (bytes.size > CoverFiles.MAX_BYTES || !looksLikeAnImage(bytes)) {
             throw FileNotFoundException("not an image")
         }
@@ -121,6 +138,19 @@ class CoverProvider : ContentProvider() {
          *  `image` objects `QobuzApi.coverUrl` reads). */
         val COVER_HOSTS = setOf("static.qobuz.com")
 
+        /** The car's hosts that may have a cover downloaded: Android Auto
+         *  (`com.google.android.projection.gearhead`), and Android
+         *  Automotive's media app (`com.android.car.media`) and launcher
+         *  (`com.android.car.carlauncher`). These are Media3 1.4.1's own
+         *  names for the car (`MediaSessionImpl.ANDROID_AUTO_PACKAGE_NAME`,
+         *  `ANDROID_AUTOMOTIVE_MEDIA_PACKAGE_NAME`,
+         *  `ANDROID_AUTOMOTIVE_LAUNCHER_PACKAGE_NAME`). */
+        val CAR_HOSTS = setOf(
+            "com.google.android.projection.gearhead",
+            "com.android.car.media",
+            "com.android.car.carlauncher",
+        )
+
         private const val COVER_PATH = "cover"
         private const val URL_PARAM = "u"
         private const val AUTHORITY_SUFFIX = ".covers"
@@ -158,13 +188,17 @@ class CoverProvider : ContentProvider() {
         /** [url] when it is an `https` Qobuz image address this provider
          *  serves (see the class doc), else null. */
         fun webCover(url: String?): String? {
-            if (url.isNullOrBlank()) return null
+            // Each check below refuses at least one address no other check
+            // does (`CoverProviderTest.onlyAQobuzCoverIsEverServed`, each
+            // loosened in turn and seen failing). An empty address has no
+            // scheme, and an opaque one ("https:x") no host, so the scheme
+            // and host checks refuse those.
             val parsed = try {
-                URI(url)
+                URI(url ?: return null)
             } catch (e: Exception) {
                 return null
             }
-            if (parsed.scheme != "https" || parsed.isOpaque) return null
+            if (parsed.scheme != "https") return null
             if (parsed.rawUserInfo != null || parsed.port != -1) return null
             if (parsed.rawQuery != null || parsed.rawFragment != null) return null
             val host = parsed.host?.lowercase() ?: return null
