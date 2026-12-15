@@ -58,4 +58,29 @@ if sh "$HERE/apk-signer-check.sh" "$tmp/missing.apk" "$tmp/right.keystore" >/dev
     fail "a missing APK was accepted"
 fi
 
+# An APK with no JAR signature (v2 only, as AGP writes once minSdk is 24 or
+# more): keytool reads nothing, so the check must read it with apksigner. Only
+# when an Android SDK with build-tools is at hand.
+apksigner=$(ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+if [ -n "$apksigner" ]; then
+    zipalign=$(dirname "$apksigner")/zipalign
+    aapt2=$(dirname "$apksigner")/aapt2
+    platform=$(ls -d "$ANDROID_HOME"/platforms/android-* 2>/dev/null | sort -V | tail -n 1)
+    mkdir "$tmp/v2"
+    printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="x.y"/>\n' > "$tmp/v2/AndroidManifest.xml"
+    "$aapt2" link -o "$tmp/v2/unsigned.apk" --manifest "$tmp/v2/AndroidManifest.xml" -I "$platform/android.jar" --min-sdk-version 24 >/dev/null 2>&1 \
+        || fail "aapt2 could not make a stand-in APK"
+    "$zipalign" -f 4 "$tmp/v2/unsigned.apk" "$tmp/v2/aligned.apk" >/dev/null || fail "zipalign failed"
+    "$apksigner" sign --ks "$tmp/right.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
+        --key-pass pass:android --min-sdk-version 24 --v1-signing-enabled false \
+        --out "$tmp/v2/v2only.apk" "$tmp/v2/aligned.apk" >/dev/null 2>&1 || fail "apksigner sign failed"
+    sh "$HERE/apk-signer-check.sh" "$tmp/v2/v2only.apk" "$tmp/right.keystore" >/dev/null \
+        || fail "a v2-only APK signed with the keystore's key was refused"
+    if sh "$HERE/apk-signer-check.sh" "$tmp/v2/v2only.apk" "$tmp/other.keystore" >/dev/null 2>&1; then
+        fail "a v2-only APK signed with another key was accepted"
+    fi
+else
+    echo "test-apk-signer-check: no Android build-tools under ANDROID_HOME; the v2-only case is not checked"
+fi
+
 echo "test-apk-signer-check: ok"

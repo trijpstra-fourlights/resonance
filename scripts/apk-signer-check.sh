@@ -15,8 +15,10 @@
 # The keystore is the Android debug one: alias androiddebugkey, store and key
 # password "android". The APK's certificate is read with
 # `keytool -printcert -jarfile` (its JAR signature: the phone's minSdk is 23,
-# below 24, so AGP writes one beside the v2 signature). Both SHA-256
-# fingerprints are printed; certificate fingerprints are public.
+# below 24, so AGP writes one beside the v2 signature); an APK with no JAR
+# signature (minSdk 24 or more) is read with the Android SDK's `apksigner`
+# instead, from PATH or the newest build-tools under ANDROID_HOME. Both
+# SHA-256 fingerprints are printed; certificate fingerprints are public.
 #
 # Needs a JDK's keytool on PATH or under JAVA_HOME. Tested by
 # scripts/test-apk-signer-check.sh.
@@ -48,6 +50,14 @@ if [ -z "$want" ]; then
 fi
 
 got=$(keytool -printcert -jarfile "$apk" 2>/dev/null | sha256_of)
+if [ -z "$got" ]; then
+    # no JAR signature: the v2/v3 block, through apksigner, first signer
+    apksigner=$(command -v apksigner 2>/dev/null || ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+    if [ -n "$apksigner" ]; then
+        got=$("$apksigner" verify --print-certs "$apk" 2>/dev/null \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr 'a-f' 'A-F')
+    fi
+fi
 if [ -z "$got" ]; then
     echo "apk-signer-check: no signing certificate could be read from $apk" >&2
     exit 1
