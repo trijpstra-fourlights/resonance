@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -171,6 +172,16 @@ class ForYouScreenTest {
         compose.onNodeWithText("Nothing on the wheel yet", substring = true).assertIsDisplayed()
         compose.onNodeWithText("New from Qobuz").assertIsDisplayed().assertHasClickAction().performClick()
         assertEquals("Sign in first — discovery pulls new releases from Qobuz.", model.notice)
+    }
+
+    /** The caption over an empty wheel claims no five (DialCaptionTest has the
+     *  counts): the dial UX round of 2026-12-15 said "five releases picked for
+     *  you" right above "Nothing on the wheel yet". */
+    @Test
+    fun theEmptyWheelsCaptionClaimsNoFive() {
+        compose.onNodeWithText("the dial · up to five releases picked for you").assertIsDisplayed()
+        compose.onNodeWithText("five releases picked for you", substring = true, useUnmergedTree = true)
+            .assertTextEquals("the dial · up to five releases picked for you")
     }
 
     @Test

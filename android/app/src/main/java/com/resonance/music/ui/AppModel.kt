@@ -23,6 +23,7 @@ import com.resonance.music.search.ResultsPage
 import com.resonance.music.search.SearchResults
 import com.resonance.music.search.libraryRows
 import com.resonance.music.search.rankQuery
+import com.resonance.music.taste.ALBUM_DIAL_SIZE
 import com.resonance.music.taste.AlbumSuggestion
 import com.resonance.music.taste.ffi.SearchThrottle
 import com.resonance.music.taste.ffi.searchConstants
@@ -112,6 +113,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var busy by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
+    /** The action offered with [notice], if any — see [NoticeAction]. */
+    var noticeAction by mutableStateOf<NoticeAction?>(null)
 
     var signInUrl by mutableStateOf<String?>(null)
     var signInError by mutableStateOf<String?>(null)
@@ -695,14 +698,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** A sleeve pushed off the wheel. The release is remembered as waved away
      *  and the shelves are ranked again without it, so a fresh suggestion takes
      *  its place; its artist and genre drop with it, so the wheel learns rather
-     *  than merely forgetting one card. */
+     *  than merely forgetting one card.
+     *
+     *  The notice it leaves says what happened ([replacedNotice]) and carries
+     *  **Undo** ([unWaveAway]): one mis-tap on Replace suggestion used to throw
+     *  a record away for good and lower its artist and genre with it, while
+     *  the undo below had no caller. Added in the dial UX round of 2026-12-15. */
     fun waveAway(album: AlbumSuggestion) {
+        val before = repo.albumShelf().map { it.albumKey }
         repo.dismissAlbum(album.albumKey)
-        notice = "“${album.title}” waved away — another suggestion takes its place."
+        val after = repo.albumShelf().map { it.albumKey }
+        val said = replacedNotice(album.title, album.albumKey, before, after)
+        notice = said
+        noticeAction = NoticeAction(said, "Undo") { unWaveAway(album) }
         bump()
     }
 
-    /** Put a waved-away release back on the wheel, for a swipe not meant. */
+    /** Put a waved-away release back on the wheel, for a tap not meant — the
+     *  replace notice's Undo. */
     fun unWaveAway(album: AlbumSuggestion) {
         repo.restoreAlbum(album.albumKey)
         notice = "“${album.title}” is back on the wheel."
@@ -1021,3 +1034,40 @@ fun AppModel.displayName(): String =
     repo.store.displayName.ifBlank { repo.store.userId.ifBlank { "" } }
 
 fun qobuzApiFor(repo: Repository): QobuzApi? = repo.api()
+
+/**
+ * The one action a notice can carry, drawn as a text button inside it (Undo,
+ * after Replace suggestion). It belongs to the [notice] text it was made with:
+ * the shell shows it only while that exact notice is up, so any later notice —
+ * every other `notice = …` in this model — drops it without having to know it
+ * exists, and a dismissed or timed-out notice takes it away with it.
+ */
+class NoticeAction(val notice: String, val label: String, val run: () -> Unit)
+
+/**
+ * What the notice says after Replace suggestion on [title] (album [key]), from
+ * the album shelf's keys [before] and [after] the shelf was ranked again.
+ *
+ * It used to be "“X” waved away — another suggestion takes its place" every
+ * time. Both halves were wrong: "waved away" named the swipe-off gesture that
+ * went on 2026-11-13 (FEATURES.md row 40), and when the shelf had nothing left
+ * to offer nothing took the record's place — the wheel simply had one record
+ * fewer. So it says the button's own word, and which of the two happened *where
+ * the record was shown*: something took its place when a record is now shown
+ * there that was not before — on the wheel (the top [ALBUM_DIAL_SIZE] of the
+ * shelf; `Screens.kt` hands the wheel `albumPicks.take(ALBUM_DIAL_SIZE)`) for a
+ * record that was on it, where the next release on the shelf moving up counts,
+ * as that is what the person sees; on the whole shelf for a card further down.
+ * An empty shelf (the sample library ranks no whole release) has nothing to
+ * offer, and says so.
+ *
+ * Added in the dial UX round of 2026-12-15 (Thomas: "improve it as such; its UX
+ * is not very good at the moment"), with the Undo the notice now carries.
+ */
+internal fun replacedNotice(title: String, key: Int, before: List<Int>, after: List<Int>): String {
+    val window = if (key in before.take(ALBUM_DIAL_SIZE)) ALBUM_DIAL_SIZE else Int.MAX_VALUE
+    val wasShown = before.take(window).toSet()
+    val filled = after.take(window).any { it !in wasShown }
+    return if (filled) "“$title” replaced — another suggestion takes its place"
+    else "“$title” replaced — no other suggestion yet"
+}
