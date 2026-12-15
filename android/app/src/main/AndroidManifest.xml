@@ -65,7 +65,8 @@
         <!-- Covers a car can load (play/CoverProvider.kt): Android Auto draws a
              browse item's artwork only from a content:// address. Exported,
              because the car's host is another app; read-only, and it serves
-             Qobuz cover images and nothing else. -->
+             Qobuz cover images to the car's hosts (CoverProvider.CAR_HOSTS)
+             and nothing to anyone else. -->
         <provider
             android:name=".play.CoverProvider"
             android:authorities="${applicationId}.covers"

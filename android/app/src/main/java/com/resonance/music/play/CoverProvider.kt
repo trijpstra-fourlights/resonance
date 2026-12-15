@@ -44,17 +44,24 @@ import java.net.URI
  * false)`), so it is not a way to reach any other address, nor any other
  * file.
  *
- * **Who may have a cover downloaded.** Only the car's own hosts
- * ([CAR_HOSTS], by `getCallingPackage()`): Android Auto on the phone, and
- * Android Automotive's media app and launcher — the packages Media3 1.4.1
- * itself treats as the car (`MediaSessionImpl.isAutoCompanionController` /
- * `isAutomotiveController`). Any other caller is answered only from covers
- * already on disk. Otherwise any installed app could have the provider fetch
+ * **Who is answered.** Only the car's own hosts ([CAR_HOSTS], by
+ * `getCallingPackage()`): Android Auto on the phone, and Android
+ * Automotive's media app and launcher — the packages Media3 1.4.1 itself
+ * treats as the car (`MediaSessionImpl.isAutoCompanionController` /
+ * `isAutomotiveController`). Any other caller, this app included, is refused
+ * before the cache is looked at: `openFile` throws the same
+ * `SecurityException` whether the cover is on disk or not, `getType`
+ * answers null and `query` answers no one. Nothing else in the app reads
+ * through the provider: the phone's screens and the now-playing art
+ * (`CoverBitmapLoader`) read `CoverFiles` directly, and a queue row keeps the
+ * web address. Otherwise any installed app could have the provider fetch
  * covers on the person's behalf, pushing their own covers out of the
- * 400-file cache, and could tell from how long an answer took which covers
- * were there already (the verifier's finding of 2026-12-15). A cover a car's
- * host never asked for is still on disk once the phone's screens or the
- * now-playing art (`CoverBitmapLoader`) have loaded it.
+ * 400-file cache; could tell from how long an answer took which covers were
+ * there already; and, with a cover on disk served to anyone, could simply
+ * ask which Qobuz covers (public, predictable per release) were cached, and
+ * so which releases the person had browsed or played (the verifier's
+ * findings of 2026-12-15). A cover a car's host never asked for is still on
+ * disk for it once the phone's screens or the now-playing art have loaded it.
  */
 class CoverProvider : ContentProvider() {
 
@@ -65,21 +72,29 @@ class CoverProvider : ContentProvider() {
         return true
     }
 
+    /** A car's host only (see the class doc). A typed open from the car
+     *  (`openTypedAssetFile` for an image type) asks this within the car's
+     *  own call, so the caller is the car's host there; so is a direct
+     *  `ContentResolver.getType` on Android 15 (`ContentProvider.Transport`
+     *  sets the calling package first, read from Robolectric's android-all
+     *  15). */
     override fun getType(uri: Uri): String? {
+        if (!calledByTheCar()) return null
         val url = coverOf(uri) ?: return null
         return mimeOf(url)
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         if (mode != "r") throw SecurityException("covers are read-only")
+        // Only a car's host is answered (see the class doc), before the cache
+        // is looked at, so the refusal is the same whether the cover is there.
+        if (!calledByTheCar()) throw SecurityException("covers are only served to the car")
         val url = coverOf(uri) ?: throw FileNotFoundException("not a cover this app serves: $uri")
         context?.let { CoverFiles.init(it) }
         val file = CoverFiles.fileFor(url) ?: throw FileNotFoundException("no cover cache")
         if (file.isFile && looksLikeAnImage(head(file))) {
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
-        // Only a car's host has a cover fetched for it (see the class doc).
-        if (callingPackage !in CAR_HOSTS) throw FileNotFoundException("cover not on disk")
         // The first ask: download it here, on the caller's binder thread,
         // while the car draws its placeholder.
         val bytes = CoverFiles.fetch(url, followRedirects = false)
@@ -103,7 +118,7 @@ class CoverProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
         sortOrder: String?
-    ): Cursor? = null
+    ): Cursor? = null // to everyone: a cover is only ever opened as a file
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? =
         throw UnsupportedOperationException("covers are read-only")
@@ -113,6 +128,9 @@ class CoverProvider : ContentProvider() {
 
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
         throw UnsupportedOperationException("covers are read-only")
+
+    /** Whether the app asking is one of the car's hosts ([CAR_HOSTS]). */
+    private fun calledByTheCar(): Boolean = callingPackage in CAR_HOSTS
 
     /** The cover address one of this provider's own addresses names, or null
      *  when [uri] is not one it serves. */

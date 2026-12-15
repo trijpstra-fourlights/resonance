@@ -4064,7 +4064,9 @@ not something read out of the DEX.
 `content://` or `android.resource://` address, and Media3 1.4.1 passes a browse item's artwork
 address to the car unchanged, so the car tree's `https` covers were never drawn. The disk layer
 (the md5-named files, `DISK_CAP`, `MAX_BYTES` and the download) moved out of `ui/Covers.kt` into
-`data/CoverFiles.kt`, unchanged, so that a read-only, exported `play/CoverProvider.kt`
+`data/CoverFiles.kt`, with the same file names, cap and size limit (the download gained a variant
+that follows no redirect, below, and a write now makes its folder first), so that a read-only,
+exported `play/CoverProvider.kt`
 (`content://com.resonance.music.covers/cover?u=<https cover>`) can serve the same files to the car,
 and the session's bitmap loader (`play/CoverBitmapLoader.kt`) loads the playing item's cover from
 them for the now-playing screen. The provider serves only `https://static.qobuz.com/images/…`
@@ -4072,9 +4074,14 @@ JPEG, PNG and WebP files and refuses writes. A queue started in the car keeps th
 its rows, which is what `ui::CoverCache` loads. Since the verifier's findings of 2026-12-15, the
 provider downloads a cover only for the car's own hosts (`CoverProvider.CAR_HOSTS`, by
 `getCallingPackage()`: `com.google.android.projection.gearhead`, `com.android.car.media`,
-`com.android.car.carlauncher`, the names Media3 1.4.1's `MediaSessionImpl` uses for the car) and
-answers any other app only from covers already on disk, so no app can fill the 400-file cache or
-time which covers are there; and the car's downloads (the provider and `CoverBitmapLoader`) follow
+`com.android.car.carlauncher`, the names Media3 1.4.1's `MediaSessionImpl` uses for the car).
+Since a second finding that day it answers only those hosts at all: any other app, this one
+included, is refused before the cache is looked at (`openFile` throws the same `SecurityException`
+whether the cover is on disk or not, `getType` answers null, `query` answers no one), so no app can
+fill the 400-file cache, time which covers are there, or simply ask whether a cover (public and
+predictable per release) is cached and so learn which releases the person browsed or played.
+Nothing in the app reads through the provider: the phone's screens and `CoverBitmapLoader` read
+`CoverFiles` directly. The car's downloads (the provider and `CoverBitmapLoader`) follow
 no redirect (`CoverFiles.fetch(followRedirects = false)`), so a checked Qobuz address cannot lead
 anywhere else. The phone's own screens still follow one, as before.
 

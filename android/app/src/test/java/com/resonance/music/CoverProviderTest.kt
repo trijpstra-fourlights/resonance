@@ -182,24 +182,48 @@ class CoverProviderTest {
         assertEquals("nothing was downloaded for an address it refuses", 0, downloads)
     }
 
+    /** What [provider] answers [caller] for [uri]: the file's bytes, or the
+     *  kind of refusal and its message. */
+    private fun answerTo(caller: String?, uri: Uri): String {
+        provider.calledBy(caller)
+        return try {
+            "served " + read(provider.openFile(uri, "r")!!).toList()
+        } catch (e: Exception) {
+            "refused ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
     @Test
-    fun anotherAppGetsOnlyCoversAlreadyOnDisk() {
-        // The verifier's finding of 2026-12-15: any app could have the
+    fun anotherAppLearnsNothingAboutTheCache() {
+        // The verifier's findings of 2026-12-15. First: any app could have the
         // provider download covers, pushing the person's own out of the
         // 400-file cache, and tell from the time it took which were there.
-        // Only a car's host has a cover downloaded; anyone else is answered
-        // from disk or not at all.
+        // Then: a cover already on disk was still served to any app, so the
+        // answer itself said which covers (which releases the person had
+        // browsed or played) were cached. Only a car's host is answered at
+        // all; anyone else gets the same refusal, cover cached or not.
         downloadsGive(jpeg)
         val onDisk = "https://static.qobuz.com/images/covers/aa/aa/aaaa_600.jpg"
         CoverFiles.fileFor(onDisk)!!.writeBytes(jpeg)
+        val cached = CoverProvider.uriFor(app, onDisk)!!
+        val notCached = CoverProvider.uriFor(app, cover)!!
 
-        for (caller in listOf("com.example.snoop", null)) {
-            provider.calledBy(caller)
-            assertTrue("$caller had a cover downloaded", refused(CoverProvider.uriFor(app, cover)!!))
-            assertArrayEquals(jpeg, read(provider.openFile(CoverProvider.uriFor(app, onDisk)!!, "r")!!))
+        for (caller in listOf("com.example.snoop", app.packageName, null)) {
+            val answer = answerTo(caller, cached)
+            assertTrue("$caller was served a cover on disk: $answer", answer.startsWith("refused"))
+            assertEquals("$caller can tell a cached cover from one that is not", answer, answerTo(caller, notCached))
+            for (uri in listOf(cached, notCached)) {
+                assertNull("$caller was told a type for $uri", provider.getType(uri))
+                assertNull("$caller was answered a query for $uri", provider.query(uri, null, null, null, null))
+            }
         }
         assertEquals(0, downloads)
         assertFalse("nothing was kept", CoverFiles.fileFor(cover)!!.exists())
+        assertArrayEquals("the cover on disk is left as it was", jpeg, CoverFiles.fileFor(onDisk)!!.readBytes())
+
+        // and the car's host is still served the very same cover
+        assertEquals("served " + jpeg.toList(), answerTo(ANDROID_AUTO, cached))
+        assertEquals("image/jpeg", provider.getType(cached))
     }
 
     @Test
