@@ -120,7 +120,7 @@ class CarControlsTest {
 
         phone.setMediaItem(tracks[1])
         ScreenshotHarness.idleUntil("the phone's track to be queued") { phone.mediaItemCount > 0 }
-        repeat(20) { ScreenshotHarness.idleUntil("a moment") { true }; Thread.sleep(5) }
+        ScreenshotHarness.drainMainLooper()
 
         assertEquals(1, phone.mediaItemCount)
     }
@@ -291,6 +291,38 @@ class CarControlsTest {
         return seekable
     }
 
+    /**
+     * The session's player, wrapped so that it does *not* offer the two jumps
+     * — a track that cannot be sought in — whatever Robolectric's player would
+     * say, and counting every jump asked of it. Every other call goes through
+     * to the service's own player.
+     */
+    private class UnseekablePlayer(player: Player) : ForwardingPlayer(player) {
+        var jumpsAsked = 0
+        private val jumps = listOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
+
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands().buildUpon().removeAll(*jumps.toIntArray()).build()
+
+        override fun isCommandAvailable(command: Int): Boolean =
+            command !in jumps && super.isCommandAvailable(command)
+
+        override fun seekBack() { jumpsAsked++; super.seekBack() }
+        override fun seekForward() { jumpsAsked++; super.seekForward() }
+    }
+
+    private fun unseekableSessionPlayer(): UnseekablePlayer {
+        val session = service!!.get().sessions.first()
+        return UnseekablePlayer(session.player).also { session.player = it }
+    }
+
+    /** The service's own `MediaSession.Callback` (`LibraryCallback`), as
+     *  Media3 holds it (`MediaSessionImpl.callback`). */
+    private fun sessionCallback(session: MediaSession): MediaSession.Callback {
+        val impl = MediaSession::class.java.getDeclaredField("impl").apply { isAccessible = true }.get(session)!!
+        return impl.javaClass.getDeclaredField("callback").apply { isAccessible = true }.get(impl) as MediaSession.Callback
+    }
+
     /** The car plays an album from its second track and the player has the
      *  whole album: there is a position to jump from. */
     private fun playingAnAlbumFromTheCar(player: Player) {
@@ -299,15 +331,18 @@ class CarControlsTest {
         ScreenshotHarness.idleUntil("the player to have the list") { player.mediaItemCount == album.size }
     }
 
-    /** Jumps [press] and checks the player moved by exactly one step of
-     *  [PlaybackService.SEEK_STEP_MS] in [direction] (+1 / -1): one press,
-     *  one jump, the key's release adding none. */
+    /** Puts the player [JUMP_FROM_MS] in, jumps [press] and checks the
+     *  player moved by exactly one step of [PlaybackService.SEEK_STEP_MS] in
+     *  [direction] (+1 / -1): one press, one jump, the key's release adding
+     *  none. The start is more than two steps in, so a second jump back
+     *  shows as a step too far instead of being clamped away at 0. */
     private fun assertOneJump(what: String, player: Player, direction: Int, press: () -> Unit) {
-        val before = player.currentPosition
-        val target = before + direction * PlaybackService.SEEK_STEP_MS
+        player.seekTo(JUMP_FROM_MS)
+        ScreenshotHarness.idleUntil("$what: the player at ${JUMP_FROM_MS / 1000} s") { player.currentPosition == JUMP_FROM_MS }
+        val target = JUMP_FROM_MS + direction * PlaybackService.SEEK_STEP_MS
         press()
         ScreenshotHarness.idleUntil(what) { player.currentPosition == target }
-        repeat(10) { ScreenshotHarness.idleUntil("a moment") { true } }
+        ScreenshotHarness.drainMainLooper()
         assertEquals(what, target, player.currentPosition)
     }
 
@@ -447,6 +482,43 @@ class CarControlsTest {
     }
 
     @Test
+    fun aJumpKeyThePlayerCannotOfferIsLeftToMedia3() {
+        // onMediaButtonEvent's other branch: when the player does not offer
+        // the jump, the key is not answered there (the callback returns false)
+        // and Media3 runs it as the media notification controller, which has
+        // no COMMAND_SEEK_BACK / _FORWARD and so refuses it. The player is
+        // never asked to jump and its position stays where it was.
+        val player = unseekableSessionPlayer()
+        playingAnAlbumFromTheCar(player)
+        player.seekTo(JUMP_FROM_MS)
+        ScreenshotHarness.idleUntil("the player at ${JUMP_FROM_MS / 1000} s") { player.currentPosition == JUMP_FROM_MS }
+        val session = platformSession()
+
+        session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_REWIND)
+        session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, from = BLUETOOTH)
+        pressMediaKeyThroughTheReceiver(KeyEvent.KEYCODE_MEDIA_REWIND)
+        ScreenshotHarness.drainMainLooper()
+
+        assertEquals("no jump asked of the player", 0, player.jumpsAsked)
+        assertEquals("the position did not move", JUMP_FROM_MS, player.currentPosition)
+
+        val mediaSession = service!!.get().sessions.first()
+        ScreenshotHarness.idleUntil("the media notification controller to connect") {
+            mediaSession.mediaNotificationControllerInfo != null
+        }
+        val callback = sessionCallback(mediaSession)
+        for (keyCode in listOf(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND)) {
+            val key = Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            assertFalse(
+                "key $keyCode is handed back to Media3",
+                callback.onMediaButtonEvent(mediaSession, mediaSession.mediaNotificationControllerInfo!!, key),
+            )
+        }
+        assertEquals("still no jump asked of the player", 0, player.jumpsAsked)
+    }
+
+    @Test
     fun aPlatformControllersRewindAndFastForwardStillJump() {
         // A platform `MediaController`'s transportControls.rewind() /
         // fastForward() (Android Auto's own controller here; any app's or a
@@ -548,6 +620,9 @@ class CarControlsTest {
 
         /** The Bluetooth stack, the caller of an AVRCP pass-through key. */
         const val BLUETOOTH = "com.android.bluetooth"
+
+        /** Where [assertOneJump] starts each jump from (ms). */
+        const val JUMP_FROM_MS = 30_000L
     }
 }
 

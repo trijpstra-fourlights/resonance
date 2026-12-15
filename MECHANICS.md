@@ -7940,5 +7940,13 @@ it adds, `SEEK_STEP_MS` in `android/.../play/PlaybackService.kt`, row
   `SEEK_STEP_MS`. Giving the notification controller the jumps back made them
   pass too, which shows the refusal came from that grant. The player is
   wrapped so that it offers the jumps as a loaded track does (no track loads
-  under Robolectric). Not yet tried on a real headset, steering wheel or head
+  under Robolectric). Every jump is checked from 30 s in, so a second jump
+  back cannot hide behind the clamp at 0 (a rewind key made to jump twice
+  fails both key tests; from the earlier 10 s start it passed), and the
+  check drains the main looper for 100 ms afterwards so a late second jump
+  would land before it. `aJumpKeyThePlayerCannotOfferIsLeftToMedia3` covers
+  the other branch: with a player that does not offer the jumps, the keys ask
+  no jump of it, its position stays put, and `onMediaButtonEvent` returns
+  false so Media3 runs them itself (a callback that jumps without asking the
+  player fails it). Not yet tried on a real headset, steering wheel or head
   unit.
