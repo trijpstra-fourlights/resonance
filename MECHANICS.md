@@ -4093,6 +4093,34 @@ the title/artist/year/genre/track count and *why it was picked* underneath, and 
 dragging round the ring steps through them like a click wheel. A tap inside 60% of the radius is the
 centre button, which is the only threshold in the gesture code (`r * 0.60`).
 
+**2026-12-15, the phone's dial UX round** (Thomas: *"I'd also like to use the iPod-style picker there
+(and improve it as such; its UX is not very good at the moment)"*). Nothing in the rules above
+changed — a finger may go down anywhere on the wheel, the middle included, moving picks, lifting does
+nothing, Replace suggestion is a button, the middle plays, five releases — and none of the six
+numbers `the_wheel_keeps_the_geometry_the_phone_uses` pins. What changed on the phone:
+
+- *The middle always shows the picked record*: the sleeves are drawn after the centre screen, so the
+  picked sleeve's halo (now `halfCover × 1.18 × pop`, inside the rim) and accent frame are never
+  covered; a release without a cover fills the middle with its own sleeve gradient instead of a flat
+  grey disc; the 42% scrim over the whole cover became a small round scrim behind the triangle
+  (`t × 1.9`, 45%), as the desktop draws it; the middle crosses over in 120 ms
+  (`CENTRE_CROSSFADE_MS`); unpicked sleeves are dimmed to 60%; the picked cover is loaded first.
+- *Five, whoever calls it*: `AlbumDial` takes `ALBUM_DIAL_SIZE` itself, as `src/dial.rs` does.
+- *The pick is a record, not a position* (`dialPick`): kept in saveable state, so it outlives For
+  you scrolling the wheel away; after a replace the record that came in is picked.
+- *The corners are the page's*: the two gesture detectors became one `awaitEachGesture` loop that
+  leaves a finger which goes down outside the disc to the list (it scrolls; a tap there picks
+  nothing). On the disc the gesture is as it was.
+- *Layout*: the `‹ n of 5 ›` stepper sits right under the wheel; Replace suggestion has its own row,
+  never Play's neighbour; one short hint line, the full hint behind Details; an exploratory pick's
+  reason starts "Stretch · ".
+- *TalkBack*: "n of 5: Title by Artist", double-tap plays and says so, and the wheel's actions step,
+  open and replace; the record's lines are one live region.
+- *Haptics* (`dialHaptic`): taking hold `GESTURE_START`, a step `SEGMENT_FREQUENT_TICK`, playing
+  `CONFIRM`, each with an older fallback; Open and Replace as before.
+- *Undo*: the replace notice says "replaced" and whether anything took the record's place, and
+  carries Undo (`AppModel.waveAway` → `unWaveAway`). Phone only; FEATURES.md row 40 says so.
+
 `Play album` queues the release's whole track list through the one `PlaybackService` and records the
 first track as a `SUGGESTION` play, so the taste profile learns from a release the same way it learns
 from a single pick.

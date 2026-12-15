@@ -167,8 +167,13 @@ fun AppRoot(model: AppModel) {
 
             val notice = model.notice
             if (notice != null && busyText == null) {
+                // The notice's own action (Undo after Replace suggestion), shown
+                // only while the notice it was made with is the one up — see
+                // AppModel.NoticeAction. A notice with an action stays up a
+                // little longer, so there is time to reach for it.
+                val action = model.noticeAction?.takeIf { it.notice == notice }
                 LaunchedEffect(notice) {
-                    delay(5_000)
+                    delay(if (action != null) 8_000 else 5_000)
                     if (model.notice == notice) model.notice = null
                 }
                 Toast(
@@ -180,6 +185,17 @@ fun AppRoot(model: AppModel) {
                         notice, color = Palette.text, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f).padding(vertical = 4.dp)
                     )
+                    if (action != null) {
+                        TextButton(
+                            onClick = { action.run() },
+                            modifier = Modifier.heightIn(min = MinTouchTarget)
+                        ) {
+                            Text(
+                                action.label, color = Palette.accentSoft,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { model.notice = null },
                         modifier = Modifier.size(MinTouchTarget)
