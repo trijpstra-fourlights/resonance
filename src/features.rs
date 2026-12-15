@@ -85,6 +85,23 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// builds have no platform installer, and it was asked for the phone); see
 /// `MECHANICS.md` §72. The registry now holds 41 rows: 37 every copy carries,
 /// and 4 carried by one copy on purpose.
+/// 41 → 42 on 2026-12-15: "the car skips to the next and previous track" —
+/// the person's report that day (Dutch, translated): *"In Android Auto I can
+/// only do play/pause and +10/-10 seconds. Not to the next or previous
+/// track."* A track pressed in the car now plays on into the list it was
+/// pressed in (`play/CarQueue.kt`, `PlaybackService.onSetMediaItems`); the
+/// session keeps the two places beside play for previous / next
+/// (`EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV` / `_NEXT`), and the ten-second
+/// jumps reach the dashboard once, as two buttons of the session's own with
+/// the standard ±10 icons (`SEEK_BACK_COMMAND` / `SEEK_FORWARD_COMMAND`), not
+/// also as the platform's rewind / fast-forward (`systemPlayerCommands`).
+/// A headset's, a steering wheel's or a car stereo's rewind / fast-forward
+/// key keeps its ten-second jump: Media3 runs media keys as the system's
+/// media controls, so the session answers those two keys itself first
+/// (`onMediaButtonEvent`; the verifier's finding the same day).
+/// Carried by the phone only: a desktop program has no dashboard to answer.
+/// The registry now holds 42 rows: 37 every copy carries, and 5 carried by
+/// one copy on purpose.
 /// 42 → 43: "the dial's Quick pick in the car" — the person's report of
 /// 2026-12-15 (Dutch, translated): *"I'd also like to use the iPod-style
 /// picker there (and improve it as such; its UX is not very good at the

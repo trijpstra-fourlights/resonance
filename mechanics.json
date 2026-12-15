@@ -2421,7 +2421,7 @@
    "value": 10000,
    "unit": "ms",
    "estimated": true,
-   "note": "android play/PlaybackService.kt SEEK_STEP_MS — how far one jump back or forward goes, from the car's two jump buttons (SEEK_BACK_COMMAND / SEEK_FORWARD_COMMAND) and a headset's; the player's defaults were 5 s back and 15 s forward. Ten seconds is the size the person names them by. This rebuild's own choice. the person's report of 2026-12-15 (\"In Android Auto I can only do play/pause and +10 / -10 seconds. Not to the next or previous track.\")"
+   "note": "android play/PlaybackService.kt SEEK_STEP_MS — how far one jump back or forward goes, from the car's two jump buttons (SEEK_BACK_COMMAND / SEEK_FORWARD_COMMAND) and a headset's; the player's defaults were 5 s back and 15 s forward. Ten seconds is the size the person names them by. This rebuild's own choice. the person's report of 2026-12-15 (\"In Android Auto I can only do play/pause and +10 / -10 seconds. Not to the next or previous track.\"). A headset's, steering wheel's or car stereo's KEYCODE_MEDIA_REWIND / KEYCODE_MEDIA_FAST_FORWARD takes the same step through LibraryCallback.onMediaButtonEvent, since Media3 1.4.1 runs media keys as the media notification controller, which no longer holds COMMAND_SEEK_BACK / _FORWARD (systemPlayerCommands). MECHANICS.md §73"
   },
   {
    "name": "update check interval (phone)",
