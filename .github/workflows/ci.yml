@@ -127,6 +127,37 @@ jobs:
           sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
 
+      - name: The APK signer check checks
+        run: sh scripts/test-apk-signer-check.sh
+
+      # The same fixed debug keystore the release workflow signs with
+      # (ANDROID_DEBUG_KEYSTORE_B64), decoded and handed to Gradle by path, so a
+      # pull request proves that the secret opens and that the APK comes out
+      # signed with it. A fork's pull request gets no secrets: then only a
+      # warning, and the APK is signed with the runner's own debug key.
+      - name: Restore the debug keystore
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_DEBUG_KEYSTORE_B64:-}" ]; then
+            store="$RUNNER_TEMP/resonance-debug.keystore"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$store"
+            keytool -list -keystore "$store" -storepass android -alias androiddebugkey >/dev/null \
+              || { echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is not a debug keystore (alias androiddebugkey, password android)"; exit 1; }
+            echo "RESONANCE_DEBUG_KEYSTORE=$store" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not available here; the APK signer is not checked."
+          fi
+
+      - name: Build the APK
+        working-directory: android
+        run: ./build.sh assembleDebug
+
+      - name: Check the APK is signed with the fixed key
+        if: ${{ env.RESONANCE_DEBUG_KEYSTORE != '' }}
+        run: sh scripts/apk-signer-check.sh android/app/build/outputs/apk/debug/app-debug.apk "$RESONANCE_DEBUG_KEYSTORE"
+
       - name: JVM tests (app)
         working-directory: android
         run: ./build.sh testDebugUnitTest
