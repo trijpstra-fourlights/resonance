@@ -53,13 +53,13 @@ class GitHubReleasesTest {
     // ── the release list ─────────────────────────────────────────────────────
 
     @Test
-    fun the_list_is_asked_for_with_the_token_and_githubs_own_headers() {
+    fun the_list_is_asked_for_with_githubs_own_headers_and_no_credentials() {
         api.enqueue(MockResponse().setBody("[]").setHeader("ETag", "W/\"abc\""))
-        val got = client().list(token = "github_pat_x", etag = null)
+        val got = client().list(etag = null)
         assertEquals(Listing.Fresh("[]", "W/\"abc\""), got)
         val req = api.takeRequest()
         assertEquals("/repos/o/r/releases?per_page=20", req.path)
-        assertEquals("Bearer github_pat_x", req.getHeader("Authorization"))
+        assertNull("the repository is public: no token is sent", req.getHeader("Authorization"))
         assertEquals("application/vnd.github+json", req.getHeader("Accept"))
         assertEquals("2022-11-28", req.getHeader("X-GitHub-Api-Version"))
         assertEquals("Resonance-Android/1.31.0", req.getHeader("User-Agent"))
@@ -67,51 +67,49 @@ class GitHubReleasesTest {
     }
 
     @Test
-    fun an_unchanged_list_is_a_304_that_costs_nothing() {
+    fun an_unchanged_list_is_asked_for_conditionally() {
         api.enqueue(MockResponse().setResponseCode(304))
-        assertEquals(Listing.NotModified, client().list(token = "t", etag = "W/\"abc\""))
+        assertEquals(Listing.NotModified, client().list(etag = "W/\"abc\""))
         assertEquals("W/\"abc\"", api.takeRequest().getHeader("If-None-Match"))
     }
 
     @Test
-    fun with_no_token_no_authorization_is_sent() {
-        api.enqueue(MockResponse().setBody("[]"))
-        client().list(token = null, etag = null)
-        assertNull(api.takeRequest().getHeader("Authorization"))
-        api.enqueue(MockResponse().setBody("[]"))
-        client().list(token = "   ", etag = null)
-        assertNull("a blank token is no token", api.takeRequest().getHeader("Authorization"))
-    }
-
-    @Test
-    fun each_refusal_says_what_to_do_about_it() {
-        api.enqueue(MockResponse().setResponseCode(401).setBody("{\"message\":\"Bad credentials\"}"))
-        val bad = client().list(token = "t", etag = null) as Listing.Refused
-        assertEquals(401, bad.code)
-        assertTrue(bad.reason, bad.reason.contains("token", ignoreCase = true))
-
+    fun each_refusal_says_what_happens_next_and_never_asks_for_a_token() {
         api.enqueue(MockResponse().setResponseCode(404))
-        val noToken = client().list(token = null, etag = null) as Listing.Refused
-        assertTrue(noToken.reason, noToken.reason.contains("private", ignoreCase = true))
-        assertTrue(noToken.reason, noToken.reason.contains("token", ignoreCase = true))
-
-        api.enqueue(MockResponse().setResponseCode(404))
-        val blind = client().list(token = "t", etag = null) as Listing.Refused
-        assertTrue(blind.reason, blind.reason.contains("Contents", ignoreCase = true))
+        val gone = client().list(etag = null) as Listing.Refused
+        assertEquals(404, gone.code)
+        assertTrue(gone.reason, gone.reason.contains("404"))
+        assertTrue(gone.reason, gone.reason.contains("public", ignoreCase = true))
 
         api.enqueue(MockResponse().setResponseCode(403).setHeader("X-RateLimit-Remaining", "0"))
-        val limited = client().list(token = "t", etag = null) as Listing.Refused
+        val limited = client().list(etag = null) as Listing.Refused
         assertTrue(limited.reason, limited.reason.contains("rate limit", ignoreCase = true))
 
+        api.enqueue(MockResponse().setResponseCode(429))
+        val tooMany = client().list(etag = null) as Listing.Refused
+        assertTrue(tooMany.reason, tooMany.reason.contains("rate limit", ignoreCase = true))
+
+        api.enqueue(MockResponse().setResponseCode(403))
+        val refused = client().list(etag = null) as Listing.Refused
+        assertTrue(refused.reason, refused.reason.contains("403"))
+
+        api.enqueue(MockResponse().setResponseCode(401).setBody("{\"message\":\"Bad credentials\"}"))
+        val odd = client().list(etag = null) as Listing.Refused
+        assertTrue(odd.reason, odd.reason.contains("401"))
+
         api.enqueue(MockResponse().setResponseCode(502))
-        val down = client().list(token = "t", etag = null) as Listing.Refused
+        val down = client().list(etag = null) as Listing.Refused
         assertTrue(down.reason, down.reason.contains("502"))
+
+        for (r in listOf(gone, limited, tooMany, refused, odd, down)) {
+            assertFalse("no refusal asks for a token: ${r.reason}", r.reason.contains("token", ignoreCase = true))
+        }
     }
 
     // ── the APK itself ───────────────────────────────────────────────────────
 
     @Test
-    fun the_apk_is_fetched_through_the_api_and_the_token_never_follows_the_redirect() {
+    fun the_apk_is_fetched_through_the_api_without_credentials() {
         val apk = ByteArray(200_000) { (it % 251).toByte() }
         storage.enqueue(MockResponse().setBody(Buffer().write(apk)))
         api.enqueue(
@@ -122,7 +120,6 @@ class GitHubReleasesTest {
         val seen = mutableListOf<Float>()
         val sum = client().download(
             url = api.url("/repos/o/r/releases/assets/11").toString(),
-            token = "github_pat_x",
             into = into,
             expectedSize = apk.size.toLong(),
             expectedSha256 = sha256(apk),
@@ -134,10 +131,10 @@ class GitHubReleasesTest {
         assertTrue("progress reached the end", seen.isNotEmpty() && seen.last() == 1f)
 
         val first = api.takeRequest()
-        assertEquals("Bearer github_pat_x", first.getHeader("Authorization"))
+        assertNull("no token is sent", first.getHeader("Authorization"))
         assertEquals("application/octet-stream", first.getHeader("Accept"))
         val second = storage.takeRequest()
-        assertNull("the signed storage address gets no token", second.getHeader("Authorization"))
+        assertNull("nor to the signed storage address", second.getHeader("Authorization"))
     }
 
     @Test
@@ -145,7 +142,7 @@ class GitHubReleasesTest {
         api.enqueue(MockResponse().setBody("not the apk"))
         val into = File(dir, "x.apk")
         try {
-            client().download(api.url("/a").toString(), "t", into, 11, "0".repeat(64))
+            client().download(api.url("/a").toString(), into, 11, "0".repeat(64))
             fail("a wrong checksum was accepted")
         } catch (e: IOException) {
             assertTrue(e.message, e.message!!.contains("checksum", ignoreCase = true))
@@ -159,7 +156,7 @@ class GitHubReleasesTest {
         api.enqueue(MockResponse().setBody("short"))
         val into = File(dir, "y.apk")
         try {
-            client().download(api.url("/a").toString(), "t", into, 1_000, null)
+            client().download(api.url("/a").toString(), into, 1_000, null)
             fail("a short download was accepted")
         } catch (e: IOException) {
             assertTrue(e.message, e.message!!.contains("size", ignoreCase = true))
@@ -172,7 +169,7 @@ class GitHubReleasesTest {
         api.enqueue(MockResponse().setResponseCode(404))
         val into = File(dir, "z.apk")
         try {
-            client().download(api.url("/a").toString(), "t", into, 10, null)
+            client().download(api.url("/a").toString(), into, 10, null)
             fail("a 404 was written to disk")
         } catch (e: IOException) {
             assertTrue(e.message, e.message!!.contains("404"))
@@ -183,11 +180,11 @@ class GitHubReleasesTest {
     @Test
     fun the_checksum_file_is_read_as_text_through_the_api() {
         api.enqueue(MockResponse().setBody("abc  resonance-1.32.4-android.apk\n"))
-        val text = client().fetchText(api.url("/repos/o/r/releases/assets/14").toString(), "t")
+        val text = client().fetchText(api.url("/repos/o/r/releases/assets/14").toString())
         assertEquals("abc  resonance-1.32.4-android.apk\n", text)
         val req = api.takeRequest()
         assertEquals("application/octet-stream", req.getHeader("Accept"))
-        assertEquals("Bearer t", req.getHeader("Authorization"))
+        assertNull(req.getHeader("Authorization"))
     }
 
     @Test

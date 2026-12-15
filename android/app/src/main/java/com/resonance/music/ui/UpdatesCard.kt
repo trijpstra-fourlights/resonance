@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.resonance.music.BUILD_VERSION
-import com.resonance.music.update.GitHubReleases
 import com.resonance.music.update.UpdatePhase
 import com.resonance.music.update.UpdatePolicy
 import com.resonance.music.update.Updater
@@ -39,9 +38,13 @@ import java.util.TimeZone
 
 /**
  * The Settings screen's "App updates" card: where the self-updater
- * (`update/Updater.kt`) stands, the "Dev builds" choice, the GitHub token the
- * private repository's releases are read with, and Android's "Install unknown
- * apps" permission when it is still missing.
+ * (`update/Updater.kt`) stands, the "Dev builds" choice, and Android's
+ * "Install unknown apps" permission when it is still missing.
+ *
+ * Until 2026-12-15 the card also took the GitHub token the then-private
+ * repository's releases were read with. The repository is public now, and the
+ * person asked for the token to go altogether; the field, its buttons and the
+ * stored token are gone (`update/OldUpdateToken.kt` wipes a kept one).
  *
  * Opening Settings is itself one of the updater's doors; that call is made
  * once per visit by [SettingsScreen], not here — this card sits in a lazy list
@@ -52,7 +55,6 @@ fun UpdatesCard(model: AppModel) {
     val context = LocalContext.current
     val updater = remember { Updater.get(context) }
     val status by updater.status.collectAsState()
-    var tokenText by remember { mutableStateOf("") }
     var mayInstall by remember { mutableStateOf(updater.mayInstallPackages()) }
     // back from Android's own settings page: read the permission again
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mayInstall = updater.mayInstallPackages() }
@@ -145,46 +147,6 @@ fun UpdatesCard(model: AppModel) {
             checked = status.includeDev,
             onChecked = { updater.setIncludeDev(it) }
         )
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (status.hasToken) "A GitHub token is saved." else "No GitHub token is saved yet.",
-            color = Palette.text, fontSize = 14.sp
-        )
-        Text(
-            "The repository is private, so reading its releases needs a fine-grained token " +
-                "with Contents: read on ${GitHubReleases.REPO}. It is kept encrypted on this " +
-                "phone and only ever sent to api.github.com.",
-            color = Palette.textDim, fontSize = 12.sp, lineHeight = 17.sp
-        )
-        Spacer(Modifier.height(8.dp))
-        // dotted out as before, with an eye to check a pasted token first
-        SecretField(
-            value = tokenText,
-            onValueChange = { tokenText = it },
-            label = if (status.hasToken) "Replace the token…" else "GitHub token",
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = {
-                if (updater.saveToken(tokenText)) {
-                    tokenText = ""
-                    model.notify("Token saved; checking for updates")
-                } else {
-                    model.notify("That does not look like a token (empty, or with spaces in it)")
-                }
-            }) {
-                Text("Save token", color = Palette.accentSoft, fontSize = 14.sp)
-            }
-            if (status.hasToken) {
-                TextButton(onClick = {
-                    updater.forgetToken()
-                    model.notify("Token forgotten")
-                }) {
-                    Text("Forget token", color = Palette.textDim, fontSize = 14.sp)
-                }
-            }
-        }
     }
 }
 

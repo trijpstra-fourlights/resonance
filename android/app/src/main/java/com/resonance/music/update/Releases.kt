@@ -13,8 +13,11 @@ import org.json.JSONArray
  *
  * [apkUrl] and [sumsUrl] are the API's asset addresses
  * (`/repos/{owner}/{repo}/releases/assets/{id}`), not the browser download
- * links: the repository is private, and only the API address takes a token
- * and answers `Accept: application/octet-stream` with the file.
+ * links: the API address answers `Accept: application/octet-stream` with the
+ * file (by way of a redirect to signed storage). It was chosen while the
+ * repository was private, when only the API address took a token; the
+ * repository is public since 2026-12-15 and no token is sent, but the API
+ * address serves a public repository the same way.
  */
 data class ApkRelease(
     val tag: String,

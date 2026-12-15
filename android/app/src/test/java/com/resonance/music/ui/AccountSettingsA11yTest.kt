@@ -79,8 +79,8 @@ class AccountSettingsA11yTest {
     fun secretFieldIsMaskedUntilShownAndBack() {
         compose.setContent {
             ResonanceTheme {
-                var text by remember { mutableStateOf("ghp_secret") }
-                SecretField(value = text, onValueChange = { text = it }, label = "GitHub token")
+                var text by remember { mutableStateOf("qobuz_secret") }
+                SecretField(value = text, onValueChange = { text = it }, label = "Qobuz token")
             }
         }
 

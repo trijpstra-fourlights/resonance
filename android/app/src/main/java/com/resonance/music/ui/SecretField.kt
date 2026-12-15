@@ -22,13 +22,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.sp
 
 /**
- * A one-line field for a secret (a Qobuz `user_auth_token`, a GitHub token):
+ * A one-line field for a secret (a Qobuz `user_auth_token`; until 2026-12-15
+ * also the updater's GitHub token, gone since the repository is public):
  * dotted out while it is typed or pasted, with an eye at the end that shows it
  * — so a pasted token can be checked for a stray space or a cut-off end before
  * it is used — and hides it again. The eye is a full [MinTouchTarget] and says
  * "Show token" / "Hide token".
  *
- * The keyboard is the password one with a Done key, as both token fields had.
+ * The keyboard is the password one with a Done key, as the token fields had.
  */
 @Composable
 fun SecretField(

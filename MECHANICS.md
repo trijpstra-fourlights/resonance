@@ -7912,6 +7912,21 @@ than a value in the package), and each has an `estimated` row in
   once saved, and only ever sent to `api.github.com` (`update/UpdateToken.kt`).
   A token built into the APK was not chosen because anyone holding the APK
   could read it out and with it the private source.
+  **Changed 2026-12-15: no token at all.** The repository was made public, and
+  the person asked for the token to go (*"token is niet optioneel, hij is
+  public. dus dat moet gewoon weg dan."*). Checked that day without
+  credentials: the release list, `SHA256SUMS` and the APK through their API
+  asset addresses all answered `200`. The Settings field, its Save/Forget
+  buttons, the encrypted store (`update/UpdateToken.kt`) and the
+  `androidx.security:security-crypto` dependency are gone, and no request
+  carries `Authorization`. A token an earlier build kept is wiped on the
+  updater's first start (`update/OldUpdateToken.kt`: the preferences file, its
+  Keystore key and the `has_token` flag; `OldUpdateTokenTest`). Without
+  credentials GitHub allows 60 API requests an hour per address, and a `304`
+  counts against that too; a check costs one request (three when it downloads),
+  at most every 4 h from the tick and every 15 min from Settings, so it is not
+  reached. A `404` now says the repository has to be public, and no refusal
+  asks for a token.
 * **The channel.** Only the rolling `dev` prerelease existed on that day
   (`Dev build 1.31.3`); no `vX.Y.Z` tag had been pushed. The person chose a
   **"Dev builds" switch** (default on): on, the newest release of any kind is
@@ -7924,7 +7939,7 @@ than a value in the package), and each has an `estimated` row in
 | Background tick | WorkManager periodic work every hour, network required (`UpdateWorker`, `UpdateSchedule.ensure`, `ExistingPeriodicWorkPolicy.UPDATE` so an app start never pushes it back). A tick asks GitHub only inside 08:00–22:00 local and when the last check began at least 4 h ago (less 15 min slack, because a periodic run may land anywhere in its period). | `TICK_MS` 3 600 000, `CHECK_INTERVAL_MS` 14 400 000, `WINDOW_START_HOUR` 8, `WINDOW_END_HOUR` 22, `SCHEDULE_SLACK_MS` 900 000 |
 | Opening Settings | Once per visit (`LaunchedEffect(Unit)` in `SettingsScreen`, not inside the lazy list, whose items are composed again on every scroll), at any hour, but at most once per 15 min. | `SETTINGS_DEBOUNCE_MS` 900 000 |
 | "Check now" | Only a double tap is refused. | `MANUAL_DEBOUNCE_MS` 10 000 |
-| Token saved / "Dev builds" switched | Waits for a running check and is not debounced: the running check used the old setting. | — |
+| "Dev builds" switched (until 2026-12-15 also a token saved) | Waits for a running check and is not debounced: the running check used the old setting. | — |
 
 **Debouncing, properly.** All three doors read and write one stored clock —
 the time the last check *began*, in the app's own preferences — so a process
@@ -7951,10 +7966,10 @@ due.
   writes (`X*10000 + Y*100 + Z`, `src/version.rs` `PHONE_VERSION_CODE`). The
   newest one above the installed `versionCode` is the update.
 * Assets are fetched from their **API** address with
-  `Accept: application/octet-stream`; GitHub redirects to signed storage and
-  OkHttp drops `Authorization` when a redirect changes host, so the token never
-  leaves `api.github.com` (`GitHubReleasesTest` pins this against two stand-in
-  servers).
+  `Accept: application/octet-stream`; GitHub redirects to signed storage.
+  Until 2026-12-15 the token rode along and OkHttp dropped `Authorization` when
+  the redirect changed host; since then no request carries credentials
+  (`GitHubReleasesTest` pins that against two stand-in servers).
 * The APK is written to `cache/updates/<name>.part` and renamed into place only
   when its size equals the release's, its SHA-256 equals the line for it in the
   release's `SHA256SUMS` (a release without one is not installed at all), and `PackageManager.getPackageArchiveInfo` reads it as
@@ -7991,8 +8006,8 @@ refuses a file signed with another key (the CI debug keystore
   notification (Android does not let a background app open a screen). With one
   of the app's screens showing, the prompt is always asked for
   (`USER_ACTION_REQUIRED`), so the app does not vanish from under the person.
-* **A setting changed mid-check.** Saving a token, forgetting it or switching
-  "Dev builds" bumps a generation counter; a check that began under the old
+* **A setting changed mid-check.** Switching "Dev builds" (until 2026-12-15
+  also saving or forgetting a token) bumps a generation counter; a check that began under the old
   settings stops before it stores its pick, downloads or installs, and the
   forced check queued behind it answers instead.
 * **The clock is read again before installing**, not taken from the start of
@@ -8013,9 +8028,11 @@ refuses a file signed with another key (the CI debug keystore
   "Install unknown apps" the first time; Settings offers the page directly) and
   `ACCESS_NETWORK_STATE` (the Wi-Fi rule) and
   `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (no prompt in the background).
-* The token, the encrypted store and the first restore of the updater's state
-  are touched only on the updater's own IO thread, never while Settings is
-  being drawn; whether a token is kept is mirrored as a plain flag. Dependency added:
+* The first restore of the updater's state (and, since 2026-12-15, the wipe of
+  a token an earlier build kept) runs only on the updater's own IO thread,
+  never while Settings is being drawn. Until 2026-12-15 the token and its
+  encrypted store were touched there too, with whether one was kept mirrored
+  as a plain flag. Dependency added:
   `androidx.work:work-runtime-ktx` 2.10.0; test dependency
   `com.squareup.okhttp3:mockwebserver` 4.12.0.
 

@@ -37,7 +37,6 @@ data class UpdateStatus(
     /** Download progress, 0..1, while [phase] is [UpdatePhase.DOWNLOADING]. */
     val progress: Float? = null,
     val lastCheckAt: Long = 0L,
-    val hasToken: Boolean = false,
     val includeDev: Boolean = true
 )
 
@@ -73,7 +72,6 @@ data class UpdateStatus(
 class Updater private constructor(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val token = UpdateToken(app)
     private val dir = File(app.cacheDir, "updates")
     private val listCache = File(dir, "releases.json")
     private val http = OkHttpClient.Builder()
@@ -88,15 +86,15 @@ class Updater private constructor(context: Context) {
     private val running = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Bumped by every change of the person's own settings (token, "Dev
-     *  builds"): a check that began under the old ones stops before it writes
+    /** Bumped by every change of the person's own settings ("Dev builds"):
+     *  a check that began under the old ones stops before it writes
      *  its pick, downloads or installs, and the forced check queued behind it
      *  answers instead. */
     @Volatile
     private var generation = 0
 
     // Built from plain preferences only, so the first `get` (on the main
-    // thread, from Settings) never waits on the Keystore or the disk; the rest
+    // thread, from Settings) never waits on the disk; the rest
     // is read on the updater's own thread.
     private val _status = MutableStateFlow(restored())
     val status: StateFlow<UpdateStatus> = _status.asStateFlow()
@@ -106,9 +104,9 @@ class Updater private constructor(context: Context) {
             running.withLock {
                 runCatching {
                     forgetInstalled()
-                    val hasToken = token.get() != null
-                    prefs.edit().putBoolean(K_HAS_TOKEN, hasToken).apply()
-                    publish(_status.value.copy(hasToken = hasToken, available = storedPick()?.version))
+                    // a token an earlier build kept: none is sent any more
+                    OldUpdateToken.erase(app)
+                    publish(_status.value.copy(available = storedPick()?.version))
                 }
             }
         }
@@ -137,35 +135,6 @@ class Updater private constructor(context: Context) {
         }
     }
 
-    /** Keeps a new token (see [UpdateToken]) and checks with it straight
-     *  away. False, with nothing written, when [value] cannot be a token; the
-     *  encrypted write itself happens on the updater's own thread. */
-    fun saveToken(value: String): Boolean {
-        if (!UpdateToken.acceptable(value)) return false
-        generation++
-        scope.launch {
-            if (token.set(value)) {
-                forgetList()
-                prefs.edit().putBoolean(K_HAS_TOKEN, true).apply()
-                publish(_status.value.copy(hasToken = true))
-                check(Trigger.MANUAL, force = true)
-            } else {
-                settle(UpdatePhase.FAILED, "The token could not be stored on this phone.")
-            }
-        }
-        return true
-    }
-
-    fun forgetToken() {
-        generation++
-        prefs.edit().putBoolean(K_HAS_TOKEN, false).apply()
-        publish(_status.value.copy(hasToken = false))
-        scope.launch {
-            token.clear()
-            forgetList()
-        }
-    }
-
     /** "Dev builds": whether the rolling `dev` prerelease counts as an update. */
     fun setIncludeDev(on: Boolean) {
         generation++
@@ -185,8 +154,8 @@ class Updater private constructor(context: Context) {
 
     // ── a check ──────────────────────────────────────────────────────────────
 
-    /** [force]: a check the person's own change asked for (a token saved, "Dev
-     *  builds" switched) — it waits for a running check instead of being
+    /** [force]: a check the person's own change asked for ("Dev builds"
+     *  switched) — it waits for a running check instead of being
      *  answered by it, and is not debounced, since the running one used the
      *  old setting. */
     private suspend fun check(trigger: Trigger, force: Boolean = false) = withContext(Dispatchers.IO) {
@@ -260,7 +229,7 @@ class Updater private constructor(context: Context) {
     private fun lookUp(): Found {
         val cached = listCache.takeIf { it.isFile }?.let { runCatching { it.readText() }.getOrNull() }
         val etag = if (cached != null) prefs.getString(K_ETAG, null) else null
-        val body = when (val listing = github.list(token.get(), etag)) {
+        val body = when (val listing = github.list(etag)) {
             is GitHubReleases.Listing.Fresh -> {
                 dir.mkdirs()
                 runCatching { listCache.writeText(listing.body) }
@@ -290,17 +259,16 @@ class Updater private constructor(context: Context) {
     /** Downloads [r]'s APK, checked against `SHA256SUMS` when the release has
      *  one, and against its own package name and version either way. */
     private fun fetch(r: ApkRelease): File {
-        val t = token.get()
         // Every release the workflow publishes carries SHA256SUMS; one that
         // does not is not installed rather than installed unchecked.
         val sumsUrl = r.sumsUrl ?: throw IOException("${r.tag} carries no SHA256SUMS to check the APK against")
-        val expected = Releases.sha256From(github.fetchText(sumsUrl, t), r.apkName)
+        val expected = Releases.sha256From(github.fetchText(sumsUrl), r.apkName)
             ?: throw IOException("SHA256SUMS on ${r.tag} names no ${r.apkName}")
         clearDownloads(keep = null)
         dir.mkdirs()
         val file = File(dir, r.apkName)
         publish(_status.value.copy(phase = UpdatePhase.DOWNLOADING, line = "Downloading ${r.version}…", available = r.version, progress = 0f))
-        val sum = github.download(r.apkUrl, t, file, r.apkSize, expected) { p ->
+        val sum = github.download(r.apkUrl, file, r.apkSize, expected) { p ->
             publish(_status.value.copy(progress = p))
         }
         archiveProblem(file, r)?.let { problem ->
@@ -462,11 +430,6 @@ class Updater private constructor(context: Context) {
         if (keep == null) prefs.edit().remove(K_APK_NAME).remove(K_APK_SHA).apply()
     }
 
-    private fun forgetList() {
-        listCache.delete()
-        prefs.edit().remove(K_ETAG).apply()
-    }
-
     private fun includeDev(): Boolean = prefs.getBoolean(K_INCLUDE_DEV, true)
 
     private fun installedCode(): Int = runCatching {
@@ -509,7 +472,6 @@ class Updater private constructor(context: Context) {
             line = prefs.getString(K_LINE, null).orEmpty(),
             available = pick?.version,
             lastCheckAt = prefs.getLong(K_LAST_CHECK, 0L),
-            hasToken = prefs.getBoolean(K_HAS_TOKEN, false),
             includeDev = includeDev()
         )
     }
@@ -530,7 +492,6 @@ class Updater private constructor(context: Context) {
         private const val K_LINE = "status_line"
         private const val K_PHASE = "status_phase"
         private const val K_SESSION = "install_session"
-        private const val K_HAS_TOKEN = "has_token"
         private const val SESSION_REPLACING = -2
 
         private val FINAL_PHASES = setOf(UpdatePhase.UP_TO_DATE, UpdatePhase.AVAILABLE, UpdatePhase.READY, UpdatePhase.FAILED)
