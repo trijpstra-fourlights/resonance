@@ -85,7 +85,7 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// builds have no platform installer, and it was asked for the phone); see
 /// `MECHANICS.md` §72. The registry now holds 41 rows: 37 every copy carries,
 /// and 4 carried by one copy on purpose.
-pub const REQUIRED_FEATURES: usize = 41;
+pub const REQUIRED_FEATURES: usize = 42;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

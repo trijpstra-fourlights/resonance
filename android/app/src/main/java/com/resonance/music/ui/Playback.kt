@@ -90,7 +90,13 @@ class Playback(private val context: Context) {
     fun connect() {
         if (future != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val f = MediaController.Builder(context, token).buildAsync()
+        // Says "this is the phone's own player" to the service: its screens
+        // always hand over a whole queue, so a lone track from here is meant
+        // to play alone. Anything else — a car above all — that hands over one
+        // track gets the rest of its list with it (`PlaybackService.onSetMediaItems`).
+        val f = MediaController.Builder(context, token)
+            .setConnectionHints(android.os.Bundle().apply { putBoolean(PlaybackService.PHONE_UI_HINT, true) })
+            .buildAsync()
         future = f
         f.addListener(
             {

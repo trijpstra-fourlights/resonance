@@ -15,10 +15,15 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import android.os.Bundle
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.resonance.music.R
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -56,6 +61,11 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var repo: Repository
 
     private var lastMediaId: String? = null
+
+    /** The list each track the car has been shown belongs to, so a track
+     *  pressed in the car is queued with the rest of that list and the
+     *  dashboard can skip to the next and previous one (`CarQueue`). */
+    private val carQueue = CarQueue<MediaItem>()
 
     // ── what was heard of the item that is playing ──────────────────────────
     //
@@ -155,6 +165,12 @@ class PlaybackService : MediaLibraryService() {
                 true
             )
             .setHandleAudioBecomingNoisy(true)
+            // the car's (and a headset's) jump back and forward: ten seconds
+            // each way, the size the person names them by ("+10 / -10",
+            // 2026-12-15) and the size the car's own buttons draw — the
+            // player's defaults were 5 s back and 15 s forward
+            .setSeekBackIncrementMs(SEEK_STEP_MS)
+            .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
 
         // The player is allocated at the original's default gain and the saved
@@ -238,6 +254,7 @@ class PlaybackService : MediaLibraryService() {
 
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(sessionActivity)
+            .setCustomLayout(seekButtons())
             .build()
 
         ticker.post(snapshotTick)
@@ -267,7 +284,87 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    // ── the car's ±10 s buttons ─────────────────────────────────────────────
+    //
+    // Once a track pressed in the car plays with its list (`CarQueue`), the
+    // dashboard draws previous / next track in the two places beside play —
+    // where it drew the jump back and forward before. Those jumps were the
+    // only controls the person had (2026-12-15) and nothing is taken away, so
+    // they stay on the dashboard as two buttons of the session's own, which a
+    // car draws next to the transport controls.
+
+    private fun seekButtons(): List<CommandButton> = listOf(
+        CommandButton.Builder()
+            .setDisplayName("Back 10 seconds")
+            .setIconResId(R.drawable.ic_car_replay_10)
+            .setSessionCommand(SessionCommand(SEEK_BACK_COMMAND, Bundle.EMPTY))
+            .build(),
+        CommandButton.Builder()
+            .setDisplayName("Forward 10 seconds")
+            .setIconResId(R.drawable.ic_car_forward_10)
+            .setSessionCommand(SessionCommand(SEEK_FORWARD_COMMAND, Bundle.EMPTY))
+            .build(),
+    )
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        /** Every controller may use the two jump buttons. */
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(SessionCommand(SEEK_BACK_COMMAND, Bundle.EMPTY))
+                .add(SessionCommand(SEEK_FORWARD_COMMAND, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                SEEK_BACK_COMMAND -> session.player.seekBack()
+                SEEK_FORWARD_COMMAND -> session.player.seekForward()
+                else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        /** A car pressing one track: queue the list it was pressed in, from
+         *  that track, so there is a next and a previous track to skip to
+         *  (`CarQueue`; the person's report of 2026-12-15). The phone's
+         *  own player (connected with [PHONE_UI_HINT]) always hands over a whole
+         *  queue and is left as it asks. */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val fromElsewhere = !controller.connectionHints.getBoolean(PHONE_UI_HINT, false)
+            val widened = if (fromElsewhere) carQueue.expand(mediaItems, startIndex) { it.mediaId } else null
+            if (widened?.fromParent == null) {
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            return bg {
+                val rows = widened.rows.map { queued(it, it.mediaId) }
+                // the same rule as a whole shelf pressed in the car: the
+                // car's For You is the taste playlist, any other list is not
+                if (widened.fromParent == FOR_YOU) {
+                    repo.noteTasteQueue(rows.map { it.mediaId.removePrefix(TRACK_PREFIX) })
+                } else {
+                    repo.endTasteQueue()
+                }
+                MediaSession.MediaItemsWithStartPosition(rows, widened.startIndex, startPositionMs)
+            }
+        }
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -289,6 +386,7 @@ class PlaybackService : MediaLibraryService() {
             // by page. A car asks for small pages, the phone's browser for
             // larger ones; both get a slice of the same list.
             val all = childrenOf(parentId)
+            carQueue.remember(parentId, all.filter { it.mediaId.startsWith(TRACK_PREFIX) }) { it.mediaId }
             val size = pageSize.coerceIn(1, 100)
             val from = page.coerceAtLeast(0) * size
             val slice = if (from >= all.size) {
@@ -331,10 +429,13 @@ class PlaybackService : MediaLibraryService() {
             if (repo.isSignedIn) runCatching { runBlocking { repo.searchRemote(query) } }
             val hits = repo.search(query).hits.filter { it.kind == Kind.TRACK }
             val merged = repo.mergedSongs()
-            val songs = hits.mapNotNull { merged.getOrNull(it.id) }
+            val found = hits.mapNotNull { merged.getOrNull(it.id) }.map { mediaItem(it) }
+            // a hit pressed in the car plays on into the other hits
+            carQueue.remember(SEARCH_PREFIX + query, found) { it.mediaId }
+            val songs = found
                 .drop(page * pageSize)
                 .take(pageSize.coerceIn(1, 30))
-            LibraryResult.ofItemList(ImmutableList.copyOf(songs.map { mediaItem(it) }), params)
+            LibraryResult.ofItemList(ImmutableList.copyOf(songs), params)
         }
 
         /** Turns the items the car hands the player into the app's own addresses
@@ -563,6 +664,21 @@ class PlaybackService : MediaLibraryService() {
         const val GENRE_PREFIX = "genre:"
         const val ALBUM_PREFIX = "album:"
         const val ARTIST_PREFIX = "artist:"
+        /** Names a car search's answer as the list its hits came from; never
+         *  a folder of the tree. */
+        const val SEARCH_PREFIX = "search:"
+
+        /** The session's own jump commands, drawn by a car beside its
+         *  transport controls. */
+        const val SEEK_BACK_COMMAND = "com.resonance.music.SEEK_BACK"
+        const val SEEK_FORWARD_COMMAND = "com.resonance.music.SEEK_FORWARD"
+
+        /** The connection hint the phone's own player connects with
+         *  (`ui/Playback.kt`): its lone tracks are not widened to a list. */
+        const val PHONE_UI_HINT = "com.resonance.music.PHONE_UI"
+
+        /** How far one jump goes, back or forward (ms). */
+        const val SEEK_STEP_MS = 10_000L
         /** The same prefix the queue plan writes (`QueuePlan.TRACK_PREFIX`), so
          *  a row is recognisably a track on both sides of the session. */
         const val TRACK_PREFIX = QueuePlan.TRACK_PREFIX

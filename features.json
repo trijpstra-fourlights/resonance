@@ -856,6 +856,24 @@
         ]
       },
       "note": "The person's request of 2026-12-14: \"add auto-update for the android apk based on polling the github releases once per 4 hours between 8 am and 10pm. And whenever the settings is opened as well. Make sure to properly debounce this. If a new APK is there, use the android internal update mechanism to update it.\" Asked for the phone only. Not carried by the desktop: the desktop builds are plain executables with no platform installer to hand an update to, and the person did not ask for it there; if they do, this row is where that starts. The person chose (2026-12-14) to type a fine-grained token with Contents: read into Settings rather than build one into the APK (the repository is private), and a Dev builds switch over following only tagged releases. Android's PackageInstaller session API is the install path (update/ApkInstaller.kt); the timing lives in update/UpdatePolicy.kt, the orchestration in update/Updater.kt, the hourly WorkManager tick in update/UpdateWorker.kt. Every number is this rebuild's own choice, estimated; see MECHANICS.md §72 and the `updates` rows in mechanics.json."
+    },
+    {
+      "id": "car-skips-tracks",
+      "name": "The car skips to the next and previous track",
+      "plain": "A track pressed in Android Auto plays on into the rest of the list it was pressed in (a release, a station, a mix, the library, a search answer), starting on that track, so the dashboard offers the next and the previous track. The ten-second jumps back and forward stay on the dashboard as two buttons of their own, and each now goes exactly ten seconds.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-15; the version is raised by the next release PR)",
+      "carried_by": [
+        "phone"
+      ],
+      "markers": {
+        "phone": [
+          "class CarQueue",
+          "fun onSetMediaItems",
+          "SEEK_BACK_COMMAND",
+          "SEEK_FORWARD_COMMAND"
+        ]
+      },
+      "note": "The person's report of 2026-12-15 (Dutch, translated): \"In Android Auto I can only do play/pause and +10 / -10 seconds. Not to the next or previous track.\" A car hands the session only the row that was pressed, so the queue was one track long and had no next item to draw a button for. play/CarQueue.kt remembers which list each track the car was shown came from; PlaybackService.onSetMediaItems widens a lone track from any controller but the phone's own player (PHONE_UI_HINT) to that list. The jumps are SEEK_BACK_COMMAND / SEEK_FORWARD_COMMAND custom-layout buttons with SEEK_STEP_MS = 10 s (the player's defaults were 5 s back and 15 s forward). Not carried by the desktop: it has no dashboard to answer."
     }
   ]
 }
