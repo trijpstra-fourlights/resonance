@@ -874,6 +874,25 @@
         ]
       },
       "note": "The person's report of 2026-12-15 (Dutch, translated): \"In Android Auto I can only do play/pause and +10 / -10 seconds. Not to the next or previous track.\" A car hands the session only the row that was pressed, so the queue was one track long and had no next item to draw a button for. play/CarQueue.kt remembers which list each track the car was shown came from; PlaybackService.onSetMediaItems widens a lone track from any controller but the phone's own player (PHONE_UI_HINT) to that list. The jumps are SEEK_BACK_COMMAND / SEEK_FORWARD_COMMAND custom-layout buttons with SEEK_STEP_MS = 10 s (the player's defaults were 5 s back and 15 s forward). Not carried by the desktop: it has no dashboard to answer."
+    },
+    {
+      "id": "car-quick-pick",
+      "name": "The dial's Quick pick in the car",
+      "plain": "Android Auto has a Quick pick tab right after For You: the same top releases as the phone's iPod-style dial, drawn as a grid of sleeves, each with its artist and the dial's reason under the title. Pressing a sleeve plays that release and the releases behind it on the shelf, as the dial's middle button does; pressing the whole tab plays the dial from its first release. While the dial is still empty the tab says so, and a press that finds nothing to play leaves the music that is playing alone. A car that draws only a few root tabs gets the first ones and a More tab holding every other shelf, so no shelf becomes unreachable.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-15; the version is raised by the next release PR)",
+      "carried_by": [
+        "phone"
+      ],
+      "markers": {
+        "phone": [
+          "QUICK_PICK",
+          "PICK_PREFIX",
+          "fun pickItem",
+          "MORE_PREFIX",
+          "class NothingToPlay"
+        ]
+      },
+      "note": "The person's report of 2026-12-15 (Dutch, translated): \"I'd also like to use the iPod-style picker there (and improve it as such; its UX is not very good at the moment).\" A dashboard cannot draw a wheel, so the car gets the dial's releases (repo.albumShelf(), the top ALBUM_DIAL_SIZE) as a playable grid (EXTRAS_KEY_CONTENT_STYLE_PLAYABLE = GRID_ITEM) in PlaybackService: QUICK_PICK, PICK_PREFIX, pickItem, pickTracks. The line under each title carries a displayTitle, because Media3 1.4.1's legacy conversion (LegacyConversions.convertToMediaDescriptionCompat) drops the subtitle of an item without one; that also brings back the folder lines and the For You reasons the car never showed. The root honours EXTRAS_KEY_ROOT_CHILDREN_LIMIT with a More tab (ROOT_TABS_PREFIX / MORE_PREFIX). A press that resolves to no tracks fails with NothingToPlay, which Media3 answers by leaving the player as it was. The car is told to redraw the Quick pick when the shelf is ranked anew (Repository.addAlbumShelfListener). Not carried by the desktop: it has no dashboard to answer; its own Quick pick view is the dial itself."
     }
   ]
 }

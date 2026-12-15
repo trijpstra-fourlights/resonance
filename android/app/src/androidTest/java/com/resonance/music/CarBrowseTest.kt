@@ -1,16 +1,20 @@
 package com.resonance.music
 
 import android.content.ComponentName
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.resonance.music.play.PlaybackService
+import com.resonance.music.taste.ALBUM_DIAL_SIZE
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +91,8 @@ class CarBrowseTest {
             val children = value(onMain { mediaBrowser.getChildren(root.mediaId, 0, 20, null) })
             val titles = children.map { it.mediaMetadata.title.toString() }
             assertTrue("root should offer For You, got $titles", titles.contains("For You"))
+            // the phone's dial, as a grid of sleeves
+            assertTrue("root should offer Quick pick, got $titles", titles.contains("Quick pick"))
             assertTrue("root should offer Your library, got $titles", titles.contains("Your library"))
             assertTrue("root should offer Artists, got $titles", titles.contains("Artists"))
             // the shelves a car reaches for while driving
@@ -103,10 +109,12 @@ class CarBrowseTest {
 
     @Test
     fun everyShelfIsBrowsableAndHonoursThePage() {
-        // Shelves whose rows are tracks themselves, and shelves whose rows are
-        // folders. Checked separately: a car draws them differently.
+        // Shelves whose rows are tracks themselves, shelves whose rows are
+        // folders, and the dial's shelf, whose rows are whole releases that
+        // play when pressed. Checked separately: a car draws them differently.
         val trackShelves = setOf("For You", "New for you", "Recently played", "Your library")
         val folderShelves = setOf("Radio", "Made for you", "Genres", "Albums", "Artists")
+        val releaseShelves = setOf("Quick pick")
         val mediaBrowser = browser()
         try {
             val root = value(onMain { mediaBrowser.getLibraryRoot(null) })
@@ -130,10 +138,46 @@ class CarBrowseTest {
                             item.mediaMetadata.isBrowsable == true,
                         )
                     }
+                } else if (title in releaseShelves) {
+                    assertTrue("$title holds more than the dial", page.size <= ALBUM_DIAL_SIZE)
+                    for (item in page) {
+                        assertTrue(
+                            "$title returned a row that is not a playable release: ${item.mediaMetadata.title}",
+                            item.mediaMetadata.isPlayable == true &&
+                                item.mediaMetadata.isBrowsable == false &&
+                                item.mediaId.startsWith(PlaybackService.PICK_PREFIX),
+                        )
+                    }
                 } else {
                     throw AssertionError("unexpected shelf in the car tree: $title")
                 }
             }
+        } finally {
+            Handler(Looper.getMainLooper()).post { mediaBrowser.release() }
+        }
+    }
+
+    @Test
+    fun aCarThatDrawsFourTabsReachesEveryShelfThroughMore() {
+        val mediaBrowser = browser()
+        try {
+            val flat = value(onMain { mediaBrowser.getLibraryRoot(null) })
+            val every = value(onMain { mediaBrowser.getChildren(flat.mediaId, 0, 50, null) })
+                .map { it.mediaMetadata.title.toString() }
+            // what Android Auto sends: the number of root tabs it draws
+            val hints = MediaLibraryService.LibraryParams.Builder()
+                .setExtras(Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 4) })
+                .build()
+            val root = value(onMain { mediaBrowser.getLibraryRoot(hints) })
+            val tabs = value(onMain { mediaBrowser.getChildren(root.mediaId, 0, 50, null) })
+            assertTrue("four tabs, got ${tabs.size}", tabs.size == 4)
+            assertTrue("every tab is a folder", tabs.all { it.mediaMetadata.isBrowsable == true })
+            val more = tabs.last()
+            assertTrue("the last tab is More", more.mediaMetadata.title.toString() == "More")
+            val rest = value(onMain { mediaBrowser.getChildren(more.mediaId, 0, 50, null) })
+            val reached = tabs.dropLast(1).map { it.mediaMetadata.title.toString() } +
+                rest.map { it.mediaMetadata.title.toString() }
+            assertTrue("every shelf is still reachable: $reached vs $every", reached == every)
         } finally {
             Handler(Looper.getMainLooper()).post { mediaBrowser.release() }
         }

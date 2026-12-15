@@ -65,13 +65,30 @@ class Repository private constructor(private val ctx: Context) {
         private set
     @Volatile var suggestions: List<Suggestion> = emptyList()
         private set
+    /** Told whenever [albumSuggestions] is replaced, on whichever thread
+     *  replaced it. The car's Quick pick (`PlaybackService`) listens, so a
+     *  dashboard that is showing the dial's releases is told to read them
+     *  again when the shelf is ranked anew or a page is stepped to. */
+    private val albumShelfListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addAlbumShelfListener(listener: () -> Unit) {
+        albumShelfListeners.add(listener)
+    }
+
+    fun removeAlbumShelfListener(listener: () -> Unit) {
+        albumShelfListeners.remove(listener)
+    }
+
     /** The whole-release shelf, ranked by the same profile (see
      *  `taste::Recommender::suggestAlbums`). The dial and the "Albums for you"
      *  row both read this. */
     @Volatile var albumSuggestions: List<AlbumSuggestion> = emptyList()
         // set from a test only to stand a shelf in for the sample library,
         // whose undescribed releases the engine rightly holds back
-        @androidx.annotation.VisibleForTesting internal set
+        @androidx.annotation.VisibleForTesting internal set(value) {
+            field = value
+            for (listener in albumShelfListeners) listener()
+        }
     @Volatile var history: List<PlayEvent> = emptyList()
         private set
     /** The account's playlists, read with the library. The desktop copy's

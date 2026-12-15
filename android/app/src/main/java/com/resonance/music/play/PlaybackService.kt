@@ -70,6 +70,21 @@ class PlaybackService : MediaLibraryService() {
      *  dashboard can skip to the next and previous one (`CarQueue`). */
     private val carQueue = CarQueue<MediaItem>()
 
+    /** The releases the car's Quick pick showed last, by album key: a new
+     *  ranking that leaves them as they were is not worth a redraw. */
+    private var dialShown: List<Int> = emptyList()
+
+    /** Every root id a car has been handed (`rootIdFor`), so a change to the
+     *  root itself reaches each of them. */
+    private val rootsHandedOut = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The session is gone; a late note from the repository is dropped. */
+    @Volatile private var released = false
+
+    /** The repository's word that the dial's shelf was replaced (on any
+     *  thread); the car is told on the main thread, where the session lives. */
+    private val onDialChanged: () -> Unit = { ticker.post { dialMoved() } }
+
     // ── what was heard of the item that is playing ──────────────────────────
     //
     // A play's outcome (completed / partial / skipped, the shared engine's
@@ -261,6 +276,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         ticker.post(snapshotTick)
+        dialShown = dialKeys()
+        repo.addAlbumShelfListener(onDialChanged)
         // The app updates itself in the background (update/Updater.kt); a car
         // or a headset may start only this service, never the activity.
         UpdateSchedule.ensure(this)
@@ -274,6 +291,8 @@ class PlaybackService : MediaLibraryService() {
     private fun <T> bg(block: () -> T): ListenableFuture<T> = Futures.submit(Callable { block() }, io)
 
     override fun onDestroy() {
+        released = true
+        repo.removeAlbumShelfListener(onDialChanged)
         ticker.removeCallbacks(snapshotTick)
         Updater.notePlaying(false)
         // the service is going away with a track loaded: that play ends here
@@ -354,7 +373,22 @@ class PlaybackService : MediaLibraryService() {
             val fromElsewhere = !controller.connectionHints.getBoolean(PHONE_UI_HINT, false)
             val widened = if (fromElsewhere) carQueue.expand(mediaItems, startIndex) { it.mediaId } else null
             if (widened?.fromParent == null) {
-                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                if (mediaItems.all { it.mediaId.startsWith(TRACK_PREFIX) }) {
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                }
+                // A shelf or a sleeve: each item becomes the tracks it
+                // stands for, and the start moves with them — the caller's
+                // start names an item of its own list, not a track.
+                return bg {
+                    val groups = pressed(mediaItems)
+                    val rows = groups.flatMap { it.rows }
+                    val start = if (startIndex in groups.indices) {
+                        groups.take(startIndex).sumOf { it.rows.size }.coerceAtMost(rows.lastIndex)
+                    } else {
+                        startIndex
+                    }
+                    MediaSession.MediaItemsWithStartPosition(rows, start, startPositionMs)
+                }
             }
             return bg {
                 val rows = widened.rows.map { queued(it, it.mediaId) }
@@ -369,12 +403,20 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        /** The root a car is handed says how many tabs that car draws
+         *  (`rootIdFor`): Android Auto names its limit in the root hints
+         *  (`EXTRAS_KEY_ROOT_CHILDREN_LIMIT`) and drops or hides root shelves
+         *  past it. */
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: MediaLibraryService.LibraryParams?
-        ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(rootItem(), params))
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val tabs = params?.extras?.getInt(MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 0) ?: 0
+            val id = rootIdFor(tabs)
+            rootsHandedOut.add(id)
+            return Futures.immediateFuture(LibraryResult.ofItem(browsable(id, "Resonance"), params))
+        }
 
         override fun onGetChildren(
             session: MediaLibrarySession,
@@ -458,30 +500,70 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>
         ): ListenableFuture<List<MediaItem>> = bg {
-            val out = ArrayList<MediaItem>(mediaItems.size)
-            for (item in mediaItems) {
-                if (item.mediaId.startsWith(TRACK_PREFIX)) {
-                    out.add(queued(item, item.mediaId))
-                } else {
-                    // a shelf was asked to play: queue what it holds
-                    val tracks = childrenOf(item.mediaId).filter { it.mediaId.startsWith(TRACK_PREFIX) }
-                    for (child in tracks) out.add(queued(child, child.mediaId))
-                    // the car's "For You" is the taste playlist: its plays are
-                    // logged as SUGGESTION plays, like the phone's For you page
-                    // and so is the Quick pick: the phone's dial logs its
-                    // releases as suggestions too (`AppModel.playAlbumShelfFrom`)
-                    if (item.mediaId == FOR_YOU || item.mediaId.startsWith(PICK_PREFIX)) {
-                        repo.noteTasteQueue(tracks.map { it.mediaId.removePrefix(TRACK_PREFIX) })
-                    } else {
-                        // any other shelf is not the taste playlist: its plays
-                        // are library plays (review of 2026-12-14)
-                        repo.endTasteQueue()
-                    }
-                }
-            }
-            out
+            pressed(mediaItems).flatMap { it.rows }
         }
     }
+
+    // ── what a press plays ──────────────────────────────────────────────────
+
+    /** What one pressed item plays: its tracks as queue rows, and whether
+     *  those plays are the taste playlist's. A track stands for itself. */
+    private class Pressed(val rows: List<MediaItem>, val shelf: Boolean, val taste: Boolean)
+
+    /** Turns a press — one item or several — into what it plays, and files
+     *  the taste queue for it. A press that plays nothing at all is refused
+     *  ([NothingToPlay]) instead of being queued: an empty queue would stop
+     *  the music that is playing, for a dial that is still empty or a release
+     *  that is gone, and Media3 leaves the player alone when a press fails.
+     *
+     *  A sleeve pressed on its own plays that release and the ones behind it
+     *  on the shelf (the dial's middle button); sleeves handed over together
+     *  are each just their own release, so they do not overlap. */
+    private fun pressed(mediaItems: List<MediaItem>): List<Pressed> {
+        val alone = mediaItems.size == 1
+        val groups = mediaItems.map { item ->
+            val id = item.mediaId
+            when {
+                id.startsWith(TRACK_PREFIX) -> Pressed(listOf(queued(item, id)), shelf = false, taste = false)
+                id.startsWith(PICK_PREFIX) -> {
+                    val key = id.removePrefix(PICK_PREFIX).toIntOrNull()
+                    val songs = when {
+                        key == null -> emptyList()
+                        alone -> pickTracks(key)
+                        else -> repo.suggestedAlbumSongs(key).map { mediaItem(it) }
+                    }
+                    Pressed(songs.map { queued(it, it.mediaId) }, shelf = true, taste = true)
+                }
+                // the whole Quick pick: the dial from its first release
+                id == QUICK_PICK -> {
+                    val first = repo.albumShelf().firstOrNull()
+                    val songs = if (first == null) emptyList() else pickTracks(first.albumKey)
+                    Pressed(songs.map { queued(it, it.mediaId) }, shelf = true, taste = true)
+                }
+                // a shelf was asked to play: queue what it holds
+                else -> {
+                    val tracks = childrenOf(id).filter { it.mediaId.startsWith(TRACK_PREFIX) }
+                    // the car's "For You" is the taste playlist: its plays
+                    // are logged as SUGGESTION plays, like the phone's For
+                    // you page
+                    Pressed(tracks.map { queued(it, it.mediaId) }, shelf = true, taste = id == FOR_YOU)
+                }
+            }
+        }
+        if (mediaItems.isNotEmpty() && groups.all { it.rows.isEmpty() }) {
+            throw NothingToPlay(mediaItems.map { it.mediaId })
+        }
+        // Any other shelf is not the taste playlist: its plays are library
+        // plays (review of 2026-12-14). The Quick pick is, as the phone's dial
+        // logs its releases as suggestions too (`AppModel.playAlbumShelfFrom`).
+        if (groups.any { it.shelf && !it.taste }) repo.endTasteQueue()
+        val taste = groups.filter { it.taste }.flatMap { it.rows }
+        if (taste.isNotEmpty()) repo.noteTasteQueue(taste.map { it.mediaId.removePrefix(TRACK_PREFIX) })
+        return groups
+    }
+
+    /** A press that found nothing to play; the player is left as it was. */
+    class NothingToPlay(ids: List<String>) : IllegalArgumentException("nothing to play for $ids")
 
     /** One queue row, carrying this app's own address for the track.
      *
@@ -502,10 +584,106 @@ class PlaybackService : MediaLibraryService() {
             .setTitle(title)
             .setIsBrowsable(true)
             .setIsPlayable(false)
-            .apply { if (subtitle != null) setSubtitle(subtitle) }
+            .apply { if (subtitle != null) withLine(title, subtitle) }
             .apply { if (extras != null) setExtras(extras) }
             .build()
         return MediaItem.Builder().setMediaId(id).setMediaMetadata(meta).build()
+    }
+
+    /**
+     * The line a car draws under an item's title.
+     *
+     * A car reads the tree through Media3's legacy face, which turns every
+     * item into a `MediaDescription` (`LegacyConversions
+     * .convertToMediaDescriptionCompat`, read in the 1.4.1 bytecode). That
+     * conversion keeps `subtitle` only when the item also has a
+     * `displayTitle`; without one it fills the lines from the title, the
+     * artist and the album instead, and the subtitle is dropped. So the line
+     * always goes with a display title — the item's own title.
+     */
+    private fun MediaMetadata.Builder.withLine(title: String, line: String): MediaMetadata.Builder =
+        setDisplayTitle(title).setSubtitle(line)
+
+    /** "Artist · why": who it is by, then why it is offered, in the one line
+     *  a car has under a title; the artist alone when there is no why. */
+    private fun byAndWhy(artist: String, why: String?): String =
+        if (why.isNullOrBlank()) artist else if (artist.isBlank()) why else "$artist · $why"
+
+    // ── the root's tabs ──────────────────────────────────────────────────────
+    //
+    // Android Auto draws the root's shelves as tabs, and only as many as it
+    // says it can (`EXTRAS_KEY_ROOT_CHILDREN_LIMIT` in the root hints; the
+    // documented norm is four). Shelves past that are dropped or hidden, and
+    // the root has ten. So a car that names a limit smaller than the root is
+    // handed a root of its own: the first `limit - 1` shelves, then a "More"
+    // tab holding every other shelf in the same order — nothing becomes
+    // unreachable. A browser that names no limit (the phone's own, a test, a
+    // car that sends none) gets the whole root as before.
+    //
+    // The limit travels in the root's id ("root:4"), so the tree stays a pure
+    // function of the id it is asked for: no table of browsers to keep, and a
+    // car that reconnects is handed the same root again.
+
+    /** Every shelf of the car's home screen, in the order a driver reaches
+     *  for them: what to play, then what is new, then the library, then ways
+     *  to browse it. */
+    private fun rootShelves(): List<MediaItem> = listOf(
+        browsable(FOR_YOU, "For You", "picked by your taste profile"),
+        browsable(
+            QUICK_PICK, "Quick pick",
+            if (dialKeys().isEmpty()) DIAL_EMPTY_LINE else "the dial's top releases",
+            gridOfSleeves()
+        ),
+        browsable(RADIO, "Radio", "stations around artists you play"),
+        browsable(MIXES, "Made for you", "mixes from your own plays"),
+        browsable(DISCOVER, "New for you", "pulled from Qobuz"),
+        browsable(RECENT, "Recently played", null),
+        browsable(LIBRARY, "Your library", "${repo.library.size} recordings"),
+        browsable(GENRES, "Genres", null),
+        browsable(ALBUMS, "Albums", null),
+        browsable(ARTISTS, "Artists", null),
+    )
+
+    /** The root id for a car that draws [tabs] root shelves (0 = it did not
+     *  say): the whole root when everything fits. */
+    private fun rootIdFor(tabs: Int): String =
+        if (tabs <= 0 || rootShelves().size <= tabs) ROOT_ID else ROOT_TABS_PREFIX + tabs
+
+    /** The shelves of a root that holds [tabs] tabs: the first `tabs - 1`,
+     *  then "More" with the rest. */
+    private fun rootWithTabs(tabs: Int): List<MediaItem> {
+        val shelves = rootShelves()
+        if (tabs <= 0 || shelves.size <= tabs) return shelves
+        val kept = tabs - 1
+        return shelves.take(kept) + moreItem(kept)
+    }
+
+    private fun moreItem(after: Int): MediaItem {
+        val rest = rootShelves().drop(after).joinToString(", ") { it.mediaMetadata.title.toString() }
+        return browsable(MORE_PREFIX + after, "More", rest)
+    }
+
+    // ── keeping the car's Quick pick current ─────────────────────────────────
+
+    /** The album keys the dial shows now, best first. */
+    private fun dialKeys(): List<Int> = repo.albumShelf().take(ALBUM_DIAL_SIZE).map { it.albumKey }
+
+    /** The shelf was replaced: when the dial's releases changed, a car that
+     *  is showing the Quick pick is told to read it again, and every root
+     *  handed out too when the dial went from empty to filled or back (the
+     *  Quick pick tab's own line says which). */
+    private fun dialMoved() {
+        if (released) return
+        val now = dialKeys()
+        if (now == dialShown) return
+        val emptinessChanged = now.isEmpty() != dialShown.isEmpty()
+        dialShown = now
+        session.notifyChildrenChanged(QUICK_PICK, now.size, null)
+        if (emptinessChanged) {
+            for (root in rootsHandedOut + ROOT_ID) {
+                session.notifyChildrenChanged(root, childrenOf(root).size, null)
+            }
+        }
     }
 
     // ── the Quick pick, in the car ───────────────────────────────────────────
@@ -521,20 +699,25 @@ class PlaybackService : MediaLibraryService() {
 
     /** The folder's own hint to a car: draw what is inside as a grid of
      *  sleeves rather than a list of lines (the Android Auto content-style
-     *  extras, `MediaConstants.EXTRAS_KEY_CONTENT_STYLE_*`). */
+     *  extras, `MediaConstants.EXTRAS_KEY_CONTENT_STYLE_*`). Only the
+     *  playable style is named: a folder's style hints reach its immediate
+     *  children, and every child of the Quick pick is a playable sleeve. */
     private fun gridOfSleeves(): Bundle = Bundle().apply {
         putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
-        putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
     }
 
-    /** One release on the car's Quick pick: a sleeve that plays when pressed. */
+    /** One release on the car's Quick pick: a sleeve that plays when pressed.
+     *  Under its title, the artist and the dial's own "why" (the first
+     *  reason, as the phone's dial shows it); the why alone is also the
+     *  item's description. */
     private fun pickItem(a: AlbumSuggestion): MediaItem {
+        val why = a.reasons.firstOrNull()
         val meta = MediaMetadata.Builder()
             .setTitle(a.title)
             .setArtist(a.artist)
             .setAlbumTitle(a.title)
-            // the dial's own "why": the first reason, as on the phone
-            .setSubtitle(a.reasons.firstOrNull() ?: a.artist)
+            .withLine(a.title, byAndWhy(a.artist, why))
+            .apply { if (why != null) setDescription(why) }
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_ALBUM)
@@ -570,21 +753,11 @@ class PlaybackService : MediaLibraryService() {
     private fun childrenOf(parentId: String): MutableList<MediaItem> {
         val out = ArrayList<MediaItem>()
         when {
-            parentId == ROOT_ID -> {
-                // The car's own home screen. Every shelf the phone has, in the
-                // order a driver reaches for them: what to play, then what is new,
-                // then the library, then ways to browse it.
-                out.add(browsable(FOR_YOU, "For You", "picked by your taste profile"))
-                out.add(browsable(QUICK_PICK, "Quick pick", "the dial's top releases", gridOfSleeves()))
-                out.add(browsable(RADIO, "Radio", "stations around artists you play"))
-                out.add(browsable(MIXES, "Made for you", "mixes from your own plays"))
-                out.add(browsable(DISCOVER, "New for you", "pulled from Qobuz"))
-                out.add(browsable(RECENT, "Recently played", null))
-                out.add(browsable(LIBRARY, "Your library", "${repo.library.size} recordings"))
-                out.add(browsable(GENRES, "Genres", null))
-                out.add(browsable(ALBUMS, "Albums", null))
-                out.add(browsable(ARTISTS, "Artists", null))
-            }
+            parentId == ROOT_ID -> out.addAll(rootShelves())
+            parentId.startsWith(ROOT_TABS_PREFIX) ->
+                parentId.removePrefix(ROOT_TABS_PREFIX).toIntOrNull()?.let { out.addAll(rootWithTabs(it)) }
+            parentId.startsWith(MORE_PREFIX) ->
+                parentId.removePrefix(MORE_PREFIX).toIntOrNull()?.let { out.addAll(rootShelves().drop(it.coerceAtLeast(0))) }
             parentId == FOR_YOU -> {
                 for ((song, s) in repo.suggestionSongs().take(40)) {
                     out.add(mediaItemWithHint(song, s.reasons.firstOrNull()))
@@ -663,17 +836,21 @@ class PlaybackService : MediaLibraryService() {
      *  index always names the same mix within a session. */
     private fun mixIndex(mediaId: String): Int? = mediaId.removePrefix(MIX_PREFIX).toIntOrNull()
 
+    /** A For You row: the track, with the artist and the taste profile's
+     *  reason for it on the line under its title. */
     private fun mediaItemWithHint(song: Song, hint: String?): MediaItem {
         val base = mediaItem(song)
         if (hint == null) return base
-        val meta = base.mediaMetadata.buildUpon().setSubtitle(hint).build()
+        val meta = base.mediaMetadata.buildUpon().withLine(song.title, byAndWhy(song.artist, hint)).build()
         return base.buildUpon().setMediaMetadata(meta).build()
     }
 
     private fun itemFor(mediaId: String): MediaItem? = when {
         mediaId == ROOT_ID -> rootItem()
+        mediaId.startsWith(ROOT_TABS_PREFIX) -> browsable(mediaId, "Resonance")
+        mediaId.startsWith(MORE_PREFIX) -> mediaId.removePrefix(MORE_PREFIX).toIntOrNull()?.let { moreItem(it) }
         mediaId == FOR_YOU -> browsable(FOR_YOU, "For You")
-        mediaId == QUICK_PICK -> browsable(QUICK_PICK, "Quick pick", null, gridOfSleeves())
+        mediaId == QUICK_PICK -> rootShelves().first { it.mediaId == QUICK_PICK }
         mediaId.startsWith(PICK_PREFIX) -> {
             val key = mediaId.removePrefix(PICK_PREFIX).toIntOrNull()
             repo.albumShelf().firstOrNull { it.albumKey == key }?.let { pickItem(it) }
@@ -712,6 +889,12 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val ROOT_ID = "root"
+        /** A root for a car that draws only so many tabs: "root:<tabs>". */
+        const val ROOT_TABS_PREFIX = "root:"
+        /** The root's "More" tab: every shelf from "more:<n>" on. */
+        const val MORE_PREFIX = "more:"
+        /** The Quick pick tab's line while the dial has nothing on it yet. */
+        const val DIAL_EMPTY_LINE = "nothing on the dial yet — play something"
         const val FOR_YOU = "foryou"
         const val RADIO = "radio"
         /** The phone's dial, in the car: the top suggested releases. */
