@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import androidx.core.content.IntentCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -1083,12 +1084,13 @@ class PlaybackService : MediaLibraryService() {
         /** How far one jump goes, back or forward (ms). */
         const val SEEK_STEP_MS = 10_000L
 
-        /** The `KeyEvent` a media-button intent carries, if any. */
-        @Suppress("DEPRECATION")
+        /** The `KeyEvent` a media-button intent carries, if any. AndroidX's
+         *  `IntentCompat` uses the typed `getParcelableExtra` only from API 34,
+         *  where the API 33 platform bug in that call is fixed, and the
+         *  untyped one on older releases. */
         fun mediaKeyOf(intent: Intent): KeyEvent? =
             if (intent.action != Intent.ACTION_MEDIA_BUTTON) null
-            else if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
-            else intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+            else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
 
         /** The player commands of the system's media controls: the default
          *  set without the player's own jumps, which reach those controls as

@@ -1457,7 +1457,7 @@
    "value": "none — a held pointer keeps picking past the rim",
    "unit": "",
    "estimated": true,
-   "note": "src/dial.rs: DIAL_OFF_RING no longer exists. Past the rim the wheel used to stop picking because letting go out there threw the sleeve away; that gesture was removed on 2026-11-13 at the person's own request (*\"the swipe to wave off should be removed, because it's fucking annoying. We still need a 'replace this suggestion'-action though, but it should just be a button.\"*), so on_the_ring() has no outer bound and a held pointer keeps bringing the sleeve it is over to the middle."
+   "note": "src/dial.rs: DIAL_OFF_RING no longer exists. Past the rim the wheel used to stop picking because letting go out there threw the sleeve away; that gesture was removed on 2026-11-13 at the person's own request (*\"the swipe to wave off should be removed, because it's fucking annoying. We still need a 'replace this suggestion'-action though, but it should just be a button.\"*), so on_the_ring() has no outer bound and a held pointer keeps bringing the sleeve it is over to the middle. 2026-12-15, phone only (android/.../ui/Dial.kt AlbumDial): the outer bound applies to where a finger first goes down, not to where a held one goes — a touch that starts in the corners of the wheel's square, outside the disc (radius = half the square), is left to the page, so For you scrolls and a tap there picks nothing; once held on the disc there is still no outer bound. The desktop still leaves plain scrolling to the page, as it did (src/dial.rs), but there the bound on where a press starts was not added: click_target has no outer bound, so a click in the square's corners, outside the disc, still picks the sleeve in that direction, which a phone tap there no longer does — a parity gap left for the desktop copy (verifier finding on the phone dial UX round, 2026-12-15)."
   },
   {
    "name": "wheel width in the For you shelf",
@@ -1683,7 +1683,7 @@
    "group": "quick pick",
    "value": 0.3,
    "unit": "share of the radius",
-   "source": "the desktop copy's dial::DIAL_SCRUB_MIN (0.30); android ui/Dial.kt DIAL_SCRUB_MIN, used for the drag start that picks a sleeve by dragging round the rim"
+   "source": "the desktop copy's dial::DIAL_SCRUB_MIN (0.30); android ui/Dial.kt DIAL_SCRUB_MIN, until 2026-12-15 used in detectDragGestures' onDragStart, where a drag that started on the rim picked a sleeve at once. 2026-12-15: the phone's two detectors (detectTapGestures + detectDragGestures) became one awaitEachGesture loop in AlbumDial; past touch slop every move at least DIAL_SCRUB_MIN out picks the sleeve under it, as before."
   },
   {
    "name": "phone long press on a row",
@@ -1888,11 +1888,35 @@
    "source": "Lw27;->a (classes3.dex offsets 00ec-0170) is the count of launches and plays this asks — the same counts the popularity/fatigue term already uses (item_rating 0..900); the rarity weight it replaced is Idf::build's `ln(n/(1+df)).max(0.05)` over the catalogue. Read together in taste/src/engine.rs launch_and_play_counts + artist_outside_the_listening."
   },
   {
+   "name": "phone wheel centre crossfade",
+   "group": "quick pick",
+   "value": 120,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android ui/Dial.kt CENTRE_CROSSFADE_MS: how long the middle of the phone's wheel takes to cross from one record to the next when the pick moves. Added on 2026-12-15 in the phone's dial UX round (the middle used to switch in one frame, and showed a flat grey disc for a release without a cover). Chosen, not measured: short enough that a thumb running round the ring never waits on it. Phone only; the desktop's wheel switches at once."
+  },
+  {
+   "name": "phone notice, how long it stays",
+   "group": "ui",
+   "value": 5000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android ui/App.kt NOTICE_MILLIS (the plain `delay(5_000)` until 2026-12-15): how long a notice at the bottom of the phone app stays up before it goes by itself; a tap on it or its ✕ dismisses it sooner. Chosen, not measured. Since 2026-12-15 noticeTimeoutMillis also asks Android's accessibility settings (Compose's AccessibilityManager.calculateRecommendedTimeoutMillis, text and icon, no controls) and keeps the longer of the two, so a person who set a longer time gets it. Rationale in MECHANICS.md §45.3."
+  },
+  {
+   "name": "phone notice with an action, how long it stays",
+   "group": "ui",
+   "value": 8000,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android ui/App.kt NOTICE_WITH_ACTION_MILLIS: a notice that carries an action — Undo after Replace suggestion, added in the phone's dial UX round of 2026-12-15 — stays up this long instead of NOTICE_MILLIS, so there is time to reach for the button. Chosen, not measured. noticeTimeoutMillis asks Android's accessibility settings as Material's SnackbarHost does for an actionable snackbar (text, icon and controls) and keeps the longer of the two, so a TalkBack user who set a longer \"time to take action\" can still reach Undo (verifier finding on that round). Phone only; the desktop has no undo for a replace yet (FEATURES.md row 40)."
+  },
+  {
    "name": "the wheel's held button may go down",
    "group": "quick pick",
    "value": "anywhere on the wheel, the middle included",
    "unit": "",
-   "source": "the person's own instruction of 2026-11-13: *\"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\"*. src/dial.rs reads the pointer's position while `resp.dragged()` (it needs no memory of where the press began), and android ui/Dial.kt's onDragStart no longer refuses a landing inside DIAL_SCRUB_MIN — it only picks at once when the finger lands on the ring."
+   "source": "the person's own instruction of 2026-11-13: *\"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\"*. src/dial.rs reads the pointer's position while `resp.dragged()` (it needs no memory of where the press began), and from 2026-11-13 until 2026-12-15 android ui/Dial.kt's onDragStart no longer refused a landing inside DIAL_SCRUB_MIN — it only picked at once when the finger landed on the ring. 2026-12-15, phone: onDragStart went with detectDragGestures — AlbumDial's single awaitEachGesture loop takes a finger that goes down anywhere on the disc, the middle included, as before, but a landing picks nothing by itself: the pick moves once the finger has passed touch slop (every move DIAL_SCRUB_MIN out or more), or on the up of a tap that never moved. Only a finger that goes down in the square's corners, outside the disc, is left to the page (see 'wheel picking, outer edge'); and a down a flinging For you already took (the touch that stops the fling) may still turn the wheel but is never a tap — it neither plays nor picks."
   },
   {
    "name": "letting go of the wheel",

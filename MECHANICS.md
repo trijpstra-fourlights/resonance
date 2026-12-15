@@ -4118,6 +4118,54 @@ the title/artist/year/genre/track count and *why it was picked* underneath, and 
 dragging round the ring steps through them like a click wheel. A tap inside 60% of the radius is the
 centre button, which is the only threshold in the gesture code (`r * 0.60`).
 
+**2026-12-15, the phone's dial UX round** (Thomas: *"I'd also like to use the iPod-style picker there
+(and improve it as such; its UX is not very good at the moment)"*). Nothing in the rules above
+changed — a finger may go down anywhere on the wheel, the middle included, moving picks, lifting does
+nothing, Replace suggestion is a button, the middle plays, five releases — and none of the six
+numbers `the_wheel_keeps_the_geometry_the_phone_uses` pins. What changed on the phone:
+
+- *The middle always shows the picked record*: the sleeves are drawn after the centre screen, so the
+  picked sleeve's halo (now `halfCover × 1.18 × pop`, inside the rim) and accent frame are never
+  covered; a release without a cover fills the middle with its own sleeve gradient instead of a flat
+  grey disc; the 42% scrim over the whole cover became a small round scrim behind the triangle
+  (`t × 1.9`, 45%), as the desktop draws it; the middle crosses over in 120 ms
+  (`CENTRE_CROSSFADE_MS`); unpicked sleeves are dimmed to 60%; the picked cover is loaded first.
+- *Five, whoever calls it*: `AlbumDial` takes `ALBUM_DIAL_SIZE` itself, as `src/dial.rs` does.
+- *The pick is a record, not a position* (`dialPick`): kept in saveable state, so it outlives For
+  you scrolling the wheel away; after a replace the record that came in is picked.
+- *The corners are the page's*: the two gesture detectors became one `awaitEachGesture` loop that
+  leaves a finger which goes down outside the disc to the list (it scrolls; a tap there picks
+  nothing). On the disc the gesture is as it was.
+- *Layout*: the `‹ n of 5 ›` stepper sits right under the wheel; Replace suggestion has its own row,
+  never Play's neighbour; one short hint line, the full hint behind Details; an exploratory pick's
+  reason starts "Stretch · ".
+- *TalkBack*: "n of 5: Title by Artist", double-tap plays and says so, and the wheel's actions step,
+  open and replace; the record's lines are one live region.
+- *Haptics* (`dialHaptic`): taking hold `GESTURE_START`, a step `SEGMENT_FREQUENT_TICK`, playing
+  `CONFIRM`, each with an older fallback; Open and Replace as before.
+- *Undo*: the replace notice says "replaced" and whether anything took the record's place, and
+  carries Undo (`AppModel.waveAway` → `unWaveAway`). Phone only; FEATURES.md row 40 says so.
+
+Fixed the same day, after a verifier read that round:
+
+- *A tap that stops a fling is only that.* A flinging For you consumes the down that stops it, in the
+  Initial pass, before the wheel sees it. `detectTapGestures` waited for an unconsumed down and so
+  ignored it; the single gesture loop did not, and the thumb that stopped a fling on the middle played
+  the record. The loop now notes `tapAllowed = !down.isConsumed` and neither plays nor picks on the up
+  of such a touch; a turn may still start from it, as `detectDragGestures`' did.
+- *The caption counts the wheel* (`dialCaption`): "the dial · five releases picked for you" stood over
+  "Nothing on the wheel yet" and over shorter wheels; it now says how many are on it, and "up to
+  five" over an empty one.
+- *The click after a replace is only after a replace*: the step haptic fired whenever the picked record
+  left the wheel, for any reason — a re-rank, or the wheel rebuilt from saved state as For you
+  scrolled back to it. It now fires only when the record the wheel's own Replace suggestion sent away
+  has gone.
+- *How long the notice stays* has rows of its own (`NOTICE_MILLIS` 5 s, `NOTICE_WITH_ACTION_MILLIS`
+  8 s, both estimated), and `noticeTimeoutMillis` asks Android's accessibility settings as Material's
+  SnackbarHost does, so a TalkBack user who set a longer time can still reach Undo.
+- Left for the desktop copy: `src/dial.rs` `click_target` has no outer bound, so a click in the
+  square's corners still picks a sleeve there (see "wheel picking, outer edge").
+
 `Play album` queues the release's whole track list through the one `PlaybackService` and records the
 first track as a `SUGGESTION` play, so the taste profile learns from a release the same way it learns
 from a single pick.
@@ -7965,5 +8013,13 @@ it adds, `SEEK_STEP_MS` in `android/.../play/PlaybackService.kt`, row
   `SEEK_STEP_MS`. Giving the notification controller the jumps back made them
   pass too, which shows the refusal came from that grant. The player is
   wrapped so that it offers the jumps as a loaded track does (no track loads
-  under Robolectric). Not yet tried on a real headset, steering wheel or head
+  under Robolectric). Every jump is checked from 30 s in, so a second jump
+  back cannot hide behind the clamp at 0 (a rewind key made to jump twice
+  fails both key tests; from the earlier 10 s start it passed), and the
+  check drains the main looper for 100 ms afterwards so a late second jump
+  would land before it. `aJumpKeyThePlayerCannotOfferIsLeftToMedia3` covers
+  the other branch: with a player that does not offer the jumps, the keys ask
+  no jump of it, its position stays put, and `onMediaButtonEvent` returns
+  false so Media3 runs them itself (a callback that jumps without asking the
+  player fails it). Not yet tried on a real headset, steering wheel or head
   unit.
