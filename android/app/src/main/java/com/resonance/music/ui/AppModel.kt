@@ -453,21 +453,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * accident" was one of the three things about the dial Thomas named
      * (2026-12-15). The wheel itself only plays when it has been still for a
      * moment (`Dial.kt` DIAL_SETTLE_MS); this is the way back for a play that
-     * gets through anyway. What the engines already learned from the play
-     * (its play row, and the listen outcome the player writes when it leaves a
-     * track) stands: Undo puts the music back, not the history.
+     * gets through anyway.
+     *
+     * Undo also puts back the repository's taste queue (`Repository.tasteQueueNow`
+     * / `restoreTasteQueue`): the shelf's play adds its tracks to it, and left
+     * there they would file later plays wrongly — a restored library queue's
+     * track that is also on the shelf as a taste-playlist play, and a long
+     * shelf could push a restored For you queue's tracks out of the bounded set
+     * (verifier finding on the dial-at-the-top round). What the engines already
+     * learned from the play (its play row, and the listen outcome the player
+     * writes when it leaves a track) stands: Undo puts the music back, and how
+     * it will be filed, not the history already written.
      */
     internal fun playUndoably(songs: List<Song>, start: Int, said: String) {
         val before = playback.snapshot()
+        val tasteBefore = repo.tasteQueueNow()
         playback.play(songs, start)
         notice = said
-        if (before != null) noticeAction = NoticeAction(said, "Undo") { undoPlay(before) }
+        if (before != null) noticeAction = NoticeAction(said, "Undo") { undoPlay(before, tasteBefore) }
     }
 
-    /** The play notice's Undo: the queue, the track, the place in it and
-     *  whether it was playing, as they were. */
-    private fun undoPlay(before: QueueSnapshot) {
+    /** The play notice's Undo: the queue, the track, the place in it, whether
+     *  it was playing, and the taste queue, as they were. */
+    private fun undoPlay(before: QueueSnapshot, tasteBefore: List<String>) {
         playback.restore(before)
+        repo.restoreTasteQueue(tasteBefore)
         notice = PLAY_UNDONE
     }
 

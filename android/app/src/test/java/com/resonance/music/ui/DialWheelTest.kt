@@ -214,10 +214,10 @@ class DialWheelTest {
      *  Since the dial-at-the-top round (Thomas, 2026-12-15: the page not
      *  scrolling when the thumb lands on the wheel was one of the three things
      *  that bothered him most) a move that is *upright* from its start is the
-     *  page's — see the flick tests below. This one slants at about 50°, under
-     *  [DIAL_FLICK_STEEPNESS], so it is still a turn: every sleeve but the top
-     *  one lies at 54° or flatter from the middle, and a thumb heading for one
-     *  turns the wheel at once. */
+     *  page's — see the flick tests below. This one slants about 40° off
+     *  vertical, well outside the ±20° of [DIAL_FLICK_STEEPNESS], so it is
+     *  still a turn: a thumb heading from the middle for any sleeve turns the
+     *  wheel at once (aMoveFromTheMiddleTowardEachSleeveTurnsTheWheel). */
     @Test
     fun aSwipeUpFromTheMiddleTurnsTheWheelNotThePage() {
         wheelInAList()
@@ -321,19 +321,190 @@ class DialWheelTest {
         assertTrue("the page did not scroll", !scrolled())
     }
 
-    /** A rest on the middle is a hold, not a slow tap: the wheel has the
-     *  finger, and lifting it does nothing — it does not start the record. */
+    /** The slow tap the wheel always had: a still press on the middle, however
+     *  long, that never passes touch slop plays the picked record when it
+     *  lifts — the rest ([DIAL_HOLD_MS]) does not swallow it. The dial-at-the-
+     *  top round first made such a press a hold that played nothing; the
+     *  verifier named that a lost flow ("improve, never remove"), so it plays
+     *  again, still only on a settled wheel ([DIAL_SETTLE_MS]). */
     @Test
-    fun aRestOnTheMiddleThenLiftingPlaysNothing() {
+    fun aLongStillPressOnTheMiddleStillPlaysWhenItLifts() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+
+        compose.onNode(wheel).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 400)
+        compose.onNode(wheel).performTouchInput { up() }
+
+        assertEquals(listOf("Record 1"), played.map { it.title })
+        compose.onNodeWithText("1 of 5").assertExists()
+    }
+
+    /** The same slow tap a little off the centre, still on the centre screen
+     *  but past where a held finger starts picking: it plays the record that
+     *  was picked, and the rest does not swap the pick for the sleeve beside
+     *  the finger first. */
+    @Test
+    fun aLongStillPressOffCentreOnTheMiddlePlaysThePickedRecord() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+        val at = Offset(0.45f, 0f) // of the radius, to the right of the centre
+
+        compose.onNode(wheel).performTouchInput { down(center + at * (width / 2f)) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 400)
+        compose.onNodeWithText("1 of 5").assertExists()
+        compose.onNode(wheel).performTouchInput { up() }
+
+        assertEquals(listOf("Record 1"), played.map { it.title })
+    }
+
+    /** A rest on the middle that then moves is a hold all the same: the moves
+     *  turn the wheel, the page stays, and lifting plays nothing. */
+    @Test
+    fun aRestOnTheMiddleThatThenMovesTurnsTheWheelAndPlaysNothing() {
         val played = mutableListOf<AlbumSuggestion>()
         wheelInAList(onPlay = { played += it })
 
         compose.onNode(wheel).performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 40)
+        compose.onNode(wheel).performTouchInput {
+            slide(center, Offset(width - 4f, centerY))
+            up()
+        }
+
+        compose.onNodeWithText("2 of 5").assertExists()
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+        assertTrue("the page did not scroll", !scrolled())
+    }
+
+    /** A still press that lands while the wheel is not settled does not play
+     *  when it lifts, however long it was. */
+    @Test
+    fun aLongStillPressRightAfterTheStepperDoesNotPlay() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+
+        compose.onNodeWithContentDescription("Next album").performClick()
+        compose.onNode(wheel).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 400)
         compose.onNode(wheel).performTouchInput { up() }
 
         assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+    }
+
+    // ── how upright a flick has to be to be the page's ───────────────────────
+
+    /** A move from the middle in [degreesFromUp] (0 = straight up, clockwise),
+     *  out to [share] of the radius, quick and in a straight line, then lift. */
+    private fun TouchInjectionScope.fromTheMiddle(degreesFromUp: Double, share: Float = 0.9f) {
+        val a = Math.toRadians(degreesFromUp - 90.0)
+        val to = center + Offset((cos(a) * width / 2f * share).toFloat(), (sin(a) * width / 2f * share).toFloat())
+        down(center)
+        slide(center, to)
+        up()
+    }
+
+    /** From the middle, a thumb heading for any sleeve turns the wheel at once
+     *  and the page stays: the sleeves on the sides along their spokes (72°
+     *  and 288° round from straight up), the two bottom ones on the upright
+     *  edge of their covers (24° either side of straight down; their spokes
+     *  are at 36°), and the top one, which is straight up, on the shoulder of
+     *  its pick sector (30° off vertical; it owns ±36°). Only a move within
+     *  20° of vertical is the page's ([DIAL_FLICK_STEEPNESS]). */
+    @Test
+    fun aMoveFromTheMiddleTowardEachSleeveTurnsTheWheel() {
+        wheelInAList()
+        // (degrees round from straight up, the sleeve that comes to the middle)
+        val moves = listOf(72.0 to 2, 156.0 to 3, 204.0 to 4, 288.0 to 5, 30.0 to 1)
+        for ((deg, n) in moves) {
+            compose.onNode(wheel).performTouchInput { fromTheMiddle(deg) }
+            compose.onNodeWithText("$n of 5").assertExists()
+            assertTrue("a move toward sleeve $n leaves For you where it is", !scrolled())
+        }
+    }
+
+    /** …and the bottom sleeves along their own spokes too. */
+    @Test
+    fun aMoveFromTheMiddleAlongABottomSpokeTurnsTheWheel() {
+        wheelInAList()
+
+        compose.onNode(wheel).performTouchInput { fromTheMiddle(144.0) }
+        compose.onNodeWithText("3 of 5").assertExists()
+        compose.onNode(wheel).performTouchInput { fromTheMiddle(216.0) }
+        compose.onNodeWithText("4 of 5").assertExists()
+        assertTrue("the page did not scroll", !scrolled())
+    }
+
+    /** A flick within the cone — 15° off vertical — is still the page's. */
+    @Test
+    fun aFlickJustOffVerticalStillScrollsThePage() {
+        wheelInAList()
+
+        compose.onNode(wheel).performTouchInput {
+            val a = Math.toRadians(15.0 - 90.0)
+            val to = center + Offset((cos(a) * height * 0.6f).toFloat(), (sin(a) * height * 0.6f).toFloat())
+            swipe(center, to, durationMillis = 120)
+        }
+
+        assertTrue("a flick 15° off vertical scrolls For you", scrolled())
+    }
+
+    // ── a thumb that stops a fling and rests ─────────────────────────────────
+
+    /** The down that stops a For you fling is the list's, not a tap (see
+     *  aTapThatStopsAFlingPicksNothing), and resting on it changes nothing: it
+     *  does not take hold, does not pick the sleeve under it, does not play.
+     *  The rest-to-hold of the dial-at-the-top round first ignored that, so a
+     *  thumb that stopped a fling on a sleeve and stayed picked it. */
+    @Test
+    fun aThumbThatStopsAFlingAndRestsOnASleevePicksNothing() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelMidList(onPlay = { played += it })
+
+        flingFromTheCorner()
+        compose.onNode(wheel).performTouchInput { down(sleeve(1)) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 40)
+        compose.onNode(wheel).performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
         compose.onNodeWithText("1 of 5").assertExists()
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+    }
+
+    /** …and on the middle it plays nothing, however long it stays. */
+    @Test
+    fun aThumbThatStopsAFlingAndRestsOnTheMiddlePlaysNothing() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelMidList(onPlay = { played += it })
+
+        flingFromTheCorner()
+        compose.onNode(wheel).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 400)
+        compose.onNode(wheel).performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("1 of 5").assertExists()
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+    }
+
+    /** Such a thumb still turns the wheel when it moves round the ring, as it
+     *  always could: only the rest is taken away from it. */
+    @Test
+    fun aThumbThatStopsAFlingStillTurnsTheWheelWhenItMovesRound() {
+        wheelMidList()
+
+        flingFromTheCorner()
+        compose.onNode(wheel).performTouchInput {
+            down(sleeve(2))
+            slide(sleeve(2), sleeve(3))
+            up()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("4 of 5").assertExists()
     }
 
     // ── a tap on the middle plays only when the wheel is settled ─────────────

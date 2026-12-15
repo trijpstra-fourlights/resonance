@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -131,9 +132,19 @@ private const val DIAL_SCRUB_MIN = 0.30f
  * so the hand and the eye both know — after which every move turns it, as
  * before, straight up and down included.
  *
- * About 150-200 ms was asked for; the upper end, so a slow tap still counts as
- * a tap, and well under Android's 400 ms long press. Rebuild-chosen, not
- * measured (mechanics.json "phone wheel, rest before it takes hold").
+ * About 150-200 ms was asked for; the upper end, and well under Android's
+ * 400 ms long press. Rebuild-chosen, not measured (mechanics.json "phone
+ * wheel, rest before it takes hold").
+ *
+ * Two touches a rest does not change. A still press on the centre screen, of
+ * any length, that never passes touch slop is the slow tap it always was: the
+ * wheel takes hold (a move would turn it), the pick stays, and lifting plays
+ * the record when the wheel was settled as the finger went down
+ * ([DIAL_SETTLE_MS]). And the down a flinging For you took (the thumb that
+ * stops the fling) never takes hold by resting: it picks and plays nothing,
+ * and only a move past slop that is not upright turns the wheel from it. The
+ * round's first cut lost the one and gave the other a pick; its verifier
+ * named both.
  */
 internal const val DIAL_HOLD_MS = 200L
 
@@ -155,19 +166,31 @@ internal const val DIAL_SETTLE_MS = 300L
 /**
  * When a move that starts on the wheel is the page's: when, from where the
  * finger went down to where it passed touch slop, it went more than this many
- * times as far up or down as sideways (about 34° either side of vertical).
+ * times as far up or down as sideways — within 20° of vertical (tan 70° ≈
+ * 2.75).
  *
- * The number is the wheel's own geometry: from the middle every sleeve but the
- * top one lies along a spoke at 54° from horizontal or flatter (tan 54° ≈
- * 1.38), so a thumb heading from the middle for any of them still turns the
- * wheel at once; only the top sleeve, which is straight up, needs the rest
- * ([DIAL_HOLD_MS]) — as does a turn straight up or down the side of the ring,
- * which reads the same as a scroll. A sideways move and a move round the
- * bottom or the top of the ring turn the wheel at once, as they always did.
- * Rebuild-chosen (mechanics.json "phone wheel, how upright a flick is the
- * page's").
+ * The number is the wheel's own geometry. The sleeves sit at -90° + i·72°:
+ * the top one straight up, the two side ones 72° off vertical, the two bottom
+ * ones 36° off vertical (straight down ± 36°), the steepest after the top.
+ * Each cover is 0.40 of the radius wide, 0.755 out, so from the middle it
+ * spans about 15° either side of its spoke: the bottom covers reach to about
+ * 21° of vertical. A cone of ±20° leaves every part of every cover but the top
+ * one outside it, so a thumb heading from the middle for any of the four
+ * turns the wheel at once; their spokes have 16° to spare. The top sleeve's
+ * cover lies inside the cone — a thumb heading straight up for it is a
+ * scroll — so from the middle it is reached by a move that slants 20° or more
+ * (its pick sector reaches 36° either side), by a rest ([DIAL_HOLD_MS]), or
+ * round the ring; a turn straight up or down the side of the ring needs the
+ * rest too, as it reads the same as a scroll. A sideways move and a move
+ * round the bottom or the top of the ring turn the wheel at once, as they
+ * always did.
+ *
+ * 1.5 (about 34° of vertical) in the round's first cut: only 2.3° steeper
+ * than the bottom spokes, so nearly half of each bottom sleeve's sector was
+ * the page's (verifier finding). Rebuild-chosen (mechanics.json "phone wheel,
+ * how upright a flick is the page's").
  */
-internal const val DIAL_FLICK_STEEPNESS = 1.5f
+internal const val DIAL_FLICK_STEEPNESS = 2.75f
 
 /** No time yet: the wheel has neither moved nor changed its pick. */
 private const val NEVER = Long.MIN_VALUE / 4
@@ -377,12 +400,14 @@ private fun sleeveBrush(album: AlbumSuggestion, topLeft: Offset, bottomRight: Of
  * three" of the page not scrolling, starting an album by accident and seeing
  * poorly which album is picked; and yes to the wheel at the top of For you)
  * kept every one of those rules again:
- *  - scroll or turn: a quick upright flick that starts on the wheel, the middle
- *    included, scrolls the page ([DIAL_FLICK_STEEPNESS]); the wheel takes hold
- *    when the finger rests ([DIAL_HOLD_MS]) or moves sideways or round the
- *    ring first, and the rim lights while it has hold;
+ *  - scroll or turn: a quick flick within 20° of vertical that starts on the
+ *    wheel, the middle included, scrolls the page ([DIAL_FLICK_STEEPNESS]);
+ *    the wheel takes hold when the finger rests ([DIAL_HOLD_MS]) or moves any
+ *    other way first — sideways, round the ring, or from the middle toward a
+ *    sleeve — and the rim lights while it has hold;
  *  - a tap on the middle plays only when the wheel is settled
- *    ([DIAL_SETTLE_MS]), and the play's notice carries Undo
+ *    ([DIAL_SETTLE_MS]) — a slow one too, however long the finger rests,
+ *    if it never moved — and the play's notice carries Undo
  *    (`AppModel.playUndoably`);
  *  - "n of 5" is in the text colour, and the sleeves not picked are faded
  *    further ([UNPICKED_SLEEVE_ALPHA]).
@@ -609,17 +634,24 @@ fun AlbumDial(
                     //       DIAL_HOLD_MS: a tap. Inside CENTRE_TAP_SHARE it
                     //       plays — when the wheel is settled (DIAL_SETTLE_MS)
                     //       — and outside it picks the sleeve it was on;
-                    //     - pass touch slop upright (DIAL_FLICK_STEEPNESS): a
-                    //       flick, the page's. Nothing more is consumed, For you
-                    //       scrolls, and the pick stays where it was;
+                    //     - pass touch slop within 20° of vertical
+                    //       (DIAL_FLICK_STEEPNESS): a flick, the page's. Nothing
+                    //       more is consumed, For you scrolls, and the pick
+                    //       stays where it was;
                     //     - pass touch slop any other way (sideways, round the
-                    //       ring): the wheel takes hold at once;
+                    //       ring, toward any sleeve from the middle): the wheel
+                    //       takes hold at once;
                     //     - rest for DIAL_HOLD_MS: the wheel takes hold, and the
-                    //       sleeve under the finger comes to the middle.
+                    //       sleeve under the finger comes to the middle — on the
+                    //       centre screen there is none, and the pick stays.
                     //    Held, the wheel consumes every move (the page stays put)
                     //    and every move DIAL_SCRUB_MIN out or more brings the
                     //    sleeve under it to the middle, with no outer bound —
-                    //    past the rim too. Lifting a held finger does nothing.
+                    //    past the rim too. Lifting a held finger does nothing,
+                    //    but for the slow tap: a rest on the centre screen that
+                    //    never passed slop plays on lift, when the wheel was
+                    //    settled as it went down, as every still press there
+                    //    always did.
                     //  - a down something above already took is not a tap. A
                     //    flinging For you takes the down that stops it (its
                     //    drag detector consumes it in the Initial pass, before
@@ -628,7 +660,8 @@ fun AlbumDial(
                     //    loop did not, so the thumb that stopped a fling on the
                     //    middle played the record (verifier finding on the dial
                     //    UX round, 2026-12-15). The turn still starts from such
-                    //    a down, as detectDragGestures' did.
+                    //    a down, as detectDragGestures' did, when it moves past
+                    //    slop and not upright; resting on it takes nothing.
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val tapAllowed = !down.isConsumed
@@ -659,41 +692,61 @@ fun AlbumDial(
                         }
 
                         // the grab is felt once: the pick it may bring with it
-                        // does not click a second time on top of it
-                        fun takeHold(at: Offset) {
+                        // does not click a second time on top of it; null when
+                        // the finger is on the centre screen and picks nothing
+                        fun takeHold(at: Offset?) {
                             holding = true
                             haptic(DialHaptic.GRAB)
-                            pickAt(at, click = false)
+                            if (at != null) pickAt(at, click = false)
                         }
 
                         val slop = viewConfiguration.touchSlop
-                        // Before DIAL_HOLD_MS: what the finger did first, if
-                        // anything — lifted, was taken by something above, or
-                        // passed touch slop. Moves short of slop are left alone.
-                        var first: PointerInputChange? = null
-                        var gone = false
-                        val rested = withTimeoutOrNull(DIAL_HOLD_MS) {
+                        val onTheMiddle = hypot(down.position.x - cx, down.position.y - cy) <=
+                            radius * CENTRE_TAP_SHARE
+
+                        // What the finger does first: lifts, is taken by
+                        // something above, or passes touch slop. Moves short of
+                        // slop are left alone. Null when the pointer is gone.
+                        suspend fun AwaitPointerEventScope.firstThing(): PointerInputChange? {
                             while (true) {
                                 val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                if (c == null) {
-                                    gone = true
-                                    break
-                                }
+                                    ?: return null
                                 if (c.changedToUpIgnoreConsumed() || c.isConsumed ||
                                     (c.position - down.position).getDistance() > slop
-                                ) {
-                                    first = c
-                                    break
-                                }
+                                ) return c
                             }
-                        } == null
+                        }
+
+                        // Before DIAL_HOLD_MS: what the finger did first, if
+                        // anything.
+                        var gone = false
+                        var first = withTimeoutOrNull(DIAL_HOLD_MS) {
+                            firstThing().also { if (it == null) gone = true }
+                        }
                         if (gone) return@awaitEachGesture
+                        if (first == null && !tapAllowed) {
+                            // A down something above took — the thumb that
+                            // stopped a fling — does not get the wheel by
+                            // resting: it picked nothing and played nothing
+                            // before the rest-to-hold came, and still does
+                            // not (verifier finding on the dial-at-the-top
+                            // round). It waits on, and only a move past slop
+                            // that is not upright takes hold, as before.
+                            first = firstThing() ?: return@awaitEachGesture
+                        }
 
                         try {
                             val early = first
-                            if (rested || early == null) {
-                                // it rested: the wheel takes hold of it where it is
-                                takeHold(down.position)
+                            // a rest on the centre screen that never moves past
+                            // slop is still the slow tap it always was: it plays
+                            // on lift, when the wheel was settled as it went down
+                            var slowTap = false
+                            if (early == null) {
+                                // it rested: the wheel takes hold of it where it
+                                // is, and the sleeve under it comes to the middle
+                                // (on the centre screen there is none)
+                                takeHold(if (onTheMiddle) null else down.position)
+                                slowTap = onTheMiddle
                             } else if (early.changedToUpIgnoreConsumed()) {
                                 if (tapAllowed && !early.isConsumed) {
                                     val dx = early.position.x - cx
@@ -724,8 +777,14 @@ fun AlbumDial(
                             // Held: every move turns the wheel, and the page stays.
                             while (true) {
                                 val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (c.changedToUpIgnoreConsumed()) break
+                                if (c.changedToUpIgnoreConsumed()) {
+                                    if (slowTap && !c.isConsumed && settle.settledAt(down.uptimeMillis)) play()
+                                    break
+                                }
                                 c.consume()
+                                // a slow tap's jitter short of slop picks nothing
+                                if (slowTap && (c.position - down.position).getDistance() <= slop) continue
+                                slowTap = false
                                 pickAt(c.position)
                             }
                         } finally {

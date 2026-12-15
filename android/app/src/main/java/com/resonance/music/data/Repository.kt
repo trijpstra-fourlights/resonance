@@ -67,9 +67,12 @@ class Repository private constructor(private val ctx: Context) {
         private set
     /** The whole-release shelf, ranked by the same profile (see
      *  `taste::Recommender::suggestAlbums`). The dial and the "Albums for you"
-     *  row both read this. */
+     *  row both read this. Set only by the ranking here, and by the JVM tests:
+     *  the sample library ranks no whole release of its own (its records
+     *  carry no release type), and `PlayUndoTest` plays a shelf through
+     *  `AppModel.playAlbum`. */
     @Volatile var albumSuggestions: List<AlbumSuggestion> = emptyList()
-        private set
+        internal set
     @Volatile var history: List<PlayEvent> = emptyList()
         private set
     /** The account's playlists, read with the library. The desktop copy's
@@ -692,6 +695,19 @@ class Repository private constructor(private val ctx: Context) {
      *  logged as a taste-playlist play for as long as it stayed in the set. */
     fun endTasteQueue() {
         synchronized(tasteQueue) { tasteQueue.clear() }
+    }
+
+    /** The taste queue as it stands, oldest first: a play that is taken back
+     *  (the Undo on an album-shelf play, `AppModel.playUndoably`) puts it back
+     *  with [restoreTasteQueue], so the queue that returns is filed as it was. */
+    fun tasteQueueNow(): List<String> = synchronized(tasteQueue) { tasteQueue.toList() }
+
+    /** Put back what [tasteQueueNow] read, in its order. */
+    fun restoreTasteQueue(qids: List<String>) {
+        synchronized(tasteQueue) {
+            tasteQueue.clear()
+            tasteQueue.addAll(qids)
+        }
     }
 
     /** Where a play of [qid] that starts *now* came from: `SUGGESTION` while
