@@ -41,7 +41,7 @@ Run from the repo root:
   ```
 
   A `vX.Y.Z` tag must equal the `Cargo.toml` version at that commit and must be on `main`; it becomes a permanent non-prerelease release whose notes are that version's `CHANGELOG.md` section (`scripts/release-notes.sh`). Only tagged releases publish the AAR to GitHub Packages; dev AARs are release assets only.
-- The debug APK is signed with a fixed keystore restored from `ANDROID_DEBUG_KEYSTORE_B64`, so CI and local APKs upgrade each other:
+- The debug APK is signed with a fixed keystore restored from `ANDROID_DEBUG_KEYSTORE_B64`, so CI and local APKs upgrade each other. CI and the release workflow decode it to `$RUNNER_TEMP` and hand it to Gradle by path (`RESONANCE_DEBUG_KEYSTORE`, read in `android/app/build.gradle.kts`; alias `androiddebugkey`, passwords `android`), then `scripts/apk-signer-check.sh APK KEYSTORE` fails the build when the APK carries another key (tested by `scripts/test-apk-signer-check.sh`). A release without the secret fails rather than publish an APK that will not install over the last one; a fork's pull request (no secrets) only warns. Until 2026-12-15 the keystore was only dropped at `~/.android/debug.keystore`, and AGP still signed every release with a key made during that build, so each update needed an uninstall. To (re)set the secret:
 
   ```fish
   base64 -w0 ~/.android/debug.keystore | gh secret set ANDROID_DEBUG_KEYSTORE_B64 -R trijpstra-fourlights/resonance

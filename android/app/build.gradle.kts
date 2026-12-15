@@ -36,7 +36,33 @@ android {
         }
     }
 
+    // The phone updates itself, and Android installs an update only over a copy
+    // signed with the same key. The release workflow and CI decode the fixed
+    // debug keystore (the ANDROID_DEBUG_KEYSTORE_B64 secret) and name it here
+    // by path. Until 2026-12-15 they put it at ~/.android/debug.keystore and
+    // left the rest to AGP's default, but every dev APK still came out signed
+    // with a key made during that very build (its certificate dated minutes
+    // before the release), so each update needed an uninstall first. A path
+    // that does not exist fails the build instead of signing with a fresh key,
+    // and ../scripts/apk-signer-check.sh compares the APK with the keystore
+    // afterwards. Unset (a local build), the default debug keystore is used as
+    // before. The store keeps the debug defaults: alias androiddebugkey,
+    // passwords "android".
+    signingConfigs {
+        getByName("debug") {
+            System.getenv("RESONANCE_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { path ->
+                storeFile = file(path)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }

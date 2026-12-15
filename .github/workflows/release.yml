@@ -28,6 +28,9 @@ jobs:
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    # The CI's Android job builds the APK with the fixed debug key and checks
+    # it; a called workflow gets the repository's secrets only when handed them.
+    secrets: inherit
 
   version:
     name: Resolve the version
@@ -217,16 +220,27 @@ jobs:
 
       # A fixed debug keystore makes successive dev and tagged APKs upgrade each
       # other (and a local build, when the same keystore was uploaded). Without
-      # the secret the APK still builds, but over an existing install it will not.
+      # the secret no APK is published (until 2026-12-15 it only warned, and that
+      # APK would not install over an existing copy). The keystore is handed to
+      # Gradle by path (RESONANCE_DEBUG_KEYSTORE, read by
+      # android/app/build.gradle.kts): until 2026-12-15 it was put at
+      # ~/.android/debug.keystore for AGP to find, and every APK was still signed
+      # with a key made during the build. A keystore that cannot be opened stops
+      # here; the APK is compared with it after the build.
       - name: Restore the debug keystore
         env:
           ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
+          set -euo pipefail
           if [ -n "${ANDROID_DEBUG_KEYSTORE_B64:-}" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            store="$RUNNER_TEMP/resonance-debug.keystore"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$store"
+            keytool -list -keystore "$store" -storepass android -alias androiddebugkey >/dev/null \
+              || { echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is not a debug keystore (alias androiddebugkey, password android)"; exit 1; }
+            echo "RESONANCE_DEBUG_KEYSTORE=$store" >> "$GITHUB_ENV"
           else
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set; this APK will not upgrade an existing install."
+            echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is not set; an APK signed with another key would not install over an existing copy."
+            exit 1
           fi
 
       - name: Stamp this build's version (not committed)
@@ -237,6 +251,11 @@ jobs:
         run: |
           ./build.sh assembleDebug
           ./build.sh :taste:assembleRelease
+
+      # The phone installs an update only over a copy signed with the same key:
+      # an APK signed with any other key is not published.
+      - name: Check the APK is signed with the fixed key
+        run: sh scripts/apk-signer-check.sh android/app/build/outputs/apk/debug/app-debug.apk "${RESONANCE_DEBUG_KEYSTORE:-}"
 
       # The engine is published to GitHub Packages only for an archived release.
       # Dev AARs are release assets only; this keeps the 500 MB package quota for
