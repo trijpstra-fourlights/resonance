@@ -7893,3 +7893,52 @@ refuses a file signed with another key (the CI debug keystore
   calls stubbed) to catch platform API misuse: no errors, no warnings.
 * The Settings card (`ui/UpdatesCard.kt`) and the activity/service hooks were
   reviewed by eye; no device or emulator run was possible here.
+
+## 73. The ten-second jump back and forward: the car's buttons and the media keys (2026-12-15, built on 1.31.0)
+
+The person's report, 2026-12-15 (Dutch, translated): *"In Android Auto I can
+only do play/pause and +10 / -10 seconds. Not to the next or previous
+track."* The skips are the feature row `car-skips-tracks` in `features.json` /
+`FEATURES.md` (phone only); this section is the rationale for the one number
+it adds, `SEEK_STEP_MS` in `android/.../play/PlaybackService.kt`, row
+"car jump back and forward step (phone)" in `mechanics.json`, group
+`playback`.
+
+* **10 000 ms, both ways — this rebuild's own choice, estimated.** Nothing
+  in the original APK was read for it. Ten seconds is the size the person
+  names the jumps by ("+10 / -10") and the size of the standard icons the two
+  car buttons carry (`CommandButton.ICON_SKIP_BACK_10` /
+  `ICON_SKIP_FORWARD_10`). Before it the player ran on ExoPlayer's defaults,
+  5 s back and 15 s forward, so the car's "−10" and "+10" did not go ten
+  seconds. Set once on the player (`setSeekBackIncrementMs` /
+  `setSeekForwardIncrementMs`), it is the step of every jump the phone makes:
+  the car's two buttons (`SEEK_BACK_COMMAND` / `SEEK_FORWARD_COMMAND`, which
+  call `seekBack()` / `seekForward()`), a platform controller's
+  `transportControls.rewind()` / `fastForward()`, and a hardware media key.
+* **The media keys keep it.** So that Android Auto does not draw the jumps
+  twice (and in the skip places), the system's media controls — Media3's
+  media notification controller, whose commands become the platform
+  `PlaybackState` — no longer hold `COMMAND_SEEK_BACK` / `_FORWARD`
+  (`systemPlayerCommands`). Media3 1.4.1 runs every media key as that same
+  controller (`MediaSessionImpl.onMediaButtonEvent` →
+  `applyMediaButtonKeyEvent` → `seekBackForControllerInfo(
+  getMediaNotificationControllerInfo(), …)`, read from the
+  `media3-session-1.4.1` bytecode with `javap`), so the first version of the
+  change (`a6aaf46`) left `KEYCODE_MEDIA_REWIND` / `_FAST_FORWARD` from a
+  wired or Bluetooth headset, a steering-wheel button or a car stereo's AVRCP
+  pass-through refused as permission denied (the verifier's finding the same
+  day). `LibraryCallback.onMediaButtonEvent`, which Media3 calls for a key's
+  `ACTION_DOWN` before that handling, now answers the two keys itself with
+  the same step, one jump per press, only when the player offers the jump
+  (as Media3 asks of the player); every other key is left to Media3.
+* **How it was checked.** `CarControlsTest`, red first:
+  `aHeadsetsRewindAndFastForwardKeysStillJumpTenSeconds` presses the keys
+  through the platform session's `onMediaButton` (as the system and as the
+  Bluetooth stack) and `aMediaKeyHandedToTheServiceStillJumpsTenSeconds`
+  through the service's `onStartCommand`; both timed out with the keys
+  refused before the fix and pass after it, each checking a move of exactly
+  `SEEK_STEP_MS`. Giving the notification controller the jumps back made them
+  pass too, which shows the refusal came from that grant. The player is
+  wrapped so that it offers the jumps as a loaded track does (no track loads
+  under Robolectric). Not yet tried on a real headset, steering wheel or head
+  unit.

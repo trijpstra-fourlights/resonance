@@ -95,6 +95,10 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// jumps reach the dashboard once, as two buttons of the session's own with
 /// the standard ±10 icons (`SEEK_BACK_COMMAND` / `SEEK_FORWARD_COMMAND`), not
 /// also as the platform's rewind / fast-forward (`systemPlayerCommands`).
+/// A headset's, a steering wheel's or a car stereo's rewind / fast-forward
+/// key keeps its ten-second jump: Media3 runs media keys as the system's
+/// media controls, so the session answers those two keys itself first
+/// (`onMediaButtonEvent`; the verifier's finding the same day).
 /// Carried by the phone only: a desktop program has no dashboard to answer.
 /// The registry now holds 42 rows: 37 every copy carries, and 5 carried by
 /// one copy on purpose.

@@ -8,7 +8,10 @@ import android.media.session.MediaSession as PlatformSession
 import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Process
+import android.os.ResultReceiver
 import android.service.media.MediaBrowserService
+import android.view.KeyEvent
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
@@ -206,12 +209,106 @@ class CarControlsTest {
         return RecordingPlatformSession.sessions.first { it.sessionToken == token }
     }
 
-    /** What the system server does when Android Auto calls a transport
-     *  control on its `MediaController`: a call on the session's
-     *  `ISessionCallback` binder, naming Android Auto as the caller. */
+    /** What the system server does when Android Auto (or any other caller)
+     *  calls a transport control on its `MediaController`, or routes a media
+     *  key to this session: a call on the session's `ISessionCallback`
+     *  binder. Who the caller is goes in as the call's first arguments. */
     private fun PlatformSession.fromTheCar(call: (Any) -> Unit) {
         val stub = PlatformSession::class.java.getDeclaredField("mCbStub").apply { isAccessible = true }.get(this)!!
         call(stub)
+    }
+
+    /** A platform controller's `transportControls.rewind()` /
+     *  `fastForward()` — Android Auto's own, or any other app's — as the
+     *  system passes it on (`onRewind` / `onFastForward` on the binder). This
+     *  is not the media-key path; see [pressMediaKey]. */
+    private fun PlatformSession.transportJump(forward: Boolean, from: String) = fromTheCar { stub ->
+        stub.javaClass.getMethod(if (forward) "onFastForward" else "onRewind", String::class.java, Int::class.java, Int::class.java)
+            .invoke(stub, from, Process.myPid(), Process.myUid())
+    }
+
+    /**
+     * A hardware media key — a wired or Bluetooth headset, a steering-wheel
+     * button, a car stereo's AVRCP pass-through — pressed and released, the
+     * way the system hands it to the session it routes media keys to: an
+     * `ACTION_MEDIA_BUTTON` intent carrying the `KeyEvent`, on the binder's
+     * `onMediaButton`. Media3 1.4.1 takes it from there
+     * (`MediaSessionLegacyStub.onMediaButtonEvent` →
+     * `MediaSessionImpl.onMediaButtonEvent`: the session callback's
+     * `onMediaButtonEvent` first, then `applyMediaButtonKeyEvent`, which runs
+     * every key **as the media notification controller**, whoever sent it).
+     */
+    private fun PlatformSession.pressMediaKey(keyCode: Int, from: String = SYSTEM) = fromTheCar { stub ->
+        val onMediaButton = stub.javaClass.getMethod(
+            "onMediaButton", String::class.java, Int::class.java, Int::class.java,
+            Intent::class.java, Int::class.java, ResultReceiver::class.java
+        )
+        for ((seq, action) in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).withIndex()) {
+            val key = Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(action, keyCode))
+            onMediaButton.invoke(stub, from, Process.myPid(), Process.myUid(), key, seq, null)
+        }
+    }
+
+    /**
+     * The other way a media key reaches the app: the system hands it to the
+     * app's media-button receiver, which starts the service with it
+     * (`MediaSessionService.onStartCommand`; Media3 runs it as the media
+     * notification controller there too). Pressed and released.
+     */
+    private fun pressMediaKeyThroughTheReceiver(keyCode: Int) {
+        val component = ComponentName(app, PlaybackService::class.java)
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            val key = Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(component)
+                .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(action, keyCode))
+            service!!.get().onStartCommand(key, 0, 1)
+        }
+    }
+
+    /**
+     * The session's player, wrapped so that it offers the two jumps
+     * (`COMMAND_SEEK_BACK` / `_FORWARD`) the way it does on a phone once a
+     * track has loaded. Under Robolectric no track ever loads, so the playing
+     * item is never seekable and the bare player never offers them: Media3
+     * would then refuse a jump for that reason alone
+     * (`ConnectedControllersManager.isPlayerCommandAvailable` asks the player
+     * as well as the grant), and the platform state would lack rewind /
+     * fast-forward for that reason alone (`PlayerWrapper` intersects the
+     * granted commands with the player's). With the wrapper, what these tests
+     * see is decided by the session's grants and callbacks, as on a phone.
+     * Every call goes through to the service's own player.
+     */
+    private fun seekableSessionPlayer(): Player {
+        val session = service!!.get().sessions.first()
+        val jumps = Player.Commands.Builder().addAll(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD).build()
+        val seekable = object : ForwardingPlayer(session.player) {
+            override fun getAvailableCommands(): Player.Commands =
+                super.getAvailableCommands().buildUpon().addAll(jumps).build()
+
+            override fun isCommandAvailable(command: Int): Boolean =
+                jumps.contains(command) || super.isCommandAvailable(command)
+        }
+        session.player = seekable
+        return seekable
+    }
+
+    /** The car plays an album from its second track and the player has the
+     *  whole album: there is a position to jump from. */
+    private fun playingAnAlbumFromTheCar(player: Player) {
+        val album = albumAsTheCarReadsIt()
+        platformSession().carPlaysFromMediaId(album[1].mediaId!!)
+        ScreenshotHarness.idleUntil("the player to have the list") { player.mediaItemCount == album.size }
+    }
+
+    /** Jumps [press] and checks the player moved by exactly one step of
+     *  [PlaybackService.SEEK_STEP_MS] in [direction] (+1 / -1): one press,
+     *  one jump, the key's release adding none. */
+    private fun assertOneJump(what: String, player: Player, direction: Int, press: () -> Unit) {
+        val before = player.currentPosition
+        val target = before + direction * PlaybackService.SEEK_STEP_MS
+        press()
+        ScreenshotHarness.idleUntil(what) { player.currentPosition == target }
+        repeat(10) { ScreenshotHarness.idleUntil("a moment") { true } }
+        assertEquals(what, target, player.currentPosition)
     }
 
     private fun PlatformSession.carPlaysFromMediaId(mediaId: String) = fromTheCar { stub ->
@@ -240,6 +337,12 @@ class CarControlsTest {
 
     @Test
     fun theCarsOwnPathSkipsTracksAndKeepsBothJumpsOnceEach() {
+        // the player offers the jumps, as on a phone with a track loaded, so
+        // whether the platform state carries rewind / fast-forward is decided
+        // by what the system's media controls were granted, nothing else
+        val player = seekableSessionPlayer()
+        assertTrue("the player itself offers jumping back", player.isCommandAvailable(Player.COMMAND_SEEK_BACK))
+        assertTrue("and forward", player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD))
         val album = albumAsTheCarReadsIt()
         val session = platformSession()
         val record = RecordingPlatformSession.of(session)
@@ -257,11 +360,10 @@ class CarControlsTest {
         assertTrue("previous track", state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L)
         // the jumps are the session's own two buttons, not the platform's
         // rewind / fast-forward as well (the person's dashboard showed the
-        // jumps where the skips belong). Here the player never offers the
-        // jumps itself (no track loads under Robolectric, so nothing is
-        // seekable), so these two lines alone would hold either way; what
-        // keeps them true on a phone is checked at the source in
-        // onlyTheSystemsMediaControlsLoseRewindAndFastForward.
+        // jumps where the skips belong). With the player offering the jumps
+        // (above), these two fail as soon as the system's media controls are
+        // granted COMMAND_SEEK_BACK / _FORWARD again (checked by giving them
+        // back in onConnect: "no rewind beside them" fails).
         assertFalse("no rewind beside them", state.actions and PlaybackState.ACTION_REWIND != 0L)
         assertFalse("no fast-forward beside them", state.actions and PlaybackState.ACTION_FAST_FORWARD != 0L)
 
@@ -312,23 +414,60 @@ class CarControlsTest {
     }
 
     @Test
-    fun theCarsOwnControllerKeepsRewindAndFastForward() {
-        // A headset's or an older dashboard's rewind / fast-forward key comes
-        // in as the platform's onRewind / onFastForward from a controller of
-        // its own (Android Auto's here), not from the system's media controls,
-        // and Media3 checks it against that controller's commands: they keep
-        // the jumps. (The key press itself cannot be driven here: Media3 also
-        // asks the player to offer the jump, and under Robolectric no track
-        // ever loads, so the playing item is never seekable.)
-        val album = albumAsTheCarReadsIt()
-        platformSession().carPlaysFromMediaId(album[1].mediaId!!)
-        val player = service!!.get().sessions.first().player
-        ScreenshotHarness.idleUntil("the player to have the list") { player.mediaItemCount == album.size }
+    fun aHeadsetsRewindAndFastForwardKeysStillJumpTenSeconds() {
+        // The verifier's finding on a6aaf46: Media3 1.4.1 runs every media
+        // key as the media notification controller, so taking the jumps from
+        // that controller also took KEYCODE_MEDIA_REWIND / _FAST_FORWARD from
+        // headsets, steering wheels and AVRCP (refused as permission denied).
+        // The keys must jump ten seconds, each press once, whoever sends them.
+        val player = seekableSessionPlayer()
+        playingAnAlbumFromTheCar(player)
+        val session = platformSession()
+
+        // the system's own key routing (a wired headset, a steering wheel)
+        assertOneJump("fast-forward key", player, +1) { session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) }
+        assertOneJump("rewind key", player, -1) { session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_REWIND) }
+        // a car stereo's or a Bluetooth headset's AVRCP pass-through
+        assertOneJump("Bluetooth fast-forward", player, +1) {
+            session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, from = BLUETOOTH)
+        }
+        assertOneJump("Bluetooth rewind", player, -1) {
+            session.pressMediaKey(KeyEvent.KEYCODE_MEDIA_REWIND, from = BLUETOOTH)
+        }
+    }
+
+    @Test
+    fun aMediaKeyHandedToTheServiceStillJumpsTenSeconds() {
+        // the same keys arriving through the media-button receiver
+        val player = seekableSessionPlayer()
+        playingAnAlbumFromTheCar(player)
+
+        assertOneJump("fast-forward key", player, +1) { pressMediaKeyThroughTheReceiver(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) }
+        assertOneJump("rewind key", player, -1) { pressMediaKeyThroughTheReceiver(KeyEvent.KEYCODE_MEDIA_REWIND) }
+    }
+
+    @Test
+    fun aPlatformControllersRewindAndFastForwardStillJump() {
+        // A platform `MediaController`'s transportControls.rewind() /
+        // fastForward() (Android Auto's own controller here; any app's or a
+        // Bluetooth stack's that uses transport controls instead of keys)
+        // reaches Media3 as `onRewind` / `onFastForward` and is checked
+        // against **that caller's** own grant (`MediaSessionLegacyStub.
+        // dispatchSessionTaskWithPlayerCommand` → `tryGetController`), not
+        // the media notification controller's: it keeps the full default set
+        // and the jumps work. A regression guard: green before and after the
+        // change, since onConnect narrows only the notification controller.
+        val player = seekableSessionPlayer()
+        playingAnAlbumFromTheCar(player)
+        val session = platformSession()
+
+        assertOneJump("the car's fast-forward", player, +1) { session.transportJump(forward = true, from = ANDROID_AUTO) }
+        assertOneJump("the car's rewind", player, -1) { session.transportJump(forward = false, from = ANDROID_AUTO) }
 
         val car = legacyControllers().first { it.packageName == ANDROID_AUTO }
         val granted = grantedPlayerCommands(car, legacy = true)
-        assertTrue("car: jump back key", granted.contains(Player.COMMAND_SEEK_BACK))
-        assertTrue("car: jump forward key", granted.contains(Player.COMMAND_SEEK_FORWARD))
+        assertTrue("car: may jump back", granted.contains(Player.COMMAND_SEEK_BACK))
+        assertTrue("car: may jump forward", granted.contains(Player.COMMAND_SEEK_FORWARD))
     }
 
     /**
@@ -346,7 +485,9 @@ class CarControlsTest {
     }
 
     /** The controllers that came in through the platform session (a car,
-     *  a headset's keys): Media3's legacy stub keeps them apart. */
+     *  another app's platform `MediaController`): Media3's legacy stub keeps
+     *  them apart. A media key is not one of them: it runs as the media
+     *  notification controller (see [pressMediaKey]). */
     @Suppress("UNCHECKED_CAST")
     private fun legacyControllers(): List<MediaSession.ControllerInfo> {
         val manager = controllersManager(legacy = true)
@@ -382,8 +523,12 @@ class CarControlsTest {
         assertTrue("system: next track", system.contains(Player.COMMAND_SEEK_TO_NEXT))
         assertTrue("system: previous track", system.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
 
-        // The phone's own player keeps every command it had: its screens and
-        // a headset's jump keys still reach the player through it.
+        // The phone's own player keeps every command it had, for its own
+        // screens. (A headset's keys do not go through it: Media3 runs them as
+        // the media notification controller above, and
+        // PlaybackService.LibraryCallback.onMediaButtonEvent answers the two
+        // jump keys before Media3 checks that controller's grant;
+        // aHeadsetsRewindAndFastForwardKeysStillJumpTenSeconds.)
         val phoneInfo = session.connectedControllers.first {
             it.connectionHints.getBoolean(PlaybackService.PHONE_UI_HINT, false)
         }
@@ -396,6 +541,13 @@ class CarControlsTest {
     private companion object {
         /** Android Auto's package on the phone, as the system names the caller. */
         const val ANDROID_AUTO = "com.google.android.projection.gearhead"
+
+        /** The system itself, the caller of a key it routes from an input
+         *  device (a wired headset, a steering-wheel button). */
+        const val SYSTEM = "android"
+
+        /** The Bluetooth stack, the caller of an AVRCP pass-through key. */
+        const val BLUETOOTH = "com.android.bluetooth"
     }
 }
 
