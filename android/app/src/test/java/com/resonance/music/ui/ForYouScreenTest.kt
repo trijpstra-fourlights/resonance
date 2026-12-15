@@ -136,6 +136,27 @@ class ForYouScreenTest {
         )
     }
 
+    /**
+     * The wheel is the first thing on For you, above the For you playlist card,
+     * which stays right below it. Thomas, asked on 2026-12-15 whether the dial
+     * should sit at the top of For you above the playlist card: "yes, I think
+     * so". The card used to come first, which left the middle of a filled wheel
+     * (its play target) at or behind the tab bar on first open, against
+     * `Tuning.kt` ("The wheel comes first on purpose") and FEATURES.md row 39
+     * ("at the top of For you").
+     */
+    @Test
+    fun theWheelComesFirstWithThePlaylistCardRightBelowIt() {
+        val wheel = compose.onNodeWithText("QUICK PICK").getBoundsInRoot()
+        val card = compose.onNodeWithText("FOR YOU PLAYLIST").getBoundsInRoot()
+        assertTrue("Quick pick (${wheel.top}) is above the playlist card (${card.top})", wheel.top < card.top)
+        // the card is still there, as the one item between the wheel and the
+        // album shelf's heading
+        val rows = forYouSectionRows(0, 0, 0)
+        assertEquals("Quick pick is the item right after the sticky index", FOR_YOU_INDEX_ITEM + 1, rows[0])
+        assertEquals("the playlist card is the one item between it and Albums for you", rows[0] + 2, rows[1])
+    }
+
     @Test
     fun indexEntriesAreThumbSized() {
         for (name in FOR_YOU_SECTIONS) {

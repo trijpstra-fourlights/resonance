@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +64,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -84,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import com.resonance.music.taste.ALBUM_DIAL_SIZE
 import com.resonance.music.taste.AlbumSuggestion
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -110,6 +116,79 @@ import kotlin.math.sin
  */
 private const val DIAL_SCRUB_MIN = 0.30f
 
+/**
+ * How long a finger has to rest on the wheel before the wheel takes hold of it,
+ * when it has not already moved sideways or round the ring.
+ *
+ * Until the dial-at-the-top round every touch on the disc was the wheel's the
+ * moment it passed touch slop, so a thumb that landed on the wheel to scroll
+ * For you turned the wheel instead, and the page stood still: on a phone the
+ * wheel is about 345dp of a 851dp screen, right where a thumb scrolls. Thomas
+ * named that as one of the three things about the dial that bother him most
+ * (asked "what gets in the way most", his answer was "all three"). Now a quick
+ * upright flick ([DIAL_FLICK_STEEPNESS]) is the page's, and a finger that
+ * rests this long first is the wheel's — with the grab's haptic and a lit rim,
+ * so the hand and the eye both know — after which every move turns it, as
+ * before, straight up and down included.
+ *
+ * About 150-200 ms was asked for; the upper end, so a slow tap still counts as
+ * a tap, and well under Android's 400 ms long press. Rebuild-chosen, not
+ * measured (mechanics.json "phone wheel, rest before it takes hold").
+ */
+internal const val DIAL_HOLD_MS = 200L
+
+/**
+ * How long the wheel has to have been still before a tap on the middle plays.
+ *
+ * "Starting an album by accident" was the second of Thomas's three: a thumb
+ * that has just turned the wheel, or has just landed as For you comes to rest,
+ * is aiming at something that moved under it. A tap on the middle plays only
+ * when the pick has stood this long and the wheel has not moved on the screen
+ * for this long (For you scrolling or flinging moves it). A tap that is turned
+ * away does nothing; the next one plays. The tap that stops a fling was
+ * already no tap. Rebuild-chosen (mechanics.json "phone wheel, settled before
+ * a tap plays"); the Undo a play leaves (`AppModel.playUndoably`) is the
+ * second line of defence.
+ */
+internal const val DIAL_SETTLE_MS = 300L
+
+/**
+ * When a move that starts on the wheel is the page's: when, from where the
+ * finger went down to where it passed touch slop, it went more than this many
+ * times as far up or down as sideways (about 34° either side of vertical).
+ *
+ * The number is the wheel's own geometry: from the middle every sleeve but the
+ * top one lies along a spoke at 54° from horizontal or flatter (tan 54° ≈
+ * 1.38), so a thumb heading from the middle for any of them still turns the
+ * wheel at once; only the top sleeve, which is straight up, needs the rest
+ * ([DIAL_HOLD_MS]) — as does a turn straight up or down the side of the ring,
+ * which reads the same as a scroll. A sideways move and a move round the
+ * bottom or the top of the ring turn the wheel at once, as they always did.
+ * Rebuild-chosen (mechanics.json "phone wheel, how upright a flick is the
+ * page's").
+ */
+internal const val DIAL_FLICK_STEEPNESS = 1.5f
+
+/** No time yet: the wheel has neither moved nor changed its pick. */
+private const val NEVER = Long.MIN_VALUE / 4
+
+/**
+ * When the wheel last stopped being settled, for [DIAL_SETTLE_MS]: the frame
+ * its pick last changed and the frame it last moved on the screen, both on the
+ * frame clock, which is the same clock as a touch's `uptimeMillis` (both
+ * `CLOCK_MONOTONIC` on Android; both the test clock in a test). A plain holder,
+ * not state: nothing is drawn from it.
+ */
+private class DialSettle {
+    var pickChangedAt = NEVER
+    var movedAt = NEVER
+    var lastKey: Int? = null
+    var lastPosition: Offset? = null
+
+    fun settledAt(time: Long): Boolean =
+        time - pickChangedAt >= DIAL_SETTLE_MS && time - movedAt >= DIAL_SETTLE_MS
+}
+
 /** Where the middle button ends and the ring begins, for a *tap*: inside this
  *  share of the radius is the centre screen, which plays the highlighted
  *  release. A tap never waves anything away. */
@@ -118,10 +197,14 @@ private const val CENTRE_TAP_SHARE = 0.60f
 /** The gestures the wheel answers to, in full. Since the dial UX round of
  *  2026-12-15 it sits behind Details under the wheel ([DIAL_HINT_TOPIC]), with
  *  [DIAL_SHORT_HINT] as the one line always shown: the three-line hint pushed
- *  the stepper about 290dp below the wheel it turns. No word of it was lost. */
+ *  the stepper about 290dp below the wheel it turns. No word of it was lost.
+ *  The dial-at-the-top round added the one thing a hand now needs to know:
+ *  an upright flick is the page's, so a turn straight up or down starts with
+ *  a rest ([DIAL_HOLD_MS], [DIAL_FLICK_STEEPNESS]). */
 internal const val DIAL_HINT =
     "Press anywhere on the wheel \u2014 the middle too \u2014 and move to bring each suggestion " +
-        "to the middle \u00b7 tap the middle to play it \u00b7 Replace suggestion asks for another"
+        "to the middle (rest a moment first to move straight up or down: a quick upright flick " +
+        "scrolls the page) \u00b7 tap the middle to play it \u00b7 Replace suggestion asks for another"
 
 /** The one short hint line under the wheel's buttons: one line on a 360dp
  *  phone (the plan's longer "Hold anywhere on the wheel and move to pick" wrapped
@@ -157,6 +240,12 @@ internal fun dialCaption(count: Int): String {
  *  moves: short enough that a thumb running round the ring is never waiting on
  *  it, long enough that the middle reads as turning rather than flickering. */
 private const val CENTRE_CROSSFADE_MS = 120
+
+/** How far the sleeves that are not picked are faded: the dial UX round took
+ *  them to 0.6, which still left a bright cover (the orange one in
+ *  `docs/ui-pass/dial/after-for_you_dial_filled.png`) about as loud as the
+ *  picked one; at half the picked one is the only sleeve at full strength. */
+private const val UNPICKED_SLEEVE_ALPHA = 0.5f
 
 /** What just happened on the wheel, for [dialHaptic]. */
 enum class DialHaptic {
@@ -283,6 +372,20 @@ private fun sleeveBrush(album: AlbumSuggestion, topLeft: Offset, bottomRight: Of
  *     says so, and the wheel's actions step, open and replace;
  *  8. the haptics tell taking hold, a step and playing apart ([dialHaptic]).
  * (Item 4, Undo after a replace, is the notice's: `AppModel.waveAway`.)
+ *
+ * The dial-at-the-top round (Thomas's answers to the plan's questions: "all
+ * three" of the page not scrolling, starting an album by accident and seeing
+ * poorly which album is picked; and yes to the wheel at the top of For you)
+ * kept every one of those rules again:
+ *  - scroll or turn: a quick upright flick that starts on the wheel, the middle
+ *    included, scrolls the page ([DIAL_FLICK_STEEPNESS]); the wheel takes hold
+ *    when the finger rests ([DIAL_HOLD_MS]) or moves sideways or round the
+ *    ring first, and the rim lights while it has hold;
+ *  - a tap on the middle plays only when the wheel is settled
+ *    ([DIAL_SETTLE_MS]), and the play's notice carries Undo
+ *    (`AppModel.playUndoably`);
+ *  - "n of 5" is in the text colour, and the sleeves not picked are faded
+ *    further ([UNPICKED_SLEEVE_ALPHA]).
  */
 @Composable
 fun AlbumDial(
@@ -349,6 +452,24 @@ fun AlbumDial(
         pickedKey = chosen.albumKey
         pickedIndex = index
     }
+
+    // When the wheel last stopped being settled (DIAL_SETTLE_MS): its pick
+    // changing — a turn, a tap on a sleeve, the stepper, the shelf re-ranking
+    // under it — and the wheel itself moving on the screen as For you scrolls.
+    // The first pick and the first place it is laid out at are not changes.
+    val settle = remember { DialSettle() }
+    var moves by remember { mutableIntStateOf(0) }
+    LaunchedEffect(chosen.albumKey) {
+        val before = settle.lastKey
+        settle.lastKey = chosen.albumKey
+        if (before != null && before != chosen.albumKey) settle.pickChangedAt = withFrameMillis { it }
+    }
+    LaunchedEffect(settle) {
+        snapshotFlow { moves }.collect { if (it > 0) settle.movedAt = withFrameMillis { t -> t } }
+    }
+
+    // A finger the wheel has taken hold of, for the lit rim.
+    var holding by remember { mutableStateOf(false) }
 
     val covers = remember { mutableStateMapOf<String, ImageBitmap>() }
     LaunchedEffect(keys) {
@@ -464,24 +585,41 @@ fun AlbumDial(
                         CustomAccessibilityAction("Replace suggestion") { replace(); true }
                     )
                 }
+                .onGloballyPositioned { at ->
+                    // the wheel moving on the screen: For you scrolling or flinging
+                    val p = at.positionInRoot()
+                    val was = settle.lastPosition
+                    settle.lastPosition = p
+                    if (was != null && was != p) moves++
+                }
                 .pointerInput(keys) {
                     // One gesture loop for taps and drags, which decides by where
                     // the finger first went down (dial UX round of 2026-12-15,
-                    // item 5). The wheel is a disc in a square; the square's four
-                    // corners are not the wheel, and the old pair of detectors
-                    // took every touch on all of it — a corner tap even picked a
-                    // sleeve, and the whole 345dp square was a dead zone for
-                    // scrolling For you. Now:
+                    // item 5) and, since the dial-at-the-top round, by what it
+                    // does first. The wheel is a disc in a square; the square's
+                    // four corners are not the wheel, and the old pair of
+                    // detectors took every touch on all of it — a corner tap even
+                    // picked a sleeve, and the whole 345dp square was a dead zone
+                    // for scrolling For you. Now:
                     //  - down outside the disc: nothing is consumed, so the list
                     //    scrolls and a tap there picks nothing;
-                    //  - down on the disc, the middle included: exactly as before.
-                    //    Past touch slop the wheel takes hold (consuming the move,
-                    //    so the page stays put) and, with the finger held, every
-                    //    move that is DIAL_SCRUB_MIN out brings the sleeve under it
-                    //    to the middle, with no outer bound — past the rim too.
-                    //    Lifting after a move does nothing. A tap that never
-                    //    moved plays inside CENTRE_TAP_SHARE and picks the sleeve
-                    //    it was on outside it.
+                    //  - down on the disc, the middle included, the finger may
+                    //    do one of four things first:
+                    //     - lift without passing touch slop, before
+                    //       DIAL_HOLD_MS: a tap. Inside CENTRE_TAP_SHARE it
+                    //       plays — when the wheel is settled (DIAL_SETTLE_MS)
+                    //       — and outside it picks the sleeve it was on;
+                    //     - pass touch slop upright (DIAL_FLICK_STEEPNESS): a
+                    //       flick, the page's. Nothing more is consumed, For you
+                    //       scrolls, and the pick stays where it was;
+                    //     - pass touch slop any other way (sideways, round the
+                    //       ring): the wheel takes hold at once;
+                    //     - rest for DIAL_HOLD_MS: the wheel takes hold, and the
+                    //       sleeve under the finger comes to the middle.
+                    //    Held, the wheel consumes every move (the page stays put)
+                    //    and every move DIAL_SCRUB_MIN out or more brings the
+                    //    sleeve under it to the middle, with no outer bound —
+                    //    past the rim too. Lifting a held finger does nothing.
                     //  - a down something above already took is not a tap. A
                     //    flinging For you takes the down that stops it (its
                     //    drag detector consumes it in the Initial pass, before
@@ -502,7 +640,7 @@ fun AlbumDial(
                         }
                         down.consume()
 
-                        fun pickAt(p: Offset) {
+                        fun pickAt(p: Offset, click: Boolean = true) {
                             val dx = p.x - cx
                             val dy = p.y - cy
                             // The finger may land **anywhere** — on a sleeve, or
@@ -514,41 +652,84 @@ fun AlbumDial(
                             if (hypot(dx, dy) >= radius * DIAL_SCRUB_MIN) {
                                 val slot = indexAt(dx, dy)
                                 if (slot != livePick()) {
-                                    haptic(DialHaptic.STEP)
+                                    if (click) haptic(DialHaptic.STEP)
                                     pick(slot)
                                 }
                             }
                         }
 
+                        // the grab is felt once: the pick it may bring with it
+                        // does not click a second time on top of it
+                        fun takeHold(at: Offset) {
+                            holding = true
+                            haptic(DialHaptic.GRAB)
+                            pickAt(at, click = false)
+                        }
+
                         val slop = viewConfiguration.touchSlop
-                        var held = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.changedToUpIgnoreConsumed()) {
-                                if (tapAllowed && !held && !change.isConsumed) {
-                                    val dx = change.position.x - cx
-                                    val dy = change.position.y - cy
+                        // Before DIAL_HOLD_MS: what the finger did first, if
+                        // anything — lifted, was taken by something above, or
+                        // passed touch slop. Moves short of slop are left alone.
+                        var first: PointerInputChange? = null
+                        var gone = false
+                        val rested = withTimeoutOrNull(DIAL_HOLD_MS) {
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                if (c == null) {
+                                    gone = true
+                                    break
+                                }
+                                if (c.changedToUpIgnoreConsumed() || c.isConsumed ||
+                                    (c.position - down.position).getDistance() > slop
+                                ) {
+                                    first = c
+                                    break
+                                }
+                            }
+                        } == null
+                        if (gone) return@awaitEachGesture
+
+                        try {
+                            val early = first
+                            if (rested || early == null) {
+                                // it rested: the wheel takes hold of it where it is
+                                takeHold(down.position)
+                            } else if (early.changedToUpIgnoreConsumed()) {
+                                if (tapAllowed && !early.isConsumed) {
+                                    val dx = early.position.x - cx
+                                    val dy = early.position.y - cy
                                     if (hypot(dx, dy) <= radius * CENTRE_TAP_SHARE) {
-                                        play()
+                                        // only a wheel that has been still for a
+                                        // moment plays (DIAL_SETTLE_MS)
+                                        if (settle.settledAt(down.uptimeMillis)) play()
                                     } else {
                                         haptic(DialHaptic.STEP)
                                         pick(indexAt(dx, dy))
                                     }
                                 }
-                                break
+                                return@awaitEachGesture
+                            } else if (early.isConsumed) {
+                                return@awaitEachGesture // something above took this touch; neither a tap nor a turn
+                            } else {
+                                val d = early.position - down.position
+                                if (abs(d.y) > abs(d.x) * DIAL_FLICK_STEEPNESS) {
+                                    // an upright flick: the page's, untouched
+                                    return@awaitEachGesture
+                                }
+                                takeHold(down.position)
+                                early.consume()
+                                pickAt(early.position)
                             }
-                            if (held) {
-                                change.consume()
-                                pickAt(change.position)
-                            } else if (change.isConsumed) {
-                                break // something above took this touch; neither a tap nor a turn
-                            } else if ((change.position - down.position).getDistance() > slop) {
-                                held = true
-                                haptic(DialHaptic.GRAB)
-                                change.consume()
-                                pickAt(change.position)
+
+                            // Held: every move turns the wheel, and the page stays.
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (c.changedToUpIgnoreConsumed()) break
+                                c.consume()
+                                pickAt(c.position)
                             }
+                        } finally {
+                            holding = false
                         }
                     }
                 }
@@ -574,11 +755,14 @@ fun AlbumDial(
                     radius = r * 0.995f,
                     center = centre
                 )
+                // the rim lights while the wheel has hold of a finger, so the
+                // eye sees what the grab's haptic says: moves turn the wheel
+                // now, not the page
                 drawCircle(
-                    color = Palette.line,
+                    color = if (holding) Palette.accent else Palette.line,
                     radius = r * 0.995f,
                     center = centre,
-                    style = Stroke(width = 1.5.dp.toPx())
+                    style = Stroke(width = (if (holding) 2.5 else 1.5).dp.toPx())
                 )
 
                 // A soft shadow under every sleeve, drawn here, under the centre
@@ -674,7 +858,7 @@ fun AlbumDial(
                     // and well dimmed, so the wheel reads as a ring with one
                     // face brought forward rather than a flat set of tiles
                     val depth = if (isSelected) 1f else 0.93f
-                    val faceAlpha = if (isSelected) 1f else 0.6f
+                    val faceAlpha = if (isSelected) 1f else UNPICKED_SLEEVE_ALPHA
                     val side = if (isSelected) coverSide * popScale else coverSide * depth
                     val half = side / 2f
                     val topLeft = Offset(pos.x - half, pos.y - half)
@@ -754,9 +938,12 @@ fun AlbumDial(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             StepButton("‹", "Previous album") { step(-1) }
+            // where the pick stands on the wheel, in the text colour rather
+            // than the dim one it shared with the hint: it is the stepper's
+            // own reading, and the eye checks it while turning
             Text(
                 "${index + 1} of ${wheel.size}",
-                color = Palette.textDim, fontSize = 12.sp
+                color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium
             )
             StepButton("›", "Next album") { step(1) }
         }

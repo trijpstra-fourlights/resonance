@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -75,6 +78,27 @@ class ForYouComponentShots {
         compose.shoot("for_you_dial_filled")
         compose.onNodeWithContentDescription("Next album").performClick()
         compose.shoot("for_you_dial_cover")
+    }
+
+    /** The wheel with a finger resting on it: once [DIAL_HOLD_MS] has passed
+     *  the wheel has hold of it, and its rim is lit to say so (moves turn the
+     *  wheel now, not the page). The finger rests on the second sleeve, the
+     *  covered one, which the hold brings to the middle. */
+    @Test
+    fun dialHeld() {
+        compose.setContent {
+            ResonanceTheme {
+                Column(Modifier.fillMaxSize().background(Palette.background).padding(16.dp)) {
+                    AlbumDial(albums = (1..ALBUM_DIAL_SIZE).map(::album), onPlay = {}, onOpen = {})
+                }
+            }
+        }
+        val wheel = compose.onNode(hasContentDescription("Suggested albums dial", substring = true))
+        // the second sleeve sits at -18°, 0.755 of the radius out
+        wheel.performTouchInput { down(Offset(centerX + width / 2f * 0.718f, centerY - width / 2f * 0.233f)) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 40)
+        compose.shoot("for_you_dial_held")
+        wheel.performTouchInput { up() }
     }
 
     /** Puts a solid [color] bitmap in [CoverCache]'s memory under [url], so the

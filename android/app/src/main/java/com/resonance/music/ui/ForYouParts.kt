@@ -79,17 +79,21 @@ internal val ForYouSectionGap = Spacing.section
  * items, in [FOR_YOU_SECTIONS] order, or -1 for a section the screen leaves out
  * because it has nothing in it (Stations, Made for you).
  *
- * Item 0 is the title, 1 the sticky index, 2 the For you playlist card, 3 the
- * wheel, 4 the album shelf's heading and 5 its row, 6 the Picks heading and the
- * picks after it; then Stations' heading and its rows; then Made for you's
- * heading. `ForYouScreenTest` jumps to every section through the index,
- * so a change to the list that leaves this behind fails there.
+ * Item 0 is the title, 1 the sticky index, 2 the wheel (Quick pick), 3 the For
+ * you playlist card, 4 the album shelf's heading and 5 its row, 6 the Picks
+ * heading and the picks after it; then Stations' heading and its rows; then
+ * Made for you's heading. `ForYouScreenTest` jumps to every section through
+ * the index, so a change to the list that leaves this behind fails there.
+ *
+ * The wheel and the card swapped places in the dial-at-the-top round (the card
+ * was item 2 and the wheel item 3). The card has no name in the index; while it
+ * is being read the index lights Quick pick, the section it now follows.
  */
 internal fun forYouSectionRows(picks: Int, stations: Int, mixes: Int): IntArray {
     val stationsAt = 7 + picks
     val mixesAt = stationsAt + if (stations > 0) stations + 1 else 0
     return intArrayOf(
-        3,
+        FOR_YOU_INDEX_ITEM + 1,
         4,
         6,
         if (stations > 0) stationsAt else -1,

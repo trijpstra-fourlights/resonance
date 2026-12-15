@@ -31,6 +31,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.resonance.music.taste.ALBUM_DIAL_SIZE
@@ -45,6 +48,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * How the quick-pick wheel (`AlbumDial`) behaves in the hand, pinned on the
@@ -204,7 +209,15 @@ class DialWheelTest {
      *  above is sideways, which a vertical list never scrolls on, so its "the
      *  page did not scroll" could not fail; this one can (it went red with the
      *  wheel's held moves left unconsumed). Up and to the right, so the pick
-     *  lands on a sleeve that is not already picked (the top one is). */
+     *  lands on a sleeve that is not already picked (the top one is).
+     *
+     *  Since the dial-at-the-top round (Thomas, 2026-12-15: the page not
+     *  scrolling when the thumb lands on the wheel was one of the three things
+     *  that bothered him most) a move that is *upright* from its start is the
+     *  page's — see the flick tests below. This one slants at about 50°, under
+     *  [DIAL_FLICK_STEEPNESS], so it is still a turn: every sleeve but the top
+     *  one lies at 54° or flatter from the middle, and a thumb heading for one
+     *  turns the wheel at once. */
     @Test
     fun aSwipeUpFromTheMiddleTurnsTheWheelNotThePage() {
         wheelInAList()
@@ -215,6 +228,165 @@ class DialWheelTest {
 
         assertTrue("a swipe up from the middle leaves For you where it is", !scrolled())
         compose.onNodeWithText("2 of 5").assertExists()
+    }
+
+    // ── scroll or turn: an upright flick is the page's, a rest or a sideways
+    //    move is the wheel's (Thomas, 2026-12-15: "all three" — the page not
+    //    scrolling when the thumb lands on the wheel among them) ────────────────
+
+    /** Where sleeve [i] sits, in the wheel's own node (the sleeves sit at
+     *  -90° + i·72°, 0.755 of the radius out). */
+    private fun TouchInjectionScope.sleeve(i: Int): Offset {
+        val r = width / 2f * 0.755f
+        val a = Math.toRadians(-90.0 + i * 72.0)
+        return center + Offset((cos(a) * r).toFloat(), (sin(a) * r).toFloat())
+    }
+
+    private fun TouchInjectionScope.slide(from: Offset, to: Offset, steps: Int = 10) {
+        for (s in 1..steps) moveTo(from + (to - from) * (s / steps.toFloat()), delayMillis = 16)
+    }
+
+    /** A quick flick straight up that starts in the middle scrolls For you —
+     *  and leaves the pick where it was (it used to bring the top sleeve in). */
+    @Test
+    fun aFastUprightFlickFromTheMiddleScrollsThePageAndLeavesThePick() {
+        wheelInAList()
+        compose.onNodeWithContentDescription("Next album").performClick()
+        compose.onNodeWithText("2 of 5").assertExists()
+
+        compose.onNode(wheel).performTouchInput {
+            swipe(center, center - Offset(0f, height * 0.6f), durationMillis = 120)
+        }
+
+        assertTrue("an upright flick from the middle scrolls For you", scrolled())
+        // the fling may carry the wheel off the screen (the list then drops
+        // it); back at the top, the pick is the one it was
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText("2 of 5").assertExists()
+    }
+
+    /** "On the wheel", not only the middle: the same flick from a sleeve on
+     *  the ring's right-hand side scrolls the page too. */
+    @Test
+    fun aFastUprightFlickFromASleeveScrollsThePageToo() {
+        wheelInAList()
+
+        compose.onNode(wheel).performTouchInput {
+            val start = sleeve(2)
+            swipe(start, start - Offset(0f, height * 0.5f), durationMillis = 120)
+        }
+
+        assertTrue("an upright flick from a sleeve scrolls For you", scrolled())
+        compose.onNodeWithText("1 of 5").assertExists()
+    }
+
+    /** A finger that rests on the wheel for [DIAL_HOLD_MS] has it: the wheel
+     *  answers with the grab, the sleeve under the finger comes to the middle,
+     *  and from then on any move turns it — straight up the side included —
+     *  and the page stays put. */
+    @Test
+    fun aFingerThatRestsFirstTurnsTheWheelEvenStraightUp() {
+        wheelOnAListForHaptics()
+        compose.onNode(wheel).performTouchInput { down(sleeve(2)) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 40)
+
+        compose.onNodeWithText("3 of 5").assertExists()
+        assertEquals(dialHaptic(DialHaptic.GRAB, 35), lastHaptic())
+
+        compose.onNode(wheel).performTouchInput {
+            val start = sleeve(2)
+            // straight up the right-hand side, to beside the sleeve at -18°
+            slide(start, Offset(start.x, centerY - height * 0.12f))
+            up()
+        }
+
+        compose.onNodeWithText("2 of 5").assertExists()
+        assertTrue("the page did not scroll", !scrolled())
+    }
+
+    /** A sideways move turns the wheel at once, no rest needed: that is the
+     *  click-wheel turn. (aSwipeFromTheMiddleTurnsTheWheelNotThePage does it
+     *  from the middle; this one goes round the bottom of the ring.) */
+    @Test
+    fun aSidewaysMoveRoundTheBottomTurnsAtOnce() {
+        wheelInAList()
+
+        compose.onNode(wheel).performTouchInput {
+            down(sleeve(2))
+            slide(sleeve(2), sleeve(3))
+            up()
+        }
+
+        compose.onNodeWithText("4 of 5").assertExists()
+        assertTrue("the page did not scroll", !scrolled())
+    }
+
+    /** A rest on the middle is a hold, not a slow tap: the wheel has the
+     *  finger, and lifting it does nothing — it does not start the record. */
+    @Test
+    fun aRestOnTheMiddleThenLiftingPlaysNothing() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+
+        compose.onNode(wheel).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(DIAL_HOLD_MS + 40)
+        compose.onNode(wheel).performTouchInput { up() }
+
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+        compose.onNodeWithText("1 of 5").assertExists()
+    }
+
+    // ── a tap on the middle plays only when the wheel is settled ─────────────
+
+    /** The thumb that has just turned the wheel and taps the middle at once is
+     *  still turning, not choosing: the pick moved under it a moment ago. Once
+     *  the pick has stood for [DIAL_SETTLE_MS] the same tap plays it. */
+    @Test
+    fun aTapRightAfterThePickMovedDoesNotPlay() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+
+        compose.onNode(wheel).performTouchInput {
+            swipe(center, Offset(width + 40f, centerY), durationMillis = 200)
+        }
+        compose.onNodeWithText("2 of 5").assertExists()
+        compose.onNode(wheel).performTouchInput { click(center) }
+        assertEquals("a tap right after the turn plays nothing", emptyList<String>(), played.map { it.title })
+
+        compose.mainClock.advanceTimeBy(DIAL_SETTLE_MS + 20)
+        compose.onNode(wheel).performTouchInput { click(center) }
+        assertEquals(listOf("Record 2"), played.map { it.title })
+    }
+
+    /** The stepper moves the pick too: a tap on the middle right after it is
+     *  not taken as "play this", either. */
+    @Test
+    fun aTapRightAfterTheStepperDoesNotPlay() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelInAList(onPlay = { played += it })
+
+        compose.onNodeWithContentDescription("Next album").performClick()
+        compose.onNode(wheel).performTouchInput { click(center) }
+
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+    }
+
+    /** A tap that comes as For you's fling has just died out (the list came to
+     *  rest a moment ago, so the finger was aimed at a moving page) plays
+     *  nothing. aTapAfterTheFlingStoppedPlays has the same tap once the page
+     *  has been still for [DIAL_SETTLE_MS]. */
+    @Test
+    fun aTapJustAsTheFlingDiesOutDoesNotPlay() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelMidList(onPlay = { played += it })
+
+        flingFromTheCorner()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("the fling is over", !list.isScrollInProgress)
+        compose.onNode(wheel).performTouchInput { click(center) }
+
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
     }
 
     // ── a tap that stops a fling ─────────────────────────────────────────────
@@ -281,7 +453,8 @@ class DialWheelTest {
         compose.onNodeWithText("1 of 5").assertExists()
     }
 
-    /** Once the list is still, the same tap plays as always. */
+    /** Once the list is still, the same tap plays as always — once it has
+     *  been still for [DIAL_SETTLE_MS] (aTapJustAsTheFlingDiesOutDoesNotPlay). */
     @Test
     fun aTapAfterTheFlingStoppedPlays() {
         val played = mutableListOf<AlbumSuggestion>()
@@ -290,6 +463,7 @@ class DialWheelTest {
         flingFromTheCorner()
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(DIAL_SETTLE_MS + 20)
         compose.onNode(wheel).performTouchInput { click(center) }
 
         assertEquals(listOf("Record 1"), played.map { it.title })
@@ -312,6 +486,20 @@ class DialWheelTest {
 
     /** The last haptic the wheel asked of its view (Robolectric records it). */
     private fun lastHaptic(): Int = compose.runOnIdle { Shadows.shadowOf(host).lastHapticFeedbackPerformed() }
+
+    /** [wheelInAList], with the host view kept for [lastHaptic]. */
+    private fun wheelOnAListForHaptics() {
+        compose.setContent {
+            host = LocalView.current
+            list = androidx.compose.foundation.lazy.rememberLazyListState()
+            ResonanceTheme {
+                LazyColumn(state = list) {
+                    item { AlbumDial(albums = albums(5), onPlay = {}, onOpen = {}) }
+                    items(12) { Spacer(Modifier.height(240.dp)) }
+                }
+            }
+        }
+    }
 
     private fun wheelOn(shelf: () -> List<AlbumSuggestion>, onWaveAway: (AlbumSuggestion) -> Unit = {}) {
         compose.setContent {
