@@ -833,7 +833,7 @@
    "value": 400,
    "unit": "files",
    "estimated": true,
-   "note": "ui::CoverCache DISK_CAP (Android) — the same one-fetch-ever disk layer the desktop build keeps in $XDG_CACHE_HOME/resonance/covers, rooted at the app's cacheDir/covers and keyed by the URL's md5. The desktop caps at 512; the phone is given 400 to stay inside a small cacheDir."
+   "note": "data::CoverFiles DISK_CAP (Android; the disk layer ui::CoverCache reads, and since the car's covers also play::CoverProvider and play::CoverBitmapLoader) — the same one-fetch-ever disk layer the desktop build keeps in $XDG_CACHE_HOME/resonance/covers, rooted at the app's cacheDir/covers and keyed by the URL's md5. The desktop caps at 512; the phone is given 400 to stay inside a small cacheDir."
   },
   {
    "name": "windows build target",

@@ -102,7 +102,16 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// Carried by the phone only: a desktop program has no dashboard to answer.
 /// The registry now holds 42 rows: 37 every copy carries, and 5 carried by
 /// one copy on purpose.
-pub const REQUIRED_FEATURES: usize = 42;
+/// 42 → 43: "the dial's Quick pick in the car" — the person's report of
+/// 2026-12-15 (Dutch, translated): *"I'd also like to use the iPod-style
+/// picker there (and improve it as such; its UX is not very good at the
+/// moment)."* Android Auto gets the dial's releases as a grid of sleeves
+/// that play when pressed, with the lines under their titles actually shown,
+/// a More tab when the car draws fewer root tabs than there are shelves, and
+/// presses that find nothing leave the music alone. Carried by the phone only
+/// (the desktop has no dashboard to answer). The registry now holds 43 rows:
+/// 37 every copy carries, and 6 carried by one copy on purpose.
+pub const REQUIRED_FEATURES: usize = 43;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

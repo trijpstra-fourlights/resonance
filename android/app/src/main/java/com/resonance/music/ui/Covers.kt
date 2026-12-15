@@ -32,14 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.resonance.music.data.CoverFiles
 import com.resonance.music.model.Song
+import com.resonance.music.play.CoverProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /**
  * Real album art.
@@ -61,85 +59,36 @@ object CoverCache {
      *  roughly forty sleeves — the same order as the desktop's texture cap. */
     private const val MEMORY_BYTES = 64 * 1024 * 1024
 
-    /** Cover files kept on disk before the oldest are pruned. */
-    private const val DISK_CAP = 400
-
-    /** Refuse anything bigger than this before decoding it. */
-    private const val MAX_BYTES = 8 * 1024 * 1024
-
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
-
-    @Volatile private var dir: File? = null
-
     private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    /** Called once from the activity; safe to call again. */
-    fun init(context: Context) {
-        if (dir != null) return
-        val d = File(context.applicationContext.cacheDir, "covers")
-        if (!d.exists()) d.mkdirs()
-        dir = d
-        prune(d)
-    }
+    /** Called once from the activity; safe to call again. The files on disk
+     *  and their download live in `data/CoverFiles`, which the car's cover
+     *  provider shares. */
+    fun init(context: Context) = CoverFiles.init(context)
 
-    /** The decoded cover for one Qobuz URL, or null if it cannot be had. */
-    suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) { loadBlocking(url) }
+    /** The decoded cover for one Qobuz URL, or null if it cannot be had. A
+     *  car's cover address (`play/CoverProvider`), which a queue started in
+     *  the car may still carry, is read as the web address it stands for. */
+    suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
+        loadBlocking(CoverProvider.webUrlOf(url))
+    }
 
     private fun loadBlocking(url: String): Bitmap? {
         memory.get(url)?.let { return it }
-        val file = fileFor(url)
+        val file = CoverFiles.fileFor(url)
         if (file != null && file.exists() && file.length() > 0) {
             decodeFile(file)?.let {
                 memory.put(url, it)
                 return it
             }
         }
-        val bytes = fetch(url) ?: return null
+        val bytes = CoverFiles.fetch(url) ?: return null
         val bitmap = decodeBytes(bytes) ?: return null
         memory.put(url, bitmap)
-        if (file != null) write(file, bytes)
+        if (file != null) CoverFiles.write(file, bytes)
         return bitmap
-    }
-
-    private fun fileFor(url: String): File? {
-        val d = dir ?: return null
-        val name = MessageDigest.getInstance("MD5")
-            .digest(url.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return File(d, "$name.img")
-    }
-
-    private fun fetch(url: String): ByteArray? = try {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Resonance/1.0 (Android)")
-            .get()
-            .build()
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                null
-            } else {
-                response.body?.bytes()?.takeIf { it.size in 1..MAX_BYTES }
-            }
-        }
-    } catch (e: Exception) {
-        null
-    }
-
-    private fun write(file: File, bytes: ByteArray) {
-        try {
-            val tmp = File(file.parentFile, file.name + ".part")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(file)) tmp.delete()
-            prune(dir ?: return)
-        } catch (e: Exception) {
-            // a cache that cannot be written is still a working cache
-        }
     }
 
     private fun decodeFile(file: File): Bitmap? = try {
@@ -175,18 +124,6 @@ object CoverCache {
         var sample = 1
         while (longest / (sample * 2) >= 300) sample *= 2
         return sample
-    }
-
-    private fun prune(d: File) {
-        try {
-            val files = d.listFiles() ?: return
-            if (files.size <= DISK_CAP) return
-            files.sortedBy { it.lastModified() }
-                .take(files.size - DISK_CAP)
-                .forEach { it.delete() }
-        } catch (e: Exception) {
-            // pruning is housekeeping, never a reason to fail a screen
-        }
     }
 }
 
