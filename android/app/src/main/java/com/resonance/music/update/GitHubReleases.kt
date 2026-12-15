@@ -10,17 +10,19 @@ import java.security.MessageDigest
 /**
  * The phone's conversation with GitHub's releases API.
  *
- * The repository is private, so every call carries the token the person saved
- * in Settings ([UpdateToken]) as `Authorization: Bearer …`. An asset is fetched
+ * The repository is public (since 2026-12-15), so no call carries
+ * credentials: the person asked for the token the updater used to need, typed
+ * into Settings while the repository was private, to go ("token is niet
+ * optioneel, hij is public. dus dat moet gewoon weg dan."). An asset is fetched
  * from its API address with `Accept: application/octet-stream`; GitHub answers
- * that with a redirect to a short-lived signed storage address, and OkHttp
- * drops the `Authorization` header when a redirect leaves the host, so the
- * token is only ever sent to `api.github.com`.
+ * that with a redirect to a short-lived signed storage address.
  *
- * The list is asked for conditionally (`If-None-Match` with the last `ETag`):
- * an unchanged list is a `304`, which GitHub does not count against the rate
- * limit, so the hourly tick and the Settings screen cost nothing when nothing
- * was released.
+ * Without credentials GitHub allows 60 API requests an hour per address. A
+ * check is one list request (and, when a newer build is found, two asset
+ * requests), at most every four hours from the tick and every quarter of an
+ * hour from Settings, so that is far from reached. The list is still asked for
+ * conditionally (`If-None-Match` with the last `ETag`): an unchanged list is a
+ * small `304` instead of the whole list again.
  *
  * No Android here: this class runs as it is in the JVM tests, against a
  * stand-in server (`GitHubReleasesTest`).
@@ -40,8 +42,8 @@ class GitHubReleases(
 
     /** The release list. Throws [IOException] when GitHub could not be reached
      *  at all; every answer GitHub gives is a [Listing]. */
-    fun list(token: String?, etag: String?): Listing {
-        val req = request(listUrl, token)
+    fun list(etag: String?): Listing {
+        val req = request(listUrl)
             .header("Accept", "application/vnd.github+json")
             .apply { if (!etag.isNullOrBlank()) header("If-None-Match", etag) }
             .build()
@@ -49,14 +51,14 @@ class GitHubReleases(
             return when {
                 res.code == 304 -> Listing.NotModified
                 res.isSuccessful -> Listing.Fresh(res.body?.string().orEmpty(), res.header("ETag"))
-                else -> Listing.Refused(res.code, refusal(res, hasToken = !token.isNullOrBlank()))
+                else -> Listing.Refused(res.code, refusal(res))
             }
         }
     }
 
     /** A small asset (the `SHA256SUMS` file) as text, at most [limit] bytes. */
-    fun fetchText(url: String, token: String?, limit: Long = 64 * 1024): String {
-        val req = request(url, token).header("Accept", "application/octet-stream").build()
+    fun fetchText(url: String, limit: Long = 64 * 1024): String {
+        val req = request(url).header("Accept", "application/octet-stream").build()
         http.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IOException("GitHub answered ${res.code} for the checksum file")
             val body = res.body ?: throw IOException("GitHub sent no checksum file")
@@ -76,7 +78,6 @@ class GitHubReleases(
      */
     fun download(
         url: String,
-        token: String?,
         into: File,
         expectedSize: Long,
         expectedSha256: String?,
@@ -86,7 +87,7 @@ class GitHubReleases(
         part.parentFile?.mkdirs()
         part.delete()
         try {
-            val req = request(url, token).header("Accept", "application/octet-stream").build()
+            val req = request(url).header("Accept", "application/octet-stream").build()
             val digest = MessageDigest.getInstance("SHA-256")
             var written = 0L
             http.newCall(req).execute().use { res ->
@@ -135,28 +136,19 @@ class GitHubReleases(
         }
     }
 
-    private fun request(url: String, token: String?): Request.Builder {
-        val b = Request.Builder().url(url)
+    private fun request(url: String): Request.Builder =
+        Request.Builder().url(url)
             .header("User-Agent", userAgent)
             .header("X-GitHub-Api-Version", API_VERSION)
-        val t = token?.trim()
-        if (!t.isNullOrEmpty()) b.header("Authorization", "Bearer $t")
-        return b
-    }
 
-    private fun refusal(res: Response, hasToken: Boolean): String = when {
-        res.code == 401 ->
-            "GitHub refused the saved token (401). Make a new fine-grained token with " +
-                "Contents: read on $REPO and save it here."
-        res.code == 404 && !hasToken ->
-            "The repository is private: save a GitHub token with Contents: read on $REPO " +
-                "to get updates."
-        res.code == 404 ->
-            "The saved token cannot see $REPO (404). Give it Contents: read on that repository."
-        (res.code == 403 || res.code == 429) && (res.header("X-RateLimit-Remaining") == "0" || res.code == 429) ->
+    /** A sentence for the Settings screen. None asks for a token: there is no
+     *  token to give any more, so each says what happens next. */
+    private fun refusal(res: Response): String = when {
+        res.code == 429 || (res.code == 403 && res.header("X-RateLimit-Remaining") == "0") ->
             "GitHub's rate limit is used up for now; the next check tries again."
-        res.code == 403 ->
-            "GitHub refused the request (403). The token may lack Contents: read on $REPO."
+        res.code == 404 ->
+            "GitHub cannot find $REPO's releases (404). Updates need the repository to be " +
+                "public; the next check tries again."
         else -> "GitHub answered ${res.code}; the next check tries again."
     }
 

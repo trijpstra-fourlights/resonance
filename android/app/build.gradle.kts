@@ -108,7 +108,6 @@ dependencies {
     // The hourly update tick (update/UpdateWorker.kt): kept across restarts
     // and reboots, and run only with a network.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // The shared engine: the `:taste` library module (UniFFI bindings, the
     // engine's `.so` files and JNA, which it exposes as `api`). The same module
