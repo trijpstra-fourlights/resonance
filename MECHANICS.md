@@ -4121,6 +4121,26 @@ numbers `the_wheel_keeps_the_geometry_the_phone_uses` pins. What changed on the 
 - *Undo*: the replace notice says "replaced" and whether anything took the record's place, and
   carries Undo (`AppModel.waveAway` → `unWaveAway`). Phone only; FEATURES.md row 40 says so.
 
+Fixed the same day, after a verifier read that round:
+
+- *A tap that stops a fling is only that.* A flinging For you consumes the down that stops it, in the
+  Initial pass, before the wheel sees it. `detectTapGestures` waited for an unconsumed down and so
+  ignored it; the single gesture loop did not, and the thumb that stopped a fling on the middle played
+  the record. The loop now notes `tapAllowed = !down.isConsumed` and neither plays nor picks on the up
+  of such a touch; a turn may still start from it, as `detectDragGestures`' did.
+- *The caption counts the wheel* (`dialCaption`): "the dial · five releases picked for you" stood over
+  "Nothing on the wheel yet" and over shorter wheels; it now says how many are on it, and "up to
+  five" over an empty one.
+- *The click after a replace is only after a replace*: the step haptic fired whenever the picked record
+  left the wheel, for any reason — a re-rank, or the wheel rebuilt from saved state as For you
+  scrolled back to it. It now fires only when the record the wheel's own Replace suggestion sent away
+  has gone.
+- *How long the notice stays* has rows of its own (`NOTICE_MILLIS` 5 s, `NOTICE_WITH_ACTION_MILLIS`
+  8 s, both estimated), and `noticeTimeoutMillis` asks Android's accessibility settings as Material's
+  SnackbarHost does, so a TalkBack user who set a longer time can still reach Undo.
+- Left for the desktop copy: `src/dial.rs` `click_target` has no outer bound, so a click in the
+  square's corners still picks a sleeve there (see "wheel picking, outer edge").
+
 `Play album` queues the release's whole track list through the one `PlaybackService` and records the
 first track as a `SUGGESTION` play, so the taste profile learns from a release the same way it learns
 from a single pick.

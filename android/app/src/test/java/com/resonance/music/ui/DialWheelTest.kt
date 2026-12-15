@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,6 +43,7 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
@@ -197,6 +199,102 @@ class DialWheelTest {
         assertTrue("the page did not scroll", !scrolled())
     }
 
+    /** The same, up and down: a thumb that goes down in the middle and moves up
+     *  the screen turns the wheel and leaves For you where it is. The swipe
+     *  above is sideways, which a vertical list never scrolls on, so its "the
+     *  page did not scroll" could not fail; this one can (it went red with the
+     *  wheel's held moves left unconsumed). Up and to the right, so the pick
+     *  lands on a sleeve that is not already picked (the top one is). */
+    @Test
+    fun aSwipeUpFromTheMiddleTurnsTheWheelNotThePage() {
+        wheelInAList()
+
+        compose.onNode(wheel).performTouchInput {
+            swipe(center, Offset(centerX + width * 0.5f, centerY - height * 0.6f), durationMillis = 300)
+        }
+
+        assertTrue("a swipe up from the middle leaves For you where it is", !scrolled())
+        compose.onNodeWithText("2 of 5").assertExists()
+    }
+
+    // ── a tap that stops a fling ─────────────────────────────────────────────
+
+    /** For you with the wheel a little way down, and room to fling either way. */
+    private fun wheelMidList(onPlay: (AlbumSuggestion) -> Unit = {}) {
+        compose.setContent {
+            list = androidx.compose.foundation.lazy.rememberLazyListState()
+            ResonanceTheme {
+                LazyColumn(state = list) {
+                    items(2) { Spacer(Modifier.height(240.dp)) }
+                    item { AlbumDial(albums = albums(5), onPlay = onPlay, onOpen = {}) }
+                    items(12) { Spacer(Modifier.height(240.dp)) }
+                }
+            }
+        }
+    }
+
+    /** Flings For you with a quick flick up from the wheel's corner (the page's,
+     *  not the wheel's) and leaves the clock stopped a couple of frames in, so
+     *  the list is still moving when the next finger comes down. */
+    private fun flingFromTheCorner() {
+        compose.mainClock.autoAdvance = false
+        compose.onNode(wheel).performTouchInput {
+            val corner = Offset(6f, height - 6f)
+            swipe(corner, corner - Offset(0f, 160f), durationMillis = 40)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("For you is still flinging", list.isScrollInProgress)
+    }
+
+    /** A tap on a flinging list stops it, and is only that: the list takes the
+     *  touch before the wheel sees it. The old detectTapGestures honoured that
+     *  (it waited for a down nothing had taken); the single gesture loop of
+     *  2026-12-15 took any down, so a thumb stopping a For you fling on the
+     *  wheel's middle started the record playing. */
+    @Test
+    fun aTapThatStopsAFlingDoesNotPlay() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelMidList(onPlay = { played += it })
+
+        flingFromTheCorner()
+        compose.onNode(wheel).performTouchInput { click(center) }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertEquals("nothing played", emptyList<String>(), played.map { it.title })
+    }
+
+    /** …and on the ring it picks nothing. */
+    @Test
+    fun aTapThatStopsAFlingPicksNothing() {
+        wheelMidList()
+
+        flingFromTheCorner()
+        // on the second sleeve (-18°), well out from the middle
+        compose.onNode(wheel).performTouchInput {
+            click(Offset(centerX + width * 0.35f, centerY - height * 0.11f))
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText("1 of 5").assertExists()
+    }
+
+    /** Once the list is still, the same tap plays as always. */
+    @Test
+    fun aTapAfterTheFlingStoppedPlays() {
+        val played = mutableListOf<AlbumSuggestion>()
+        wheelMidList(onPlay = { played += it })
+
+        flingFromTheCorner()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNode(wheel).performTouchInput { click(center) }
+
+        assertEquals(listOf("Record 1"), played.map { it.title })
+    }
+
     /** A tap on the middle plays the highlighted record, once. */
     @Test
     fun aTapOnTheMiddlePlaysOnce() {
@@ -206,6 +304,56 @@ class DialWheelTest {
         compose.onNode(wheel).performTouchInput { click(center) }
 
         assertEquals(listOf("Record 1"), played.map { it.title })
+    }
+
+    // ── item 8: the click-over after a replace, and only then ────────────────
+
+    private lateinit var host: android.view.View
+
+    /** The last haptic the wheel asked of its view (Robolectric records it). */
+    private fun lastHaptic(): Int = compose.runOnIdle { Shadows.shadowOf(host).lastHapticFeedbackPerformed() }
+
+    private fun wheelOn(shelf: () -> List<AlbumSuggestion>, onWaveAway: (AlbumSuggestion) -> Unit = {}) {
+        compose.setContent {
+            host = LocalView.current
+            ResonanceTheme { AlbumDial(albums = shelf(), onPlay = {}, onOpen = {}, onWaveAway = onWaveAway) }
+        }
+    }
+
+    /** The picked record dropping off the wheel because the shelf ranked again
+     *  on its own (a play, a discovery run — or a shelf that changed while the
+     *  wheel was scrolled away) is not something the hand did: no click. */
+    @Test
+    fun aReshuffleThatDropsThePickDoesNotClick() {
+        var shelf by mutableStateOf(albums(5))
+        wheelOn({ shelf })
+        compose.onNodeWithContentDescription("Next album").performClick()
+        compose.onNodeWithContentDescription("Next album").performClick()
+        runAction("Open album") // the last haptic is now Open's, not a step's
+        val open = dialHaptic(DialHaptic.OPEN, 35)
+        assertEquals(open, lastHaptic())
+
+        shelf = listOf(1, 2, 4, 5, 6).map(::album)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Record 6").assertExists()
+        assertEquals("no step for a shelf that moved by itself", open, lastHaptic())
+    }
+
+    /** Replace suggestion, pressed on this wheel: the record that comes in
+     *  clicks into the middle. */
+    @Test
+    fun aReplaceClicksTheNewRecordIn() {
+        var shelf by mutableStateOf(albums(5))
+        wheelOn({ shelf }, onWaveAway = { gone -> shelf = (shelf - gone) + album(6) })
+        compose.onNodeWithContentDescription("Next album").performClick()
+        compose.onNodeWithContentDescription("Next album").performClick()
+
+        compose.onNodeWithText("Replace suggestion").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Record 6").assertExists()
+        assertEquals(dialHaptic(DialHaptic.STEP, 35), lastHaptic())
     }
 
     // ── item 6: the stepper beside the wheel, Replace on its own ─────────────

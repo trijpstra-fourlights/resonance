@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.AccessibilityManager
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -170,10 +172,12 @@ fun AppRoot(model: AppModel) {
                 // The notice's own action (Undo after Replace suggestion), shown
                 // only while the notice it was made with is the one up — see
                 // AppModel.NoticeAction. A notice with an action stays up a
-                // little longer, so there is time to reach for it.
+                // little longer, so there is time to reach for it — and as long
+                // as the person's accessibility settings ask (noticeTimeoutMillis).
                 val action = model.noticeAction?.takeIf { it.notice == notice }
+                val accessibility = LocalAccessibilityManager.current
                 LaunchedEffect(notice) {
-                    delay(if (action != null) 8_000 else 5_000)
+                    delay(noticeTimeoutMillis(action != null, accessibility))
                     if (model.notice == notice) model.notice = null
                 }
                 Toast(
@@ -691,4 +695,35 @@ fun SignInScreen(model: AppModel) {
             }
         }
     }
+}
+
+/** How long a plain notice stays up at the bottom of the app (mechanics.json
+ *  "phone notice, how long it stays"). */
+internal const val NOTICE_MILLIS = 5_000L
+
+/** How long a notice with an action — Undo after Replace suggestion — stays
+ *  up: a little longer, so there is time to reach for it (dial UX round of
+ *  2026-12-15; mechanics.json "phone notice with an action, how long it
+ *  stays"). */
+internal const val NOTICE_WITH_ACTION_MILLIS = 8_000L
+
+/**
+ * How long the notice stays up, [NOTICE_WITH_ACTION_MILLIS] when it carries an
+ * action and [NOTICE_MILLIS] when not — or longer, when the person's Android
+ * accessibility settings ask for more time ("time to take action"). Asked as
+ * Material's SnackbarHost asks for a snackbar: text, an icon (the dismiss ✕),
+ * and controls only when there is an action to reach. Never sooner than the
+ * app's own time. Added after the verifier's finding on the dial UX round
+ * (2026-12-15): the wheel's Replace became a TalkBack action that round, but
+ * the Undo that follows it went away on a fixed timer.
+ */
+internal fun noticeTimeoutMillis(hasAction: Boolean, accessibility: AccessibilityManager?): Long {
+    val own = if (hasAction) NOTICE_WITH_ACTION_MILLIS else NOTICE_MILLIS
+    val asked = accessibility?.calculateRecommendedTimeoutMillis(
+        own,
+        containsIcons = true,
+        containsText = true,
+        containsControls = hasAction
+    ) ?: own
+    return maxOf(own, asked)
 }

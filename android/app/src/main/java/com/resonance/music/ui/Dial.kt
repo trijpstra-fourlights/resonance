@@ -133,6 +133,26 @@ internal const val DIAL_SHORT_HINT = "Hold and move to pick \u00b7 tap the middl
  *  (`detailsToggleDescription`). */
 internal const val DIAL_HINT_TOPIC = "how the wheel works"
 
+/**
+ * The caption over the wheel on For you, for a wheel holding [count] records.
+ *
+ * The dial UX round of 2026-12-15 moved the gestures out of this caption (they
+ * are the wheel's own [DIAL_SHORT_HINT] now) and wrote "the dial · five releases
+ * picked for you" in their place — which For you then showed over "Nothing on
+ * the wheel yet", and over a wheel of three whose stepper said "n of 3". The
+ * caption counts what is on the wheel now; an empty wheel says what it is for,
+ * "up to five", and its empty state below says why it is empty.
+ */
+internal fun dialCaption(count: Int): String {
+    val words = listOf("one", "two", "three", "four", "five")
+    return when {
+        count <= 0 ->
+            "the dial \u00b7 up to ${words.getOrNull(ALBUM_DIAL_SIZE - 1) ?: ALBUM_DIAL_SIZE} releases picked for you"
+        count == 1 -> "the dial \u00b7 one release picked for you"
+        else -> "the dial \u00b7 ${words.getOrNull(count - 1) ?: count.toString()} releases picked for you"
+    }
+}
+
 /** How long the middle takes to cross from one record to the next when the pick
  *  moves: short enough that a thumb running round the ring is never waiting on
  *  it, long enough that the middle reads as turning rather than flickering. */
@@ -307,10 +327,24 @@ fun AlbumDial(
         pick(((livePick() + by) % wheel.size + wheel.size) % wheel.size)
     }
 
+    // The record this wheel's own Replace suggestion sent away, until it has
+    // left the wheel. Only that departure clicks: the shelf also ranks again by
+    // itself (a play, a discovery run), and the wheel is rebuilt from saved
+    // state when For you scrolls back to it — after which the old pick may be
+    // gone without the hand having done anything. A plain holder, not state:
+    // it is read and cleared in the SideEffect below and drives no drawing.
+    // (Verifier finding on the dial UX round, 2026-12-15: the step buzzed on
+    // any departure of the picked record, for whatever reason.)
+    val replaced = remember { arrayOfNulls<Int>(1) }
+
     SideEffect {
-        // the picked record left the wheel and another was picked in its place:
-        // the hand feels the wheel click over to it
-        if (pickedKey != null && pickedKey !in keys) haptic(DialHaptic.STEP)
+        // the record Replace suggestion sent away has left the wheel and another
+        // was picked in its place: the hand feels the wheel click over to it
+        val gone = replaced[0]
+        if (gone != null && gone !in keys) {
+            if (pickedKey == gone) haptic(DialHaptic.STEP)
+            replaced[0] = null
+        }
         shown.keys = keys
         pickedKey = chosen.albumKey
         pickedIndex = index
@@ -384,6 +418,7 @@ fun AlbumDial(
                 1f,
                 tween(durationMillis = 200, easing = FastOutSlowInEasing)
             )
+            replaced[0] = album.albumKey
             onWaveAway(album)
             if (waving === flight) waving = null
         }
@@ -447,8 +482,18 @@ fun AlbumDial(
                     //    Lifting after a move does nothing. A tap that never
                     //    moved plays inside CENTRE_TAP_SHARE and picks the sleeve
                     //    it was on outside it.
+                    //  - a down something above already took is not a tap. A
+                    //    flinging For you takes the down that stops it (its
+                    //    drag detector consumes it in the Initial pass, before
+                    //    the wheel sees it); detectTapGestures used to honour
+                    //    that by waiting for an unconsumed down, and the single
+                    //    loop did not, so the thumb that stopped a fling on the
+                    //    middle played the record (verifier finding on the dial
+                    //    UX round, 2026-12-15). The turn still starts from such
+                    //    a down, as detectDragGestures' did.
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val tapAllowed = !down.isConsumed
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val radius = min(size.width, size.height) / 2f
@@ -481,7 +526,7 @@ fun AlbumDial(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (change.changedToUpIgnoreConsumed()) {
-                                if (!held && !change.isConsumed) {
+                                if (tapAllowed && !held && !change.isConsumed) {
                                     val dx = change.position.x - cx
                                     val dy = change.position.y - cy
                                     if (hypot(dx, dy) <= radius * CENTRE_TAP_SHARE) {
