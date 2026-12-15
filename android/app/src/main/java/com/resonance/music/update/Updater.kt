@@ -104,9 +104,11 @@ class Updater private constructor(context: Context) {
             running.withLock {
                 runCatching {
                     forgetInstalled()
-                    // a token an earlier build kept: none is sent any more
-                    OldUpdateToken.erase(app)
-                    publish(_status.value.copy(available = storedPick()?.version))
+                    // a token an earlier build kept: none is sent any more. When
+                    // that step found old state it may have cleared a failed
+                    // line asking for a token: read the status afresh.
+                    if (OldUpdateToken.erase(app)) publish(restored())
+                    else publish(_status.value.copy(available = storedPick()?.version))
                 }
             }
         }

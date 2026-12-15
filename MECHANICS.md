@@ -7950,7 +7950,11 @@ a check runs does nothing (its answer is the running check's). A stamp in the
 future (the clock was moved back) counts as no stamp, so a wrong clock cannot
 block updates for ever. The list itself is asked for conditionally
 (`If-None-Match` with the stored `ETag`), and an unchanged list is a `304` that
-GitHub does not count against the rate limit. An hourly tick rather than one
+GitHub did not count against the rate limit while the request carried the
+token. Since 2026-12-15 no token is sent, and without credentials a `304`
+counts against the 60-an-hour allowance too; it is still a short answer
+instead of the whole list, and the doors' spacing keeps the phone far below
+that allowance (§72.1). An hourly tick rather than one
 alarm per check was chosen so nothing has to be re-planned when Settings moves
 the clock: the next tick simply finds the check due four hours after *that*
 one. The cost is that an automatic check lands up to about an hour after it is
@@ -8058,6 +8062,21 @@ refuses a file signed with another key (the CI debug keystore
   calls stubbed) to catch platform API misuse: no errors, no warnings.
 * The Settings card (`ui/UpdatesCard.kt`) and the activity/service hooks were
   reviewed by eye; no device or emulator run was possible here.
+* **2026-12-15, the token removed** (§72.1). Since then `GitHubReleasesTest`
+  pins that no request carries `Authorization`, to the API or to the signed
+  storage it redirects to (it replaces the "token not following the redirect"
+  test above), and that no refusal sentence asks for a token; the no-token
+  test was folded into the first, so that class has 9 tests. `OldUpdateTokenTest`
+  (Robolectric, 4 tests, red first) pins the wipe of a kept token, its
+  `has_token` flag and an earlier build's failed status line (whose sentences
+  asked for a token; cleared once, with the last check's time so Settings asks
+  GitHub at once). The security-crypto stubs above are moot: the dependency is
+  gone. The full `:app:testDebugUnitTest` and `cargo test --workspace` passed;
+  the Settings shot `07_settings_4_app_updates` changes (before/after in
+  `docs/ui-pass/no-token/`). An adversarial review (two reviewers, each checked
+  by a verifier) found the stale failed line, a contradictory `304` sentence in
+  §72.2 and stale "private repository" wording in `android/taste/README.md`;
+  all fixed.
 
 ## 73. The ten-second jump back and forward: the car's buttons and the media keys (2026-12-15, built on 1.31.0)
 

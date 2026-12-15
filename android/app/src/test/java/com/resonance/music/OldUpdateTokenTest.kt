@@ -2,6 +2,7 @@ package com.resonance.music
 
 import android.content.Context
 import com.resonance.music.update.OldUpdateToken
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,7 +33,7 @@ class OldUpdateTokenTest {
             .edit().putBoolean("has_token", true).putBoolean("include_dev", false).commit()
         assertTrue("the stand-in old store is on disk", prefsFile("resonance_update_secret").exists())
 
-        OldUpdateToken.erase(app)
+        assertTrue("old state was found", OldUpdateToken.erase(app))
 
         assertFalse("the old token's file is gone", prefsFile("resonance_update_secret").exists())
         val left = app.getSharedPreferences("resonance_update", Context.MODE_PRIVATE)
@@ -42,8 +43,45 @@ class OldUpdateTokenTest {
 
     @Test
     fun with_nothing_saved_erasing_does_nothing_and_does_not_fail() {
-        OldUpdateToken.erase(app)
-        OldUpdateToken.erase(app)
+        assertFalse(OldUpdateToken.erase(app))
+        assertFalse(OldUpdateToken.erase(app))
         assertFalse(prefsFile("resonance_update_secret").exists())
+    }
+
+    @Test
+    fun a_failed_line_an_earlier_build_left_is_cleared_once_so_it_cannot_ask_for_a_token() {
+        // an earlier build wrote has_token on every start, token or not, and
+        // its refusal sentences asked for a token
+        app.getSharedPreferences("resonance_update", Context.MODE_PRIVATE).edit()
+            .putBoolean("has_token", false)
+            .putString("status_phase", "FAILED")
+            .putString("status_line", "The repository is private: save a GitHub token with Contents: read")
+            .putLong("last_check_at", 1_000L)
+            .commit()
+
+        assertTrue(OldUpdateToken.erase(app))
+
+        val left = app.getSharedPreferences("resonance_update", Context.MODE_PRIVATE)
+        assertFalse("the old sentence is gone", left.contains("status_line"))
+        assertFalse(left.contains("status_phase"))
+        assertFalse("the next Settings visit checks at once", left.contains("last_check_at"))
+        assertFalse("only once", OldUpdateToken.erase(app))
+    }
+
+    @Test
+    fun a_line_that_did_not_fail_is_left_alone() {
+        app.getSharedPreferences("resonance_update", Context.MODE_PRIVATE).edit()
+            .putBoolean("has_token", true)
+            .putString("status_phase", "UP_TO_DATE")
+            .putString("status_line", "This is the newest build.")
+            .putLong("last_check_at", 1_000L)
+            .commit()
+
+        assertTrue(OldUpdateToken.erase(app))
+
+        val left = app.getSharedPreferences("resonance_update", Context.MODE_PRIVATE)
+        assertEquals("This is the newest build.", left.getString("status_line", null))
+        assertEquals("UP_TO_DATE", left.getString("status_phase", null))
+        assertEquals(1_000L, left.getLong("last_check_at", 0L))
     }
 }

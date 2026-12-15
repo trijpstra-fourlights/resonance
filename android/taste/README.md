@@ -74,9 +74,10 @@ since AGP 9.0"). On AGP 8.9 keep the plugin, at Kotlin 2.4.21.
 
 ## 3. Install
 
-The package is on GitHub Packages, in a private repository. You need a GitHub
-personal access token (classic) with the **`read:packages`** scope, and your
-GitHub account needs read access to `trijpstra-fourlights/resonance`.
+The package is on GitHub Packages, in the public repository
+`trijpstra-fourlights/resonance`. GitHub Packages' Maven registry still asks
+for credentials, even for a public package: you need a GitHub personal access
+token (classic) with the **`read:packages`** scope.
 
 Put the credentials in your user-level `~/.gradle/gradle.properties`, not in the
 project:
@@ -553,5 +554,6 @@ All commands run from a checkout of this repository. They are shell-neutral
 
 ## 16. Licence
 
-No licence is declared. The repository is private, and using this library
-outside it needs the owner's permission.
+No licence is declared. The repository is public (since 2026-12-15), but
+without a licence using this library outside it still needs the owner's
+permission.

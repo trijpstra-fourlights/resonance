@@ -27,11 +27,26 @@ object OldUpdateToken {
     private const val UPDATER_PREFS = "resonance_update"
     private const val HAS_TOKEN = "has_token"
     private const val KEY_ALIAS = "_androidx_security_master_key_"
+    private const val LINE = "status_line"
+    private const val PHASE = "status_phase"
+    private const val LAST_CHECK = "last_check_at"
 
-    fun erase(context: Context) {
+    /**
+     * True when anything an earlier build kept was found (and removed): the
+     * token's file, or the `has_token` flag, which those builds wrote on every
+     * start, token or not. That makes it a one-time step on the first start
+     * after the upgrade, and then also the old build's last *failed* status
+     * line is cleared — its refusal sentences told the person to save a token,
+     * and there is no field for one any more — together with the time of the
+     * last check, so the next Settings visit asks GitHub at once instead of
+     * keeping that sentence for up to a quarter of an hour. A line that did
+     * not fail says nothing about a token and is left as it was.
+     */
+    fun erase(context: Context): Boolean {
         val app = context.applicationContext
         val file = File(app.applicationInfo.dataDir, "shared_prefs/$FILE.xml")
-        if (file.exists()) {
+        val hadFile = file.exists()
+        if (hadFile) {
             runCatching {
                 if (Build.VERSION.SDK_INT >= 24) app.deleteSharedPreferences(FILE) else file.delete()
             }
@@ -42,6 +57,11 @@ object OldUpdateToken {
             }
         }
         val prefs = app.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
-        if (prefs.contains(HAS_TOKEN)) prefs.edit().remove(HAS_TOKEN).apply()
+        val hadFlag = prefs.contains(HAS_TOKEN)
+        if (!hadFile && !hadFlag) return false
+        val edit = prefs.edit().remove(HAS_TOKEN)
+        if (prefs.getString(PHASE, null) == "FAILED") edit.remove(LINE).remove(PHASE).remove(LAST_CHECK)
+        edit.commit()
+        return true
     }
 }
