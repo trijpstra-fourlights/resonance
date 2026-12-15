@@ -52,6 +52,8 @@ fi
 got=$(keytool -printcert -jarfile "$apk" 2>/dev/null | sha256_of)
 if [ -z "$got" ]; then
     # no JAR signature: the v2/v3 block, through apksigner, first signer
+    # (build-tools 36 prints "Signer #1 certificate SHA-256 digest: …",
+    # 37 "V3.0 Signer: certificate SHA-256 digest: …"; the first one counts)
     # the SDK's own build-tools first: an apksigner elsewhere on PATH (a distro
     # package) can be older than the APK's signature scheme
     apksigner=$(ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
@@ -59,7 +61,7 @@ if [ -z "$got" ]; then
     if [ -n "$apksigner" ]; then
         printed=$("$apksigner" verify --print-certs "$apk" 2>&1 || true)
         got=$(printf '%s\n' "$printed" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr 'a-f' 'A-F')
+            | sed -n 's/^.*certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr 'a-f' 'A-F')
         [ -n "$got" ] || printf 'apk-signer-check: %s said:\n%s\n' "$apksigner" "$printed" >&2
     fi
 fi
