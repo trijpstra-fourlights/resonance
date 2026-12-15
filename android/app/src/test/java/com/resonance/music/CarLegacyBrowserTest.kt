@@ -7,6 +7,7 @@ import android.media.browse.MediaBrowser
 import android.os.Bundle
 import android.service.media.MediaBrowserService
 import androidx.media3.session.MediaConstants
+import com.resonance.music.data.CoverFiles
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.ui.AppModel
 import com.resonance.music.ui.screenshots.ScreenshotHarness
@@ -43,12 +44,17 @@ class CarLegacyBrowserTest {
     private lateinit var app: Application
     private lateinit var model: AppModel
     private var service: ServiceController<PlaybackService>? = null
+    private val realCoverFetcher = CoverFiles.fetcher
     private val browsers = ArrayList<MediaBrowser>()
 
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
         ScreenshotHarness.resetSingletons()
+        // no cover is ever fetched from Qobuz here (`CoverBitmapLoader`,
+        // `CoverCache`, `CoverProvider` all download through this)
+        CoverFiles.resetForTest()
+        CoverFiles.fetcher = { null }
         service = ScreenshotHarness.bindPlaybackService(app)
         model = ScreenshotHarness.newModel(app)
         ScreenshotHarness.idleUntil("the player to connect") { model.playback.connected }
@@ -65,6 +71,7 @@ class CarLegacyBrowserTest {
         browsers.forEach { runCatching { it.disconnect() } }
         if (::model.isInitialized) model.playback.release()
         runCatching { service?.destroy() }
+        CoverFiles.fetcher = realCoverFetcher
     }
 
     /** A dashboard connecting with [hints] as its root hints. */

@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -16,6 +17,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.os.Bundle
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
@@ -29,6 +31,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.resonance.music.MainActivity
+import com.resonance.music.data.CoverFiles
 import com.resonance.music.data.Repository
 import com.resonance.music.data.Store
 import com.resonance.music.model.Kind
@@ -61,6 +64,9 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaLibrarySession
     private val io = Executors.newSingleThreadExecutor()
+    /** Where the playing item's cover is fetched (`CoverBitmapLoader`), so a
+     *  slow cover never holds up the browse tree on [io]. */
+    private val art = Executors.newSingleThreadExecutor()
     private lateinit var repo: Repository
 
     private var lastMediaId: String? = null
@@ -149,6 +155,9 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         repo = Repository.get(this)
         repo.ensureLoaded()
+        // the cover cache the car's covers and the playing item's art are
+        // read from; a car may start this service with no screen ever shown
+        CoverFiles.init(this)
 
         val http = OkHttpDataSource.Factory(OkHttpClient())
         val upstream = DefaultDataSource.Factory(this, http)
@@ -272,6 +281,9 @@ class PlaybackService : MediaLibraryService() {
 
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(sessionActivity)
+            // the playing item's cover, from the same disk cache as the
+            // phone's screens and the car's browse covers
+            .setBitmapLoader(CacheBitmapLoader(CoverBitmapLoader(DataSourceBitmapLoader(this), art)))
             .setCustomLayout(seekButtons())
             .build()
 
@@ -303,6 +315,7 @@ class PlaybackService : MediaLibraryService() {
         session.release()
         player.release()
         io.shutdownNow()
+        art.shutdownNow()
         super.onDestroy()
     }
 
@@ -572,8 +585,25 @@ class PlaybackService : MediaLibraryService() {
      *  exist yet, and is fetched the moment this row is opened. */
     private fun queued(item: MediaItem, mediaId: String): MediaItem {
         val row = QueuePlan.rows(listOf(QueuePlan.qidOf(mediaId)), repo.store.formatId).first()
-        return item.buildUpon().setUri(row.uri).build()
+        return withWebCover(item).buildUpon().setUri(row.uri).build()
     }
+
+    /** A row the car was shown names its cover by the car's address
+     *  (`CoverProvider`); in the queue it goes back to the web address, which
+     *  the phone's player bar and queue load themselves (`ui/CoverCache`) and
+     *  Media3 loads for the car's now-playing screen. */
+    private fun withWebCover(item: MediaItem): MediaItem {
+        val shown = item.mediaMetadata.artworkUri?.toString() ?: return item
+        val web = CoverProvider.webUrlOf(shown)
+        if (web == shown) return item
+        val meta = item.mediaMetadata.buildUpon().setArtworkUri(android.net.Uri.parse(web)).build()
+        return item.buildUpon().setMediaMetadata(meta).build()
+    }
+
+    /** A cover as the car can load it: the car's own address for a Qobuz
+     *  cover (`CoverProvider`), the address as it is for anything else. */
+    private fun carCover(url: String): android.net.Uri =
+        CoverProvider.uriFor(this, url) ?: android.net.Uri.parse(url)
 
     // ── the tree ─────────────────────────────────────────────────────────────
 
@@ -721,7 +751,7 @@ class PlaybackService : MediaLibraryService() {
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_ALBUM)
-            .apply { a.cover?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+            .apply { a.cover?.let { setArtworkUri(carCover(it)) } }
             .build()
         return MediaItem.Builder().setMediaId(PICK_PREFIX + a.albumKey).setMediaMetadata(meta).build()
     }
@@ -742,7 +772,7 @@ class PlaybackService : MediaLibraryService() {
             .setAlbumTitle(song.album)
             .setIsBrowsable(false)
             .setIsPlayable(true)
-            .apply { song.cover?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+            .apply { song.cover?.let { setArtworkUri(carCover(it)) } }
             .build()
         return MediaItem.Builder()
             .setMediaId(TRACK_PREFIX + song.qid)

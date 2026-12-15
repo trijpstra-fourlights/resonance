@@ -4060,6 +4060,17 @@ The values are recorded in `mechanics.json` as *estimated* design values ("cover
 memory" 64 MiB, "cover files kept on disk" 400) — the original's numbers here are Coil's defaults,
 not something read out of the DEX.
 
+**The car reads the same files.** Android Auto draws a browse item's artwork only from a
+`content://` or `android.resource://` address, and Media3 1.4.1 passes a browse item's artwork
+address to the car unchanged, so the car tree's `https` covers were never drawn. The disk layer
+(the md5-named files, `DISK_CAP`, `MAX_BYTES` and the download) moved out of `ui/Covers.kt` into
+`data/CoverFiles.kt`, unchanged, so that a read-only, exported `play/CoverProvider.kt`
+(`content://com.resonance.music.covers/cover?u=<https cover>`) can serve the same files to the car,
+and the session's bitmap loader (`play/CoverBitmapLoader.kt`) loads the playing item's cover from
+them for the now-playing screen. The provider serves only `https://static.qobuz.com/images/…`
+JPEG, PNG and WebP files and refuses writes. A queue started in the car keeps the web address in
+its rows, which is what `ui::CoverCache` loads.
+
 ### 45.2 The album shelf — ported from the desktop, not re-invented
 
 The desktop build's album suggester (`taste/src/engine.rs` §39: `AlbumSuggestion` + `suggest_albums`) had no

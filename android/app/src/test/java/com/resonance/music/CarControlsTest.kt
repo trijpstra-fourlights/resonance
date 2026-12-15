@@ -12,6 +12,8 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.resonance.music.play.CoverProvider
+import com.resonance.music.data.CoverFiles
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.taste.ALBUM_DIAL_SIZE
 import com.resonance.music.ui.AppModel
@@ -40,12 +42,17 @@ class CarControlsTest {
     private lateinit var app: Application
     private lateinit var model: AppModel
     private var service: ServiceController<PlaybackService>? = null
+    private val realCoverFetcher = CoverFiles.fetcher
     private val browsers = ArrayList<MediaBrowser>()
 
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication()
         ScreenshotHarness.resetSingletons()
+        // no cover is ever fetched from Qobuz here (`CoverBitmapLoader`,
+        // `CoverCache`, `CoverProvider` all download through this)
+        CoverFiles.resetForTest()
+        CoverFiles.fetcher = { null }
         service = ScreenshotHarness.bindPlaybackService(app)
         model = ScreenshotHarness.newModel(app)
         ScreenshotHarness.idleUntil("the player to connect") { model.playback.connected }
@@ -56,6 +63,7 @@ class CarControlsTest {
         browsers.forEach { it.release() }
         if (::model.isInitialized) model.playback.release()
         runCatching { service?.destroy() }
+        CoverFiles.fetcher = realCoverFetcher
     }
 
     private fun <T> await(what: String, future: ListenableFuture<T>): T {
@@ -240,5 +248,50 @@ class CarControlsTest {
         val quick = await("the shelf", car.getItem(PlaybackService.QUICK_PICK)).value!!
         assertEquals(MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
             quick.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE))
+    }
+
+    // ── covers the car can load ─────────────────────────────────────────────
+
+    private val qobuzCover = "https://static.qobuz.com/images/covers/ab/cd/abcdef_600.jpg"
+
+    @Test
+    fun theCarsSleevesCarryCoversTheCarCanLoad() {
+        seedTheDial(model, cover = qobuzCover)
+        val car = car()
+        val sleeves = await("the Quick pick", car.getChildren(PlaybackService.QUICK_PICK, 0, 50, null)).value!!
+        for (sleeve in sleeves) {
+            val art = sleeve.mediaMetadata.artworkUri!!
+            assertEquals("content", art.scheme)
+            assertEquals(CoverProvider.authority(app), art.authority)
+            assertEquals(qobuzCover, art.getQueryParameter("u"))
+        }
+    }
+
+    @Test
+    fun aQueueStartedInTheCarKeepsTheWebCoverForThePhone() {
+        // a dashboard hands back the row it was shown, car cover and all
+        val song = model.repo.library.songs.first()
+        val shown = MediaItem.Builder()
+            .setMediaId(PlaybackService.TRACK_PREFIX + song.qid)
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtworkUri(CoverProvider.uriFor(app, qobuzCover))
+                    .build()
+            )
+            .build()
+        car().setMediaItem(shown)
+        ScreenshotHarness.idleUntil("the track to be queued") { theServicesQueue(service!!.get()).isNotEmpty() }
+
+        val player = PlaybackService::class.java.getDeclaredField("player")
+            .apply { isAccessible = true }.get(service!!.get()) as Player
+        // the phone's player bar loads this address itself (`CoverCache`)
+        assertEquals(qobuzCover, player.getMediaItemAt(0).mediaMetadata.artworkUri.toString())
+    }
+
+    @Test
+    fun thePhonesOwnRowsKeepTheWebCover() {
+        val song = model.repo.library.songs.first().copy(cover = qobuzCover)
+        assertEquals(qobuzCover, model.playback.itemFor(song).mediaMetadata.artworkUri.toString())
     }
 }

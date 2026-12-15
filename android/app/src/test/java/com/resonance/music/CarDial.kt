@@ -13,7 +13,12 @@ import com.resonance.music.ui.screenshots.ScreenshotHarness
  * The main looper is run first, so a rank the model's own load has queued
  * lands before the shelf is set rather than over it.
  */
-internal fun seedTheDial(model: AppModel, count: Int = 6, reason: String = "because you play it"): List<AlbumSuggestion> {
+internal fun seedTheDial(
+    model: AppModel,
+    count: Int = 6,
+    reason: String = "because you play it",
+    cover: String? = null,
+): List<AlbumSuggestion> {
     val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
     repeat(10) { main.idle(); Thread.sleep(5) }
     val releases = model.repo.library.songs.groupBy { it.albumKey }.keys.take(count)
@@ -22,7 +27,7 @@ internal fun seedTheDial(model: AppModel, count: Int = 6, reason: String = "beca
         val songs = model.repo.suggestedAlbumSongs(key)
         AlbumSuggestion(
             albumKey = key, title = model.repo.merged.albumTitle(key), artist = songs.first().artist,
-            cover = null, genre = "", label = "", year = 0, trackCount = songs.size, inLibrary = true,
+            cover = cover, genre = "", label = "", year = 0, trackCount = songs.size, inLibrary = true,
             score = 1f, reasons = listOf(reason), exploratory = false
         )
     }
