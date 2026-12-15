@@ -214,11 +214,10 @@ class CarControlsTest {
         assertEquals(before, theServicesQueue(service!!.get()))
     }
 
-    @Test
-    fun theCarsQuickPickIsRedrawnWhenTheDialChanges() {
-        val changed = ArrayList<String>()
+    /** A car that writes down every folder it is told to read again. */
+    private fun listeningCar(changed: MutableList<String>): MediaBrowser {
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
-        val car = await(
+        return await(
             "the car to connect",
             MediaBrowser.Builder(app, token).setListener(object : MediaBrowser.Listener {
                 override fun onChildrenChanged(
@@ -227,18 +226,72 @@ class CarControlsTest {
                     itemCount: Int,
                     params: MediaLibraryService.LibraryParams?
                 ) {
-                    changed += parentId
+                    synchronized(changed) { changed += parentId }
                 }
             }).buildAsync()
         ).also { browsers += it }
-        await("the subscription", car.subscribe(PlaybackService.QUICK_PICK, null))
-        // a subscription is answered with one change of its own; only a
-        // change after it counts
+    }
+
+    /** Subscribes [car] to [parentIds], then forgets the change each
+     *  subscription is answered with: only a change after them counts. */
+    private fun watch(car: MediaBrowser, changed: MutableList<String>, vararg parentIds: String) {
+        for (id in parentIds) await("the subscription to $id", car.subscribe(id, null))
         drainTheService(service!!.get())
-        changed.clear()
+        synchronized(changed) { changed.clear() }
+    }
+
+    @Test
+    fun theCarsQuickPickIsRedrawnWhenTheDialChanges() {
+        val changed = ArrayList<String>()
+        val car = listeningCar(changed)
+        watch(car, changed, PlaybackService.QUICK_PICK)
 
         seedTheDial(model)
         ScreenshotHarness.idleUntil("the car to be told") { PlaybackService.QUICK_PICK in changed }
+    }
+
+    @Test
+    fun aReRankThatKeepsTheReleasesButChangesWhatTheySayIsRedrawn() {
+        // The verifier's finding of 2026-12-15: the redraw compared album keys
+        // alone, so a new ranking with the same five releases but a new "why"
+        // under them (or a cover that arrived) never reached the car.
+        seedTheDial(model, reason = "because you play it")
+        val changed = ArrayList<String>()
+        val car = listeningCar(changed)
+        watch(car, changed, PlaybackService.QUICK_PICK)
+
+        seedTheDial(model, reason = "new to you this week")
+        ScreenshotHarness.idleUntil("the car to be told of the new why") { PlaybackService.QUICK_PICK in changed }
+        synchronized(changed) { changed.clear() }
+
+        seedTheDial(model, reason = "new to you this week", cover = qobuzCover)
+        ScreenshotHarness.idleUntil("the car to be told of the covers") { PlaybackService.QUICK_PICK in changed }
+    }
+
+    @Test
+    fun aCarWithTwoTabsIsToldWhenTheQuickPickInsideMoreFillsUp() {
+        // The verifier's finding of 2026-12-15: with room for only two root
+        // tabs, the Quick pick sits inside More ("more:1"), and its "nothing
+        // on the dial yet" line was never redrawn there when the dial filled.
+        val changed = ArrayList<String>()
+        val car = listeningCar(changed)
+        val hints = Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 2) }
+        val root = await(
+            "the root", car.getLibraryRoot(MediaLibraryService.LibraryParams.Builder().setExtras(hints).build())
+        ).value!!
+        val tabs = await("the tabs", car.getChildren(root.mediaId, 0, 10, null)).value!!
+        val more = tabs.last().mediaId
+        assertTrue("the car has a More tab: ${tabs.map { it.mediaId }}", more.startsWith(PlaybackService.MORE_PREFIX))
+        val inside = await("More", car.getChildren(more, 0, 20, null)).value!!
+        val quick = inside.first { it.mediaId == PlaybackService.QUICK_PICK }
+        assertEquals(PlaybackService.DIAL_EMPTY_LINE, quick.mediaMetadata.subtitle.toString())
+        watch(car, changed, root.mediaId, more)
+
+        seedTheDial(model)
+        ScreenshotHarness.idleUntil("the car to be told to read More again") { more in changed }
+        val after = await("More again", car.getChildren(more, 0, 20, null)).value!!
+        assertFalse(after.first { it.mediaId == PlaybackService.QUICK_PICK }.mediaMetadata.subtitle.toString()
+            == PlaybackService.DIAL_EMPTY_LINE)
     }
 
     @Test

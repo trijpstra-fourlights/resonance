@@ -77,9 +77,12 @@ class PlaybackService : MediaLibraryService() {
      *  dashboard can skip to the next and previous one (`CarQueue`). */
     private val carQueue = CarQueue<MediaItem>()
 
-    /** The releases the car's Quick pick showed last, by album key: a new
-     *  ranking that leaves them as they were is not worth a redraw. */
-    private var dialShown: List<Int> = emptyList()
+    /** What the car's Quick pick showed last: each release's album key, the
+     *  "why" under it and its cover ([DialFace]). A new ranking that leaves
+     *  all of that as it was is not worth a redraw; one that keeps the same
+     *  releases but changes a line or a cover is (the verifier's finding of
+     *  2026-12-15: comparing the keys alone kept such a change from the car). */
+    private var dialShown: List<DialFace> = emptyList()
 
     /** Every root id a car has been handed (`rootIdFor`), so a change to the
      *  root itself reaches each of them. */
@@ -295,7 +298,7 @@ class PlaybackService : MediaLibraryService() {
         session.setSessionExtras(skipSlotsReserved())
 
         ticker.post(snapshotTick)
-        dialShown = dialKeys()
+        dialShown = dialFaces()
         repo.addAlbumShelfListener(onDialChanged)
         // The app updates itself in the background (update/Updater.kt); a car
         // or a headset may start only this service, never the activity.
@@ -646,7 +649,9 @@ class PlaybackService : MediaLibraryService() {
                     }
                     Pressed(songs.map { queued(it, it.mediaId) }, shelf = true, taste = true)
                 }
-                // the whole Quick pick: the dial from its first release
+                // the whole Quick pick: the dial from its first release. Android
+                // Auto gives this browsable-only folder no play action, so this
+                // comes from another controller, never a press on the tab.
                 id == QUICK_PICK -> {
                     val first = repo.albumShelf().firstOrNull()
                     val songs = if (first == null) emptyList() else pickTracks(first.albumKey)
@@ -797,20 +802,40 @@ class PlaybackService : MediaLibraryService() {
     /** The album keys the dial shows now, best first. */
     private fun dialKeys(): List<Int> = repo.albumShelf().take(ALBUM_DIAL_SIZE).map { it.albumKey }
 
-    /** The shelf was replaced: when the dial's releases changed, a car that
-     *  is showing the Quick pick is told to read it again, and every root
-     *  handed out too when the dial went from empty to filled or back (the
-     *  Quick pick tab's own line says which). */
+    /** What one sleeve on the car's Quick pick shows that a new ranking can
+     *  change: which release, the first reason under it (`pickItem`'s "why")
+     *  and its cover. */
+    private data class DialFace(val albumKey: Int, val why: String?, val cover: String?)
+
+    /** The faces the dial shows now, best first. */
+    private fun dialFaces(): List<DialFace> = repo.albumShelf().take(ALBUM_DIAL_SIZE)
+        .map { DialFace(it.albumKey, it.reasons.firstOrNull(), it.cover) }
+
+    /** The shelf was replaced: when what the dial shows changed (its releases,
+     *  the why under one, a cover), a car that is showing the Quick pick is
+     *  told to read it again; and when the dial went from empty to filled or
+     *  back, every root handed out too, since the Quick pick tab's own line
+     *  says which. A car with too few tabs finds the Quick pick inside its
+     *  More tab rather than on the root, so that More folder is told as well
+     *  (the verifier's finding of 2026-12-15: with a limit of two, the "nothing
+     *  on the dial yet" line inside More was never redrawn). */
     private fun dialMoved() {
         if (released) return
-        val now = dialKeys()
+        val now = dialFaces()
         if (now == dialShown) return
         val emptinessChanged = now.isEmpty() != dialShown.isEmpty()
         dialShown = now
         session.notifyChildrenChanged(QUICK_PICK, now.size, null)
         if (emptinessChanged) {
             for (root in rootsHandedOut + ROOT_ID) {
-                session.notifyChildrenChanged(root, childrenOf(root).size, null)
+                val shelves = childrenOf(root)
+                session.notifyChildrenChanged(root, shelves.size, null)
+                for (more in shelves.filter { it.mediaId.startsWith(MORE_PREFIX) }) {
+                    val inside = childrenOf(more.mediaId)
+                    if (inside.any { it.mediaId == QUICK_PICK }) {
+                        session.notifyChildrenChanged(more.mediaId, inside.size, null)
+                    }
+                }
             }
         }
     }
