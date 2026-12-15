@@ -226,6 +226,47 @@ class Playback(private val context: Context) {
         c.play()
     }
 
+    /**
+     * What the player holds right now — every queued item, the one it is on,
+     * how far into it, and whether it is meant to be playing — so a play can be
+     * taken back ([restore]). Null before the player has connected.
+     */
+    fun snapshot(): QueueSnapshot? {
+        val c = controller ?: return null
+        val items = ArrayList<MediaItem>(c.mediaItemCount)
+        for (i in 0 until c.mediaItemCount) items.add(c.getMediaItemAt(i))
+        return QueueSnapshot(
+            items = items,
+            index = c.currentMediaItemIndex.coerceAtLeast(0),
+            positionMs = c.currentPosition.coerceAtLeast(0L),
+            playing = c.playWhenReady
+        )
+    }
+
+    /**
+     * Put back what [snapshot] read: the same items, on the same one, at the
+     * same place, playing or paused as it was. An empty queue is put back as
+     * an empty, stopped player, as Clear queue leaves it. The items go through
+     * the service's `onAddMediaItems` again, which gives each its unsigned
+     * `track:` address back, exactly as a fresh [play] would.
+     */
+    fun restore(s: QueueSnapshot) {
+        val c = controller ?: return
+        error = null
+        PlaybackFault.reset()
+        fault = null
+        if (s.items.isEmpty()) {
+            clearQueue()
+            // stop() leaves playWhenReady set: the next queue would start by itself
+            c.playWhenReady = s.playing
+            return
+        }
+        c.setMediaItems(s.items, s.index.coerceIn(0, s.items.lastIndex), s.positionMs)
+        c.prepare()
+        c.playWhenReady = s.playing
+        readQueue()
+    }
+
     /** Jump straight to a place in the queue and play it — pressing a row on the
      *  queue screen, or clicking one in the open on the desktop copy. */
     fun jumpTo(index: Int) {
@@ -377,3 +418,11 @@ class Playback(private val context: Context) {
         connected = false
     }
 }
+
+/** The player's queue as [Playback.snapshot] read it, for [Playback.restore]. */
+class QueueSnapshot(
+    val items: List<MediaItem>,
+    val index: Int,
+    val positionMs: Long,
+    val playing: Boolean
+)

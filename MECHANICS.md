@@ -4152,7 +4152,8 @@ Fixed the same day, after a verifier read that round:
   Initial pass, before the wheel sees it. `detectTapGestures` waited for an unconsumed down and so
   ignored it; the single gesture loop did not, and the thumb that stopped a fling on the middle played
   the record. The loop now notes `tapAllowed = !down.isConsumed` and neither plays nor picks on the up
-  of such a touch; a turn may still start from it, as `detectDragGestures`' did.
+  of such a touch; a turn may still start from it, as `detectDragGestures`' did. (Since the
+  dial-at-the-top round's fixes, below, resting on it does not take hold either.)
 - *The caption counts the wheel* (`dialCaption`): "the dial · five releases picked for you" stood over
   "Nothing on the wheel yet" and over shorter wheels; it now says how many are on it, and "up to
   five" over an empty one.
@@ -4165,6 +4166,80 @@ Fixed the same day, after a verifier read that round:
   SnackbarHost does, so a TalkBack user who set a longer time can still reach Undo.
 - Left for the desktop copy: `src/dial.rs` `click_target` has no outer bound, so a click in the
   square's corners still picks a sleeve there (see "wheel picking, outer edge").
+
+The dial at the top, 2026-12-15 (phone only). Asked which of three things bothered him most — the
+page not scrolling when the thumb lands on the wheel, starting an album by accident, or seeing poorly
+which album is picked — Thomas answered "all three", and "yes, I think so" to the wheel at the top of
+For you, above the For you playlist card. Every rule above stands: down anywhere on the wheel, the
+middle included; held, every move brings the sleeve under it to the middle; lifting does nothing; no
+swipe-off; a tap on the middle plays.
+
+- *At the top.* Quick pick is the first item under the sticky index and the For you playlist card the
+  one right below it (`forYouSectionRows` starts at item 2, not 3). With the card first, the middle of
+  a filled wheel sat at or behind the tab bar on first open.
+- *Scroll or turn.* What a finger does first decides. A move that passes touch slop near-vertical —
+  more than `DIAL_FLICK_STEEPNESS` (2.75) times as far up or down as sideways, within 20° of vertical
+  (tan 70° ≈ 2.75) — is the page's: the wheel consumes nothing more, For you scrolls, and the pick
+  stays. Any other move past slop (sideways, round the bottom or the top of the ring, or from the
+  middle toward a sleeve) takes hold at once, as before. A finger that rests `DIAL_HOLD_MS` (200 ms;
+  150-200 was asked; the top end, well under Android's 400 ms long press) takes hold where it is — the
+  sleeve under it comes to the middle; on the centre screen there is none, and the pick stays — and
+  from then on every move turns the wheel, straight up and down the side included. The grab is felt
+  once (`GESTURE_START`; the pick it brings does not click again on top of it) and seen: the rim
+  lights in the accent colour while the wheel has hold.
+- *How upright, from the geometry.* The sleeves sit at -90° + i·72°: the top one straight up, the two
+  side ones 72° off vertical, the two bottom ones 36° off vertical (straight down ± 36°) — the steepest
+  after the top. Each sleeve owns the pick sector ±36° round its spoke. A cover is 0.40 of the radius
+  wide and centred 0.755 out, so from the middle it spans atan(0.20 / 0.755) ≈ 15° either side of its
+  spoke, and the bottom covers reach to about 21° of vertical. The ±20° cone leaves every part of the
+  four lower covers outside it — a thumb aimed from the middle at any of them turns the wheel at once,
+  along a bottom spoke with 16° to spare — and takes 20° of each bottom sector's 72° (28%) where the
+  first cut took 34° (47%). The top sleeve's cover lies inside the cone: from the middle, a thumb
+  heading straight up for it is a scroll, and the top sleeve comes by a move slanting 20° or more off
+  vertical (still inside its ±36° sector), by a rest, or round the ring. A scroll that starts on the
+  wheel has to be within 20° of vertical; a sloppier one turns the wheel, as every move on the disc did
+  before this round. `DialWheelTest.aMoveFromTheMiddleTowardEachSleeveTurnsTheWheel` moves from the
+  middle toward all five (the bottom two at 24° of vertical, on the upright edge of their covers).
+- *A tap on the middle plays only when the wheel is settled.* The pick must have stood, and the wheel
+  must not have moved on the screen, for `DIAL_SETTLE_MS` (300 ms) before the finger went down. The
+  times come from the frame clock (the pick changing, and the wheel's own `positionInRoot` changing as
+  For you scrolls or flings) and are compared with the touch's `uptimeMillis`; both are
+  `CLOCK_MONOTONIC` on Android. A tap turned away does nothing; the next one plays. Taps on the ring
+  still pick at once.
+- *Undo for a play.* `AppModel.playUndoably` reads the player's queue first (`Playback.snapshot`:
+  every item, the one it is on, how far in, playing or paused) and the play's notice carries Undo,
+  which puts all four back (`Playback.restore`; an empty queue comes back empty and stopped). It covers
+  every play off the album shelf: the wheel's middle, Play album and a shelf card's Play. Undo puts the
+  music back, not the history: the play row `recordPlay` wrote, and the listen outcomes the player
+  writes as it leaves a track (the interrupted one and the accidental one), stand.
+- *Seeing the pick.* "n of 5" is in the text colour at 13sp medium (it was the hint's dim 12sp), and
+  the sleeves not picked are faded to half (`UNPICKED_SLEEVE_ALPHA`, from 0.6), so a bright cover no
+  longer reads as loud as the picked one.
+
+Fixed the same day, after a verifier read the dial-at-the-top round:
+
+- *The thumb that stops a fling does not take hold by resting.* The rest-to-hold ignored
+  `tapAllowed`, so a thumb that stopped a For you fling on a sleeve and stayed 200 ms picked it, with
+  the grab and a lit rim — a touch that never picked before. Such a down now waits on after
+  `DIAL_HOLD_MS`: lifting does nothing, and only a move past slop that is not upright takes hold, as
+  before the round.
+- *The flick cone is ±20° of vertical, not ±34°* (`DIAL_FLICK_STEEPNESS` 2.75, from 1.5; the geometry
+  is above). At 1.5 the cone was 2.3° short of the bottom spokes, and the claim that a thumb heading
+  for any sleeve but the top one turns the wheel at once held only along the spoke itself.
+- *The slow tap is back.* The first cut made a rest on the middle a hold that played nothing on lift,
+  so a press on the middle held 200 ms or more no longer played — a flow lost. A still press on the
+  centre screen of any length that never passes touch slop plays on lift again, under the same two
+  guards as a quick tap: the down was not taken by a fling (`tapAllowed`), and the wheel was settled
+  as it went down (`DIAL_SETTLE_MS`). The rest still takes hold — the grab is felt, the rim lights, the
+  pick stays — so a rest that then moves turns the wheel and plays nothing.
+- *Undo puts the taste queue back too.* A shelf play adds its tracks to the repository's taste queue
+  (`noteTasteQueue`), which decides whether a play is filed as the taste playlist's (`sourceOf`). Left
+  after Undo, a restored library queue's track that was also on the shelf would be filed as a
+  `SUGGESTION` play, and a long shelf could push a restored For you queue's tracks out of the bounded
+  set (`TASTE_QUEUE_CAP`). `playUndoably` now also reads `Repository.tasteQueueNow` and Undo puts it
+  back with `restoreTasteQueue`. History already written still stands.
+- *Undo is tested through the real path*: `PlayUndoTest` plays a shelf through `AppModel.playAlbum`
+  (the wheel's middle and Play album) and checks the notice's Undo, the queue and the taste queue.
 
 `Play album` queues the release's whole track list through the one `PlaybackService` and records the
 first track as a `SUGGESTION` play, so the taste profile learns from a release the same way it learns

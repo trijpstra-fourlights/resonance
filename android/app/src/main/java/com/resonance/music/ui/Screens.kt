@@ -408,12 +408,64 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
             )
         }
 
+        // The wheel first, always drawn: the picker is the point, and it does
+        // not wait for the shelf behind it to fill up. When there is nothing to
+        // put on it yet the screen says so rather than silently dropping it.
+        //
+        // First in the list too, right under the sticky index, with the For you
+        // playlist card below it: the card used to come first, which put the
+        // middle of a filled wheel (its play target) at or behind the tab bar
+        // on first open — against Tuning.kt's "the wheel comes first on purpose"
+        // and FEATURES.md row 39's "at the top of For you". Thomas confirmed
+        // the move when asked (dial-at-the-top round); forYouSectionRows
+        // follows it, so the index still jumps to every section.
+        item {
+            Spacer(Modifier.height(12.dp))
+            SectionLabel(FOR_YOU_SECTIONS[0], Modifier.asHeading())
+            Spacer(Modifier.height(4.dp))
+            // What the wheel is, not how to work it: the gestures are the
+            // wheel's own one-line hint now (AlbumDial's DIAL_SHORT_HINT, with
+            // the full text behind its Details), so this caption no longer
+            // says them a second time above it (dial UX round of 2026-12-15).
+            // It counts what is really on the wheel (dialCaption): its first
+            // wording said "five" over an empty wheel too.
+            val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
+            Text(
+                dialCaption(onWheel.size),
+                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            if (onWheel.isEmpty()) {
+                EmptyState(
+                    icon = Icons.Filled.Album,
+                    title = null,
+                    body = "Nothing on the wheel yet — follow a few artists, play something, or tap " +
+                        "“New from Qobuz” below, and the wheel fills in."
+                ) {
+                    // the same action as the Stretch card's, right where the
+                    // empty wheel asks for it
+                    TextButton(onClick = { model.discover() }) {
+                        Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
+                    }
+                }
+            } else {
+                AlbumDial(
+                    albums = onWheel,
+                    onPlay = { model.playAlbum(it) },
+                    onOpen = { onOpenAlbum(it.albumKey) },
+                    onWaveAway = { model.waveAway(it) }
+                )
+            }
+        }
+
         // ── The For you playlist, and the pages behind it ────────────────────
         // The batch on screen is a numbered playlist that can be played or queued
         // whole, and the batches already built are pages to step back and forth
         // between — instead of losing the one that was being looked at.
         item {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(ForYouSectionGap))
             CardBlock {
                 SectionHeader("For you playlist") {
                     Text(
@@ -488,50 +540,6 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                         color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
                     )
                 }
-            }
-        }
-
-        // The wheel first, always drawn: the picker is the point, and it does
-        // not wait for the shelf behind it to fill up. When there is nothing to
-        // put on it yet the screen says so rather than silently dropping it.
-        item {
-            Spacer(Modifier.height(ForYouSectionGap))
-            SectionLabel(FOR_YOU_SECTIONS[0], Modifier.asHeading())
-            Spacer(Modifier.height(4.dp))
-            // What the wheel is, not how to work it: the gestures are the
-            // wheel's own one-line hint now (AlbumDial's DIAL_SHORT_HINT, with
-            // the full text behind its Details), so this caption no longer
-            // says them a second time above it (dial UX round of 2026-12-15).
-            // It counts what is really on the wheel (dialCaption): its first
-            // wording said "five" over an empty wheel too.
-            val onWheel = albumPicks.take(ALBUM_DIAL_SIZE)
-            Text(
-                dialCaption(onWheel.size),
-                color = Palette.textDim, fontSize = 12.sp, lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            if (onWheel.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Filled.Album,
-                    title = null,
-                    body = "Nothing on the wheel yet — follow a few artists, play something, or tap " +
-                        "“New from Qobuz” below, and the wheel fills in."
-                ) {
-                    // the same action as the Stretch card's, right where the
-                    // empty wheel asks for it
-                    TextButton(onClick = { model.discover() }) {
-                        Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
-                    }
-                }
-            } else {
-                AlbumDial(
-                    albums = onWheel,
-                    onPlay = { model.playAlbum(it) },
-                    onOpen = { onOpenAlbum(it.albumKey) },
-                    onWaveAway = { model.waveAway(it) }
-                )
             }
         }
 

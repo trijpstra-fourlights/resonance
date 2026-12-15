@@ -1896,6 +1896,38 @@
    "note": "android ui/Dial.kt CENTRE_CROSSFADE_MS: how long the middle of the phone's wheel takes to cross from one record to the next when the pick moves. Added on 2026-12-15 in the phone's dial UX round (the middle used to switch in one frame, and showed a flat grey disc for a release without a cover). Chosen, not measured: short enough that a thumb running round the ring never waits on it. Phone only; the desktop's wheel switches at once."
   },
   {
+   "name": "phone wheel, rest before it takes hold",
+   "group": "quick pick",
+   "value": 200,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android ui/Dial.kt DIAL_HOLD_MS: a finger that goes down on the phone's wheel and rests this long without passing touch slop is the wheel's — the grab's haptic, a lit rim, the sleeve under it brought to the middle (on the centre screen there is none, and the pick stays) — and from then on every move turns the wheel, straight up and down included; lifting it does nothing, but for the slow tap: a rest on the centre screen that never passed touch slop plays on lift when the wheel was settled as it went down (DIAL_SETTLE_MS), as every still press there always did. A down a flinging For you took (the thumb that stops the fling) never takes hold by resting; only a move past slop that is not upright takes hold from it. Added on 2026-12-15 in the dial-at-the-top round: Thomas named the page not scrolling when the thumb lands on the wheel as one of the three things about the dial that bother him most, so a quick upright flick is now the page's (see 'phone wheel, how upright a flick is the page's') and a rest is how a vertical turn starts. About 150-200 ms was asked for; the top end, well under Android's 400 ms long press. Chosen, not measured. The slow tap and the fling-stopping thumb were put right the same day, after the round's verifier found the first cut played nothing on a slow tap and let a fling-stopping thumb pick by resting. Phone only: the desktop leaves plain scrolling to the page (src/dial.rs). Rationale in MECHANICS.md §45.3."
+  },
+  {
+   "name": "phone wheel, how upright a flick is the page's",
+   "group": "quick pick",
+   "value": 2.75,
+   "unit": "vertical travel per unit of sideways travel",
+   "estimated": true,
+   "note": "android ui/Dial.kt DIAL_FLICK_STEEPNESS: a move that starts on the phone's wheel (the middle included) and passes touch slop before DIAL_HOLD_MS, going more than this many times as far up or down as sideways — within 20° of vertical (tan 70° ≈ 2.75) — is left to the page: For you scrolls and the pick stays. Any other move past slop takes hold of the wheel at once. Derived from the wheel's geometry rather than measured: the sleeves sit at -90° + i·72°, so after the top one (straight up) the steepest are the two bottom ones, 36° off vertical; a cover 0.40 of the radius wide, 0.755 out, spans about 15° either side of its spoke, so the bottom covers reach to about 21° of vertical and a ±20° cone leaves every part of the four lower covers outside it — a thumb heading from the middle for any of them turns the wheel at once (16° to spare along a bottom spoke). The top sleeve's cover is inside the cone: from the middle it is reached by a move slanting 20° or more off vertical (its pick sector reaches 36°), by a rest, or round the ring. 1.5 (about 34° of vertical) in the round's first cut, the same day: only 2.3° steeper than the bottom spokes, so nearly half of each bottom sleeve's sector was the page's (verifier finding). Added on 2026-12-15 in the dial-at-the-top round (FEATURES.md row 66). Phone only. Rationale in MECHANICS.md §45.3."
+  },
+  {
+   "name": "phone wheel, settled before a tap plays",
+   "group": "quick pick",
+   "value": 300,
+   "unit": "ms",
+   "estimated": true,
+   "note": "android ui/Dial.kt DIAL_SETTLE_MS: a tap on the middle of the phone's wheel plays only when the pick has not changed, and the wheel has not moved on the screen (For you scrolling or flinging), for this long before the finger went down; a tap turned away does nothing. Added on 2026-12-15 in the dial-at-the-top round, after Thomas named starting an album by accident among the three things about the dial that bother him most; the play's notice also carries Undo (AppModel.playUndoably). Chosen, not measured. Phone only. Rationale in MECHANICS.md §45.3."
+  },
+  {
+   "name": "phone wheel, unpicked sleeves faded to",
+   "group": "quick pick",
+   "value": 0.5,
+   "unit": "alpha",
+   "estimated": true,
+   "note": "android ui/Dial.kt UNPICKED_SLEEVE_ALPHA: how strongly the sleeves that are not picked are drawn, so the picked one is the only sleeve at full strength. 0.6 in the phone's dial UX round of 2026-12-15 (an unnamed literal then), 0.5 since the dial-at-the-top round the same day: at 0.6 a bright cover still read about as loud as the picked sleeve. Chosen, not measured. Phone only."
+  },
+  {
    "name": "phone notice, how long it stays",
    "group": "ui",
    "value": 5000,
@@ -1916,14 +1948,14 @@
    "group": "quick pick",
    "value": "anywhere on the wheel, the middle included",
    "unit": "",
-   "source": "the person's own instruction of 2026-11-13: *\"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\"*. src/dial.rs reads the pointer's position while `resp.dragged()` (it needs no memory of where the press began), and from 2026-11-13 until 2026-12-15 android ui/Dial.kt's onDragStart no longer refused a landing inside DIAL_SCRUB_MIN — it only picked at once when the finger landed on the ring. 2026-12-15, phone: onDragStart went with detectDragGestures — AlbumDial's single awaitEachGesture loop takes a finger that goes down anywhere on the disc, the middle included, as before, but a landing picks nothing by itself: the pick moves once the finger has passed touch slop (every move DIAL_SCRUB_MIN out or more), or on the up of a tap that never moved. Only a finger that goes down in the square's corners, outside the disc, is left to the page (see 'wheel picking, outer edge'); and a down a flinging For you already took (the touch that stops the fling) may still turn the wheel but is never a tap — it neither plays nor picks."
+   "source": "the person's own instruction of 2026-11-13: *\"the wheel should work like this: 'finger down in the middle, and with finger down you go to each of the suggestions and they are the 'selected' one, e.g. in the center'\"*. src/dial.rs reads the pointer's position while `resp.dragged()` (it needs no memory of where the press began), and from 2026-11-13 until 2026-12-15 android ui/Dial.kt's onDragStart no longer refused a landing inside DIAL_SCRUB_MIN — it only picked at once when the finger landed on the ring. 2026-12-15, phone: onDragStart went with detectDragGestures — AlbumDial's single awaitEachGesture loop takes a finger that goes down anywhere on the disc, the middle included, as before, but a landing picks nothing by itself: the pick moves once the finger has passed touch slop (every move DIAL_SCRUB_MIN out or more), or on the up of a tap that never moved. Only a finger that goes down in the square's corners, outside the disc, is left to the page (see 'wheel picking, outer edge'); and a down a flinging For you already took (the touch that stops the fling) may still turn the wheel but is never a tap — it neither plays nor picks. 2026-12-15, the dial-at-the-top round, phone: the finger may still go down anywhere on the disc, the middle included, but what it does first decides whose it is — a quick upright flick (DIAL_FLICK_STEEPNESS) is the page's and leaves the pick alone; a rest of DIAL_HOLD_MS, or a move sideways or round the ring, takes hold, the rest bringing the sleeve under the finger to the middle; held, every move picks as before. Put right the same day after the round's verifier: a flick is the page's only within 20° of vertical (DIAL_FLICK_STEEPNESS 2.75, from 1.5), so a move from the middle toward any sleeve but the top one turns the wheel at once; a rest on the centre screen picks nothing; and the down a flinging For you took still neither plays nor picks when it rests — it takes hold only by a move past slop that is not upright."
   },
   {
    "name": "letting go of the wheel",
    "group": "quick pick",
    "value": "nothing — the selection stands",
    "unit": "",
-   "source": "the same instruction: the sleeve the middle is showing is the selected one and stays selected. A press that never moved (egui's own click) inside DIAL_CENTRE_HIT still plays; the drag-off wave-off that letting go used to trigger is gone."
+   "source": "the same instruction: the sleeve the middle is showing is the selected one and stays selected. A press that never moved (egui's own click) inside DIAL_CENTRE_HIT still plays; the drag-off wave-off that letting go used to trigger is gone. 2026-12-15, phone (the dial-at-the-top round): a finger that rested DIAL_HOLD_MS is held, and a tap on the middle plays only when the wheel is settled (DIAL_SETTLE_MS). The round's first cut made a rest on the middle play nothing on lift even if it never moved; its verifier named that a lost slow tap, and the same day it was put back: a still press on the centre screen of any length that never passed touch slop plays on lift when the down was not the one that stopped a fling and the wheel was settled as it went down."
   },
   {
    "name": "what the phone reads from the sign-in return",

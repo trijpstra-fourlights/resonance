@@ -63,7 +63,11 @@ import java.util.concurrent.Executors
  */
 class PlaybackService : MediaLibraryService() {
 
-    private lateinit var player: ExoPlayer
+    /** The player itself. Internal so `PlayUndoTest` can read where it really
+     *  is: a controller's own copy of the position can lag while a track the
+     *  test cannot sign is retried. */
+    internal lateinit var player: ExoPlayer
+        private set
     private lateinit var session: MediaLibrarySession
     private val io = Executors.newSingleThreadExecutor()
     /** Where the playing item's cover is fetched (`CoverBitmapLoader`), so a

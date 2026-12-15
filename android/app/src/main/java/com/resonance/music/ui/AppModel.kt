@@ -435,11 +435,50 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             notice = "That release has no tracks the app can queue yet."
             return
         }
-        playback.play(songs, 0)
+        val behind = (shelf.size - start - 1).coerceAtLeast(0)
+        // with Undo on its notice (playUndoably): one tap on the wheel's
+        // middle replaces the whole queue
+        playUndoably(songs, 0, "${songs.size} tracks queued: this release and the $behind behind it on the album shelf")
         repo.noteTasteQueue(songs.map { it.qid })
         repo.recordPlay(songs.first().qid, PlaySource.SUGGESTION, false)
-        val behind = (shelf.size - start - 1).coerceAtLeast(0)
-        notice = "${songs.size} tracks queued: this release and the $behind behind it on the album shelf"
+    }
+
+    /**
+     * Start [songs] at [start] in place of the queue, and say [said] with an
+     * **Undo** that puts the queue that was there back ([undoPlay]).
+     *
+     * The album shelf's plays come through here — the wheel's middle, Play
+     * album, a shelf card's Play — because one of them replaces the whole queue
+     * with a release and every release behind it, and "starting an album by
+     * accident" was one of the three things about the dial Thomas named
+     * (2026-12-15). The wheel itself only plays when it has been still for a
+     * moment (`Dial.kt` DIAL_SETTLE_MS); this is the way back for a play that
+     * gets through anyway.
+     *
+     * Undo also puts back the repository's taste queue (`Repository.tasteQueueNow`
+     * / `restoreTasteQueue`): the shelf's play adds its tracks to it, and left
+     * there they would file later plays wrongly — a restored library queue's
+     * track that is also on the shelf as a taste-playlist play, and a long
+     * shelf could push a restored For you queue's tracks out of the bounded set
+     * (verifier finding on the dial-at-the-top round). What the engines already
+     * learned from the play (its play row, and the listen outcome the player
+     * writes when it leaves a track) stands: Undo puts the music back, and how
+     * it will be filed, not the history already written.
+     */
+    internal fun playUndoably(songs: List<Song>, start: Int, said: String) {
+        val before = playback.snapshot()
+        val tasteBefore = repo.tasteQueueNow()
+        playback.play(songs, start)
+        notice = said
+        if (before != null) noticeAction = NoticeAction(said, "Undo") { undoPlay(before, tasteBefore) }
+    }
+
+    /** The play notice's Undo: the queue, the track, the place in it, whether
+     *  it was playing, and the taste queue, as they were. */
+    private fun undoPlay(before: QueueSnapshot, tasteBefore: List<String>) {
+        playback.restore(before)
+        repo.restoreTasteQueue(tasteBefore)
+        notice = PLAY_UNDONE
     }
 
     /** The batch's own pages: step back and forth through the batches already
@@ -1035,9 +1074,13 @@ fun AppModel.displayName(): String =
 
 fun qobuzApiFor(repo: Repository): QobuzApi? = repo.api()
 
+/** What the notice says once a play's Undo has put the queue back. */
+internal const val PLAY_UNDONE = "Undone \u2014 the queue is back as it was."
+
 /**
  * The one action a notice can carry, drawn as a text button inside it (Undo,
- * after Replace suggestion). It belongs to the [notice] text it was made with:
+ * after Replace suggestion and after a play from the album shelf,
+ * [AppModel.playUndoably]). It belongs to the [notice] text it was made with:
  * the shell shows it only while that exact notice is up, so any later notice —
  * every other `notice = …` in this model — drops it without having to know it
  * exists, and a dismissed or timed-out notice takes it away with it.
