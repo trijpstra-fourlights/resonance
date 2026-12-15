@@ -69,7 +69,9 @@ class Repository private constructor(private val ctx: Context) {
      *  `taste::Recommender::suggestAlbums`). The dial and the "Albums for you"
      *  row both read this. */
     @Volatile var albumSuggestions: List<AlbumSuggestion> = emptyList()
-        private set
+        // set from a test only to stand a shelf in for the sample library,
+        // whose undescribed releases the engine rightly holds back
+        @androidx.annotation.VisibleForTesting internal set
     @Volatile var history: List<PlayEvent> = emptyList()
         private set
     /** The account's playlists, read with the library. The desktop copy's

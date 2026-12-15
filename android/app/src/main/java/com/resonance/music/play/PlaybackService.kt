@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.os.Bundle
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -33,6 +34,8 @@ import com.resonance.music.data.Store
 import com.resonance.music.model.Kind
 import com.resonance.music.model.PlaySource
 import com.resonance.music.model.Song
+import com.resonance.music.taste.ALBUM_DIAL_SIZE
+import com.resonance.music.taste.AlbumSuggestion
 import com.resonance.music.update.UpdateSchedule
 import com.resonance.music.update.Updater
 import kotlinx.coroutines.runBlocking
@@ -465,7 +468,9 @@ class PlaybackService : MediaLibraryService() {
                     for (child in tracks) out.add(queued(child, child.mediaId))
                     // the car's "For You" is the taste playlist: its plays are
                     // logged as SUGGESTION plays, like the phone's For you page
-                    if (item.mediaId == FOR_YOU) {
+                    // and so is the Quick pick: the phone's dial logs its
+                    // releases as suggestions too (`AppModel.playAlbumShelfFrom`)
+                    if (item.mediaId == FOR_YOU || item.mediaId.startsWith(PICK_PREFIX)) {
                         repo.noteTasteQueue(tracks.map { it.mediaId.removePrefix(TRACK_PREFIX) })
                     } else {
                         // any other shelf is not the taste playlist: its plays
@@ -492,14 +497,59 @@ class PlaybackService : MediaLibraryService() {
 
     private fun rootItem(): MediaItem = browsable(ROOT_ID, "Resonance")
 
-    private fun browsable(id: String, title: String, subtitle: String? = null): MediaItem {
+    private fun browsable(id: String, title: String, subtitle: String? = null, extras: Bundle? = null): MediaItem {
         val meta = MediaMetadata.Builder()
             .setTitle(title)
             .setIsBrowsable(true)
             .setIsPlayable(false)
             .apply { if (subtitle != null) setSubtitle(subtitle) }
+            .apply { if (extras != null) setExtras(extras) }
             .build()
         return MediaItem.Builder().setMediaId(id).setMediaMetadata(meta).build()
+    }
+
+    // ── the Quick pick, in the car ───────────────────────────────────────────
+    //
+    // The phone's iPod-style dial (`ui/Dial.kt`) offers the top
+    // [ALBUM_DIAL_SIZE] suggested releases, one tap from music. A dashboard
+    // cannot draw a wheel, so the car gets the same releases the closest way
+    // it can: a folder of large sleeves (a grid), where one press plays that
+    // release and the releases behind it on the shelf — exactly what the
+    // dial's middle button does on the phone (`AppModel.playAlbumShelfFrom`).
+    // The person's ask of 2026-12-15: "I'd like to use the iPod-style picker
+    // there too".
+
+    /** The folder's own hint to a car: draw what is inside as a grid of
+     *  sleeves rather than a list of lines (the Android Auto content-style
+     *  extras, `MediaConstants.EXTRAS_KEY_CONTENT_STYLE_*`). */
+    private fun gridOfSleeves(): Bundle = Bundle().apply {
+        putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+        putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+    }
+
+    /** One release on the car's Quick pick: a sleeve that plays when pressed. */
+    private fun pickItem(a: AlbumSuggestion): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(a.title)
+            .setArtist(a.artist)
+            .setAlbumTitle(a.title)
+            // the dial's own "why": the first reason, as on the phone
+            .setSubtitle(a.reasons.firstOrNull() ?: a.artist)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_ALBUM)
+            .apply { a.cover?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+            .build()
+        return MediaItem.Builder().setMediaId(PICK_PREFIX + a.albumKey).setMediaMetadata(meta).build()
+    }
+
+    /** What a press on a Quick pick release queues: that release and the ones
+     *  behind it on the shelf, as the phone's dial does. */
+    private fun pickTracks(albumKey: Int): List<MediaItem> {
+        val shelf = repo.albumShelf()
+        val start = shelf.indexOfFirst { it.albumKey == albumKey }
+        if (start < 0) return repo.suggestedAlbumSongs(albumKey).map { mediaItem(it) }
+        return (start until shelf.size).flatMap { i -> repo.suggestedAlbumSongs(shelf[i].albumKey) }.map { mediaItem(it) }
     }
 
     private fun mediaItem(song: Song): MediaItem {
@@ -525,6 +575,7 @@ class PlaybackService : MediaLibraryService() {
                 // order a driver reaches for them: what to play, then what is new,
                 // then the library, then ways to browse it.
                 out.add(browsable(FOR_YOU, "For You", "picked by your taste profile"))
+                out.add(browsable(QUICK_PICK, "Quick pick", "the dial's top releases", gridOfSleeves()))
                 out.add(browsable(RADIO, "Radio", "stations around artists you play"))
                 out.add(browsable(MIXES, "Made for you", "mixes from your own plays"))
                 out.add(browsable(DISCOVER, "New for you", "pulled from Qobuz"))
@@ -538,6 +589,12 @@ class PlaybackService : MediaLibraryService() {
                 for ((song, s) in repo.suggestionSongs().take(40)) {
                     out.add(mediaItemWithHint(song, s.reasons.firstOrNull()))
                 }
+            }
+            parentId == QUICK_PICK -> {
+                for (a in repo.albumShelf().take(ALBUM_DIAL_SIZE)) out.add(pickItem(a))
+            }
+            parentId.startsWith(PICK_PREFIX) -> {
+                parentId.removePrefix(PICK_PREFIX).toIntOrNull()?.let { out.addAll(pickTracks(it)) }
             }
             parentId == RADIO -> {
                 for (st in repo.stations().take(40)) {
@@ -616,6 +673,11 @@ class PlaybackService : MediaLibraryService() {
     private fun itemFor(mediaId: String): MediaItem? = when {
         mediaId == ROOT_ID -> rootItem()
         mediaId == FOR_YOU -> browsable(FOR_YOU, "For You")
+        mediaId == QUICK_PICK -> browsable(QUICK_PICK, "Quick pick", null, gridOfSleeves())
+        mediaId.startsWith(PICK_PREFIX) -> {
+            val key = mediaId.removePrefix(PICK_PREFIX).toIntOrNull()
+            repo.albumShelf().firstOrNull { it.albumKey == key }?.let { pickItem(it) }
+        }
         mediaId == RADIO -> browsable(RADIO, "Radio")
         mediaId == MIXES -> browsable(MIXES, "Made for you")
         mediaId == DISCOVER -> browsable(DISCOVER, "New for you")
@@ -652,6 +714,8 @@ class PlaybackService : MediaLibraryService() {
         const val ROOT_ID = "root"
         const val FOR_YOU = "foryou"
         const val RADIO = "radio"
+        /** The phone's dial, in the car: the top suggested releases. */
+        const val QUICK_PICK = "quickpick"
         const val MIXES = "mixes"
         const val DISCOVER = "discover"
         const val RECENT = "recent"
@@ -660,6 +724,8 @@ class PlaybackService : MediaLibraryService() {
         const val ALBUMS = "albums"
         const val ARTISTS = "artists"
         const val RADIO_PREFIX = "radio:"
+        /** One release on the car's Quick pick, by album key. */
+        const val PICK_PREFIX = "pick:"
         const val MIX_PREFIX = "mix:"
         const val GENRE_PREFIX = "genre:"
         const val ALBUM_PREFIX = "album:"

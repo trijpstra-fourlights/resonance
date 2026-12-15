@@ -6,11 +6,14 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.resonance.music.play.PlaybackService
+import com.resonance.music.taste.ALBUM_DIAL_SIZE
+import com.resonance.music.taste.AlbumSuggestion
 import com.resonance.music.ui.AppModel
 import com.resonance.music.ui.screenshots.ScreenshotHarness
 import org.junit.After
@@ -117,5 +120,47 @@ class CarControlsTest {
             val result = await(action, car.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), Bundle.EMPTY))
             assertEquals(action, SessionResult.RESULT_SUCCESS, result.resultCode)
         }
+    }
+
+    @Test
+    fun theCarOffersTheDialsReleasesAsAGridOfSleevesThatPlayWhenPressed() {
+        val car = car()
+        val root = await("the root", car.getLibraryRoot(null)).value!!
+        val shelves = await("the root's shelves", car.getChildren(root.mediaId, 0, 50, null)).value!!
+
+        val quick = shelves.firstOrNull { it.mediaId == PlaybackService.QUICK_PICK }
+            ?: throw AssertionError("the car's root has no Quick pick: ${shelves.map { it.mediaMetadata.title }}")
+        assertEquals("right after For You, where a driver reaches first", 1, shelves.indexOf(quick))
+        assertEquals("drawn as a grid of sleeves", MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            quick.mediaMetadata.extras?.getInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE))
+
+        // The sample library's releases are undescribed, so the engine holds
+        // them back and the dial starts empty; six of its releases are put on
+        // the shelf here, as the engine puts suggestions there on a real account.
+        val releases = model.repo.library.songs.groupBy { it.albumKey }.keys.take(6)
+        assertTrue("the sample library has releases", releases.size >= 2)
+        model.repo.albumSuggestions = releases.map { key ->
+            val songs = model.repo.suggestedAlbumSongs(key)
+            AlbumSuggestion(
+                albumKey = key, title = model.repo.merged.albumTitle(key), artist = songs.first().artist,
+                cover = null, genre = "", label = "", year = 0, trackCount = songs.size, inLibrary = true,
+                score = 1f, reasons = listOf("because you play it"), exploratory = false
+            )
+        }
+        val wheel = model.repo.albumShelf().take(ALBUM_DIAL_SIZE)
+                val sleeves = await("the Quick pick", car.getChildren(quick.mediaId, 0, 50, null)).value!!
+        assertEquals("the same releases as the phone's dial, in its order",
+            wheel.map { PlaybackService.PICK_PREFIX + it.albumKey }, sleeves.map { it.mediaId })
+        assertTrue("each sleeve plays when pressed", sleeves.all { it.mediaMetadata.isPlayable == true })
+
+        // the dial's middle button: that release, then the ones behind it
+        val pressed = wheel.size - 1
+        val expected = (pressed until model.repo.albumShelf().size)
+            .flatMap { model.repo.suggestedAlbumSongs(model.repo.albumShelf()[it].albumKey) }
+            .map { PlaybackService.TRACK_PREFIX + it.qid }
+        car.setMediaItem(sleeves[pressed])
+        ScreenshotHarness.idleUntil("the release to be queued") { car.mediaItemCount == expected.size }
+        assertEquals(expected, (0 until car.mediaItemCount).map { car.getMediaItemAt(it).mediaId })
+        assertEquals(0, car.currentMediaItemIndex)
     }
 }
