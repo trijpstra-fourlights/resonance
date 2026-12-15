@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.os.Bundle
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -256,6 +257,12 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivity)
             .setCustomLayout(seekButtons())
             .build()
+        // Set on the built session, not on the builder: in Media3 1.4.1 only
+        // `MediaSession.setSessionExtras` reaches the platform session's
+        // extras (through the legacy stub's broadcast callback,
+        // `MediaSessionCompat.setExtras`), and those extras are what Android
+        // Auto reads. See [skipSlotsReserved].
+        session.setSessionExtras(skipSlotsReserved())
 
         ticker.post(snapshotTick)
         // The app updates itself in the background (update/Updater.kt); a car
@@ -286,29 +293,73 @@ class PlaybackService : MediaLibraryService() {
 
     // ── the car's ±10 s buttons ─────────────────────────────────────────────
     //
-    // Once a track pressed in the car plays with its list (`CarQueue`), the
-    // dashboard draws previous / next track in the two places beside play —
-    // where it drew the jump back and forward before. Those jumps were the
-    // only controls the person had (2026-12-15) and nothing is taken away, so
-    // they stay on the dashboard as two buttons of the session's own, which a
-    // car draws next to the transport controls.
+    // Android Auto draws its transport row from the platform session: the
+    // standard actions in its `PlaybackState`, the custom actions after them,
+    // and the session extras. Its rules (developer.android.com, "Enable
+    // playback controls" for cars): the two places beside play belong to
+    // previous / next track; when either is missing, custom actions fill
+    // those places; custom actions must not repeat a standard one.
+    //
+    // The person saw play/pause and the two jumps only, never the skips. Three
+    // things together keep the skips in their places and the jumps beside
+    // them, each once:
+    //
+    //  1. a track pressed in the car plays with its list (`CarQueue`), so
+    //     there is a next and a previous track to skip to;
+    //  2. both skip places are reserved in the session extras
+    //     ([skipSlotsReserved]), so even a lone or last track (no next item)
+    //     cannot let a jump button slide into the next-track place;
+    //  3. the jumps reach the car only as the two buttons below (custom
+    //     actions with the standard ±10 icons), not also as the platform's
+    //     REWIND / FAST_FORWARD: those are taken away from the system's media
+    //     controls only (`LibraryCallback.onConnect`, [systemPlayerCommands]).
+    //
+    // Nothing is taken away from the person: the jumps stay on the dashboard
+    // as these two buttons, and the phone's own player keeps every command.
 
+    /** The two jump buttons. Each names the standard Media3 icon (so a host
+     *  that draws its own icon set, Android Auto among them, is told what the
+     *  button is through `EXTRAS_KEY_COMMAND_BUTTON_ICON_COMPAT`) and keeps
+     *  the app's own vector as the drawn icon for a host that does not. */
     private fun seekButtons(): List<CommandButton> = listOf(
-        CommandButton.Builder()
+        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
             .setDisplayName("Back 10 seconds")
-            .setIconResId(R.drawable.ic_car_replay_10)
+            .setCustomIconResId(R.drawable.ic_car_replay_10)
             .setSessionCommand(SessionCommand(SEEK_BACK_COMMAND, Bundle.EMPTY))
             .build(),
-        CommandButton.Builder()
+        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
             .setDisplayName("Forward 10 seconds")
-            .setIconResId(R.drawable.ic_car_forward_10)
+            .setCustomIconResId(R.drawable.ic_car_forward_10)
             .setSessionCommand(SessionCommand(SEEK_FORWARD_COMMAND, Bundle.EMPTY))
             .build(),
     )
 
+    /** Session extras that keep the places beside play for previous and
+     *  next track at all times (`MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_*`,
+     *  the platform keys `android.media.playback.ALWAYS_RESERVE_SPACE_FOR.
+     *  ACTION_SKIP_TO_PREVIOUS` / `…_NEXT`). Without them a car gives an
+     *  unused skip place to a custom action. */
+    private fun skipSlotsReserved(): Bundle = Bundle().apply {
+        putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
+        putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_NEXT, true)
+    }
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
 
-        /** Every controller may use the two jump buttons. */
+        /** Every controller may use the two jump buttons.
+         *
+         *  The system's media controls (Media3's media notification
+         *  controller) also lose the player's own jump commands. Media3 1.4.1
+         *  builds the platform session's `PlaybackState` from that one
+         *  controller's commands (`MediaSessionImpl.onConnectOnHandler` →
+         *  `setAvailableFrameworkControllerCommands`; `PlayerWrapper` maps
+         *  `COMMAND_SEEK_BACK` / `_FORWARD` to `ACTION_REWIND` /
+         *  `ACTION_FAST_FORWARD`), and that state is what Android Auto, the
+         *  notification and the lock screen draw. Without the two there, the
+         *  jumps reach them only once, as the custom buttons, whose handler
+         *  ([onCustomCommand]) calls the player directly and so still works.
+         *  Every other controller — the phone's own player first — keeps the
+         *  full default set. */
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
@@ -317,9 +368,12 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(SEEK_BACK_COMMAND, Bundle.EMPTY))
                 .add(SessionCommand(SEEK_FORWARD_COMMAND, Bundle.EMPTY))
                 .build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
-                .build()
+            if (session.isMediaNotificationController(controller)) {
+                result.setAvailablePlayerCommands(systemPlayerCommands())
+            }
+            return result.build()
         }
 
         override fun onCustomCommand(
@@ -679,6 +733,16 @@ class PlaybackService : MediaLibraryService() {
 
         /** How far one jump goes, back or forward (ms). */
         const val SEEK_STEP_MS = 10_000L
+
+        /** The player commands of the system's media controls: the default
+         *  set without the player's own jumps, which reach those controls as
+         *  the two custom buttons instead (`LibraryCallback.onConnect`). */
+        fun systemPlayerCommands(): Player.Commands =
+            MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .remove(Player.COMMAND_SEEK_BACK)
+                .remove(Player.COMMAND_SEEK_FORWARD)
+                .build()
+
         /** The same prefix the queue plan writes (`QueuePlan.TRACK_PREFIX`), so
          *  a row is recognisably a track on both sides of the session. */
         const val TRACK_PREFIX = QueuePlan.TRACK_PREFIX
