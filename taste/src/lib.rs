@@ -15,6 +15,7 @@
 pub mod engine;
 pub mod model;
 pub mod reasons;
+pub mod variety;
 
 #[cfg(test)]
 mod engine_tests;
@@ -24,3 +25,4 @@ mod test_support;
 pub use engine::*;
 pub use model::{Album, Artist, Catalog, Catalogue, Track};
 pub use reasons::Reason;
+pub use variety::{day_part, upstream_seed_order, variety_jitter, variety_seed, VARIETY_JITTER};

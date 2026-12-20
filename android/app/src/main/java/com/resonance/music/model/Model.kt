@@ -363,6 +363,40 @@ class Catalog {
         }
     }
 
+    /** The catalogue as JSON — every song and every release Qobuz described —
+     *  so the Qobuz pull survives a restart (2026-12-20: without it the phone
+     *  forgot every discovery on start-up and suggested mostly from the
+     *  account's own library). [fromJson] reads it back. */
+    fun toJson(): org.json.JSONObject {
+        val songs = org.json.JSONArray()
+        for (s in songList) {
+            songs.put(
+                org.json.JSONObject()
+                    .put("qid", s.qid).put("title", s.title).put("artist", s.artist)
+                    .put("album", s.album).put("label", s.label).put("genre", s.genre)
+                    .put("year", s.year).put("duration", s.durationS).put("plays", s.plays)
+                    .put("hires", s.hires).put("cover", s.cover.orEmpty())
+                    .put("inLibrary", s.inLibrary)
+                    .put("artistQid", s.artistQid).put("albumQid", s.albumQid)
+                    .put("albumTracksCount", s.albumTracksCount)
+                    .put("albumReleaseType", s.albumReleaseType)
+                    .put("albumProductType", s.albumProductType)
+            )
+        }
+        val albums = org.json.JSONArray()
+        for ((key, title) in albumList.withIndex()) {
+            albums.put(
+                org.json.JSONObject()
+                    .put("title", title)
+                    .put("tracks", albumTracks[key] ?: 0)
+                    .put("releaseType", albumTypes[key].orEmpty())
+                    .put("productType", albumProducts[key].orEmpty())
+                    .put("id", albumQobuzIds[key].orEmpty())
+            )
+        }
+        return org.json.JSONObject().put("songs", songs).put("albums", albums)
+    }
+
     fun withUpstream(other: List<Song>): Catalog {
         val c = Catalog()
         c.addAll(this)
@@ -378,6 +412,43 @@ class Catalog {
     }
 
     companion object {
+        /** Reads back what [toJson] wrote; anything unreadable is left out. */
+        fun fromJson(o: org.json.JSONObject): Catalog {
+            val c = Catalog()
+            val albums = o.optJSONArray("albums")
+            // releases first, so album keys come back in the order they were kept
+            if (albums != null) for (i in 0 until albums.length()) {
+                val a = albums.optJSONObject(i) ?: continue
+                val title = a.optString("title")
+                if (title.isBlank()) continue
+                c.albumKey(title)
+                c.noteAlbum(
+                    title, a.optInt("tracks"), a.optString("releaseType"),
+                    a.optString("productType"), a.optString("id")
+                )
+            }
+            val songs = o.optJSONArray("songs")
+            if (songs != null) for (i in 0 until songs.length()) {
+                val s = songs.optJSONObject(i) ?: continue
+                val qid = s.optString("qid")
+                if (qid.isBlank()) continue
+                c.put(
+                    qid = qid, title = s.optString("title"), artist = s.optString("artist"),
+                    album = s.optString("album"), label = s.optString("label"),
+                    genre = s.optString("genre"), year = s.optInt("year"),
+                    durationS = s.optInt("duration"), plays = s.optInt("plays"),
+                    hires = s.optBoolean("hires"),
+                    cover = s.optString("cover").ifBlank { null },
+                    inLibrary = s.optBoolean("inLibrary"),
+                    artistQid = s.optString("artistQid"), albumQid = s.optString("albumQid"),
+                    albumTracksCount = s.optInt("albumTracksCount"),
+                    albumReleaseType = s.optString("albumReleaseType"),
+                    albumProductType = s.optString("albumProductType")
+                )
+            }
+            return c
+        }
+
         /** Qobuz names a genre and, for the music the original's `played_track`
          *  keeps, a parent genre too. The public API only names the leaf, so the
          *  family is folded back here; a genre with no family stands for itself. */

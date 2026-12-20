@@ -875,6 +875,13 @@ pub struct ResonanceApp {
     /// clock at most once a minute and re-ranks when the hour turns.
     pub now_hour: Option<u8>,
     hour_checked: Option<std::time::Instant>,
+    /// The salt of the variety seed (report of 2026-12-20: "de suggestions
+    /// zijn elke keer hetzelfde"): rolled at start-up and by "new batch". The
+    /// seed mixes it with the day and the part of the day
+    /// (`resonance_taste::variety_seed`), so a batch moves with the clock but
+    /// does not churn after every play. 0 under `--fixture`: the screenshots
+    /// keep the fixed ranking.
+    pub variety_salt: u64,
 
     /// Version tracking: this build's number, its release notes, and what this
     /// copy of the program has run before. `unseen` is what the What's new
@@ -1091,6 +1098,7 @@ impl ResonanceApp {
             listen: None,
             now_hour: crate::plays::local_hour(crate::plays::now_unix()),
             hour_checked: None,
+            variety_salt: fresh_salt(),
             version,
             scene_run: crate::fixture::SceneRun::new(crate::fixture::active().map(|f| f.scene)),
             scene_started: std::time::Instant::now(),
@@ -1200,6 +1208,7 @@ impl ResonanceApp {
         // to a switch or a weight reaches the next batch through here.
         self.rec.tuning = self.settings.tuning;
         self.rec.rating = crate::rating_prefs::rating_settings();
+        self.rec.seed = self.variety_seed();
         let profile = self.profile();
         // The original's own filter (`Lfr4;->a`, classes3.dex): a track it is
         // told the person has listened to never comes back. Here that is the
@@ -1230,6 +1239,25 @@ impl ResonanceApp {
         // A fresh batch is a new page: kept, so the person can step back to the
         // batch they were looking at a moment ago.
         self.push_page(tracks, albums);
+    }
+
+    /// The variety seed of the batch built now: the salt, the day and the part
+    /// of the day. 0 (the fixed ranking) when the salt is 0.
+    fn variety_seed(&self) -> u64 {
+        if self.variety_salt == 0 {
+            return 0;
+        }
+        let now = crate::plays::now_unix();
+        resonance_taste::variety_seed(self.variety_salt, now / 86_400, self.now_hour.unwrap_or(0))
+    }
+
+    /// "new batch": a new salt, so the same taste gives other records, filed as
+    /// a new page with the one on screen one step back.
+    pub fn new_batch(&mut self) {
+        if self.variety_salt != 0 {
+            self.variety_salt = fresh_salt();
+        }
+        self.refresh_suggestions();
     }
 
     /// The tracks a fresh suggestion batch must not offer back: the play queue,
@@ -4829,8 +4857,17 @@ impl ResonanceApp {
         // The seed lists are built from the account's own plays and then cut to
         // the original's own shape by `taste::radio_seed_plan` (`Lthc;->k`:
         // at most twenty album-kind and twenty artist-kind seeds).
-        let (seeds, artists) =
-            resonance_taste::radio_seed_plan(&self.upstream_seeds(), &self.upstream_artist_seeds());
+        //
+        // Which records to ask about (2026-12-20): a fresh seeded draw over the
+        // history on every pull (`resonance_taste::upstream_seed_order`),
+        // leaning on recent plays and on plays made around this hour, so each
+        // pull reaches other music instead of the same twenty newest records.
+        let pull_seed = if self.variety_salt == 0 { 0 } else { fresh_salt() };
+        let order = resonance_taste::upstream_seed_order(&self.history, self.now_hour, pull_seed);
+        let (seeds, artists) = resonance_taste::radio_seed_plan(
+            &self.upstream_seeds(&order),
+            &self.upstream_artist_seeds(&order),
+        );
         if seeds.is_empty() && artists.is_empty() {
             return;
         }
@@ -4856,11 +4893,11 @@ impl ResonanceApp {
     }
 
     /// The Qobuz album ids the upstream fetch is seeded from: the albums of the
-    /// records played here (the app's own `played_track` rows, newest first),
-    /// with the library-seed rows filling in behind them — so Qobuz's "more like
+    /// records in `order` (`resonance_taste::upstream_seed_order`: a seeded,
+    /// weighted draw over the plays, library-seed rows weighing less) — so Qobuz's "more like
     /// this" is anchored to the person's own plays, not to a generic chart. The
     /// list is cut to the original's own cap by `taste::radio_seed_plan`.
-    fn upstream_seeds(&self) -> Vec<String> {
+    fn upstream_seeds(&self, order: &[usize]) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
         let add = |t: usize, ids: &mut Vec<String>| {
             if let Some(tr) = self.cat.tracks.get(t) {
@@ -4871,22 +4908,18 @@ impl ResonanceApp {
                 }
             }
         };
-        for e in self.history.iter().filter(|e| !e.is_library_seed()) {
-            add(e.track_id, &mut ids);
-        }
-        for e in self.history.iter().filter(|e| e.is_library_seed()) {
-            add(e.track_id, &mut ids);
+        for t in order {
+            add(*t, &mut ids);
         }
         ids
     }
 
     /// The Qobuz artist ids the *second* upstream source is seeded from: the
-    /// artists of the records played here (newest first), with the library-seed
-    /// rows filling in behind them — the same anchor as `upstream_seeds`, so
+    /// artists of the records in `order` (the same draw as `upstream_seeds`) — the same anchor as `upstream_seeds`, so
     /// Qobuz's artist radio is built around what the person actually listens to
     /// rather than around a chart. The list is cut to the original's own cap by
     /// `taste::radio_seed_plan`.
-    fn upstream_artist_seeds(&self) -> Vec<String> {
+    fn upstream_artist_seeds(&self, order: &[usize]) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
         let add = |t: usize, ids: &mut Vec<String>| {
             if let Some(tr) = self.cat.tracks.get(t) {
@@ -4897,11 +4930,8 @@ impl ResonanceApp {
                 }
             }
         };
-        for e in self.history.iter().filter(|e| !e.is_library_seed()) {
-            add(e.track_id, &mut ids);
-        }
-        for e in self.history.iter().filter(|e| e.is_library_seed()) {
-            add(e.track_id, &mut ids);
+        for t in order {
+            add(*t, &mut ids);
         }
         ids
     }
@@ -9832,7 +9862,7 @@ impl ResonanceApp {
                 self.play_page_from(0);
             }
             if new_batch {
-                self.refresh_suggestions();
+                self.new_batch();
             }
             section_break(ui, maxw);
             anchor(ui, &mut jump, ForYouSection::Mixes);
@@ -13116,4 +13146,22 @@ mod tests {
             );
         }
     }
+}
+
+/// A random, non-zero salt for the variety seed, or 0 under `--fixture` (whose
+/// screenshots keep the fixed ranking). No `rand` dependency: the standard
+/// library's randomly keyed hasher, mixed with the clock.
+fn fresh_salt() -> u64 {
+    if crate::fixture::is_active() {
+        return 0;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
+    h.finish() | 1
 }

@@ -1608,6 +1608,11 @@ pub struct Recommender {
     /// in this crate); the desktop app loads them at start-up and the phone
     /// sends its own.
     pub rating: RatingSettings,
+    /// The variety seed of this batch (see `crate::variety`): each candidate's
+    /// score is nudged by `variety_jitter(seed, …)`, so two batches with other
+    /// seeds differ among candidates that fit about equally well. **0** (the
+    /// default of every constructor) is no nudge at all — the old, fixed order.
+    pub seed: u64,
 }
 
 impl Recommender {
@@ -1618,12 +1623,13 @@ impl Recommender {
             idf: Idf::build(cat),
             tuning: Tuning::default(),
             rating: RatingSettings::default(),
+            seed: 0,
         }
     }
 
     /// The same engine, tuned to a person's own settings.
     pub fn with_tuning(cat: &impl Catalogue, tuning: Tuning) -> Recommender {
-        Recommender { idf: Idf::build(cat), tuning, rating: RatingSettings::default() }
+        Recommender { idf: Idf::build(cat), tuning, rating: RatingSettings::default(), seed: 0 }
     }
 
     /// The engine with both the tuning and the live item-rating settings.
@@ -1632,7 +1638,13 @@ impl Recommender {
         tuning: Tuning,
         rating: RatingSettings,
     ) -> Recommender {
-        Recommender { idf: Idf::build(cat), tuning, rating }
+        Recommender { idf: Idf::build(cat), tuning, rating, seed: 0 }
+    }
+
+    /// The same engine with a variety seed (see `Recommender::seed`).
+    pub fn with_seed(mut self, seed: u64) -> Recommender {
+        self.seed = seed;
+        self
     }
 
     /// Cold start: no history yet, so lead with what the catalogue itself likes.
@@ -1812,6 +1824,8 @@ impl Recommender {
             if upstream {
                 score += self.tuning.upstream_track_bonus;
             }
+            // Variety (2026-12-20): a seeded nudge, 0 without a seed.
+            score += crate::variety::variety_jitter(self.seed, t as u64);
 
             scored.push(Suggestion {
                 track_id: t,
@@ -1879,7 +1893,9 @@ impl Recommender {
                 }
                 let v = track_vec(cat, &self.idf, profile, s.track_id);
                 let near = v.artist.max(v.genre).max(v.label).max(v.parent);
-                let key = (1.0 - near) + self.tuning.upstream_track_bonus;
+                let key = (1.0 - near)
+                    + self.tuning.upstream_track_bonus
+                    + crate::variety::variety_jitter(self.seed, s.track_id as u64);
                 stretch.push((key, s.clone()));
             }
             stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -2191,6 +2207,10 @@ impl Recommender {
                     * profile.skipped_artist.get(&al.artist_id).copied().unwrap_or(0.0)
                 + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&al.genre).copied().unwrap_or(0.0);
 
+            // Variety (2026-12-20): a seeded nudge, 0 without a seed; the
+            // release index is kept apart from the track indices.
+            score += crate::variety::variety_jitter(self.seed, (a as u64) | (1 << 62));
+
             scored.push(AlbumSuggestion {
                 album_id: a,
                 score,
@@ -2238,7 +2258,9 @@ impl Recommender {
                 let v = album_vec(cat, &self.idf, profile, s.album_id);
                 let near = v.artist.max(v.genre).max(v.label).max(v.parent);
                 let outside = if album_is_upstream(cat, s.album_id) { 1.0 } else { 0.0 };
-                let key = (1.0 - near) + self.tuning.album_upstream_bonus * outside;
+                let key = (1.0 - near)
+                    + self.tuning.album_upstream_bonus * outside
+                    + crate::variety::variety_jitter(self.seed, (s.album_id as u64) | (1 << 62));
                 stretch.push((key, s.clone()));
             }
             stretch.sort_by(|a, b| b.0.total_cmp(&a.0));

@@ -36,6 +36,8 @@ import com.resonance.music.taste.Suggestion
 import com.resonance.music.taste.TasteProfile
 import com.resonance.music.taste.radioSeedPlan
 import com.resonance.music.taste.seedTrackIds
+import com.resonance.music.taste.upstreamSeedOrder
+import com.resonance.music.taste.varietySeed
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -180,10 +182,41 @@ class Repository private constructor(private val ctx: Context) {
         rankLists(set.tuning, set.tuning.share())
     }
 
+    /** The salt of the variety seed (report of 2026-12-20: "de suggestions zijn
+     *  elke keer hetzelfde"): rolled when the app starts and on every
+     *  [newBatch]. The seed mixes it with the day and the part of the day, so
+     *  the batch moves with the clock but does not churn after every play. */
+    @Volatile private var varietySalt: Long = freshSalt()
+
+    /** The variety seed the lists are ranked with right now; 0 (the fixed
+     *  ranking) while the salt is 0. */
+    private fun currentSeed(): Long = if (varietySalt == 0L) 0L else varietySeed(varietySalt)
+
+    /** A random salt — or 0 under Robolectric, so the JVM tests and the
+     *  phone screenshots keep the fixed ranking they were written against. */
+    private fun freshSalt(): Long =
+        if (android.os.Build.FINGERPRINT == "robolectric") 0L
+        else kotlin.random.Random.nextLong().let { if (it == 0L) 1L else it }
+
+    /**
+     * A fresh batch on request: a new salt, so the same history and catalogue
+     * give other records, filed as a new page (the one on screen stays behind
+     * it). The desktop's "new batch" button does the same.
+     */
+    fun newBatch() {
+        synchronized(lock) {
+            varietySalt = freshSalt()
+            val set = store.settings()
+            profile = TasteProfile.build(catalog, history)
+            rankLists(set.tuning, set.tuning.share())
+            pushPage()
+        }
+    }
+
     /** Rank every list from the current catalogue, history and waved-away set.
      *  The caller holds [lock]. */
     private fun rankLists(tuning: com.resonance.music.taste.Tuning, share: Float) {
-        val rec = Recommender(catalog)
+        val rec = Recommender(catalog, seed = currentSeed())
         val away = wavedAway
         val skip = exclusions()
         suggestions = rec.suggest(profile, history, SUGGESTION_BATCH, tuning, away, skip)
@@ -302,6 +335,7 @@ class Repository private constructor(private val ctx: Context) {
         store.clearSession()
         synchronized(lock) {
             upstream = Catalog()
+            store.clearUpstream()
             searchExtra = Catalog()
             upstreamTracks = 0
             rebuild()
@@ -344,12 +378,35 @@ class Repository private constructor(private val ctx: Context) {
                 demo = false
                 status = "${library.size} records from your saved library"
                 seedProfileFromLibrary()
+                restoreUpstream()
             } else {
                 loadDemoIfEmpty()
             }
             rebuild()
         }
     }
+
+    /** The last Qobuz pull, read back from disk (2026-12-20): the phone used to
+     *  forget it on every start, so its suggestions came from the account's own
+     *  library until "New from Qobuz" was pressed again. The caller holds [lock]. */
+    private fun restoreUpstream() {
+        if (!store.isSignedIn) return
+        val kept = store.loadUpstream() ?: return
+        val cat = try {
+            Catalog.fromJson(kept)
+        } catch (e: Exception) {
+            Log.w("Resonance", "kept Qobuz pull unreadable", e)
+            return
+        }
+        upstream = cat
+        upstreamTracks = cat.size
+        lastDiscoveryAt = store.upstreamPulledAt()
+    }
+
+    /** True when there is no kept Qobuz pull, or it is older than
+     *  [UPSTREAM_STALE_MS] — the app then pulls by itself on start. */
+    fun upstreamIsStale(now: Long = System.currentTimeMillis()): Boolean =
+        upstream.isEmpty || now - store.upstreamPulledAt() > UPSTREAM_STALE_MS
 
     private fun loadDemoIfEmpty() {
         if (library.size > 0) return
@@ -943,13 +1000,19 @@ class Repository private constructor(private val ctx: Context) {
             QobuzException("sign in to pull new music from Qobuz")
         )
         try {
-            val played = history.filter { !it.isLibrarySeed }
-                .mapNotNull { catalog.songs.getOrNull(it.songId) }
+            // Which of the person's records to ask Qobuz about (2026-12-20): a
+            // fresh, seeded draw over the history on every pull, leaning on
+            // recent plays and on plays made around this hour — no longer the
+            // same twenty newest every time, so each pull reaches other music.
+            val pullSeed = kotlin.random.Random.nextLong()
+            val played = upstreamSeedOrder(history, pullSeed)
+                .mapNotNull { catalog.songs.getOrNull(it) }
             val albumIds = played.map { it.albumQid }.filter { it.isNotBlank() }
             val artistIds = played.map { it.artistQid }.filter { it.isNotBlank() }
-            // fall back to the library's own newest records when nothing has been played
-            val libAlbums = library.songs.map { it.albumQid }.filter { it.isNotBlank() }
-            val libArtists = library.songs.map { it.artistQid }.filter { it.isNotBlank() }
+            // fall back to the library's own records, shuffled, when little has been played
+            val shuffledLibrary = library.songs.shuffled(kotlin.random.Random(pullSeed))
+            val libAlbums = shuffledLibrary.map { it.albumQid }.filter { it.isNotBlank() }
+            val libArtists = shuffledLibrary.map { it.artistQid }.filter { it.isNotBlank() }
             val (albumSeeds, artistSeeds) = radioSeedPlan(
                 (albumIds + libAlbums).distinct(),
                 (artistIds + libArtists).distinct()
@@ -984,10 +1047,10 @@ class Repository private constructor(private val ctx: Context) {
                     notes.add("album/suggest: ${e.message}")
                 }
             }
-            for (albumId in albumCandidates.take(4)) {
+            for (albumId in albumCandidates.take(UPSTREAM_ALBUMS_EXPANDED)) {
                 try {
                     for (t in client.albumTracks(albumId)) {
-                        if (candidates.size >= 120) break
+                        if (candidates.size >= UPSTREAM_PULL_CAP) break
                         candidates.putIfAbsent(t.id, t)
                     }
                 } catch (e: Exception) {
@@ -995,10 +1058,10 @@ class Repository private constructor(private val ctx: Context) {
                 }
             }
             for (seed in artistSeeds.take(20)) {
-                if (candidates.size >= 120) break
+                if (candidates.size >= UPSTREAM_PULL_CAP) break
                 try {
                     for (t in client.radioArtist(seed, 30)) {
-                        if (candidates.size >= 120) break
+                        if (candidates.size >= UPSTREAM_PULL_CAP) break
                         candidates.putIfAbsent(t.id, t)
                     }
                 } catch (e: Exception) {
@@ -1057,12 +1120,42 @@ class Repository private constructor(private val ctx: Context) {
                 next.noteAlbum(title, meta.first, meta.second, meta.third, releaseIds[title].orEmpty())
             }
             synchronized(lock) {
-                upstream = next
-                upstreamTracks = next.size
+                // Pulls add up (2026-12-20): this pull's records first, then the
+                // ones kept from earlier pulls, cut to UPSTREAM_KEPT — so the
+                // catalogue keeps growing past what one pull brings, rather than
+                // each pull replacing the last.
+                val fresh = next.size
+                val kept = Catalog()
+                kept.addAll(next)
+                for (s in upstream.songs) {
+                    if (kept.size >= UPSTREAM_KEPT) break
+                    if (library.byQid(s.qid) != null) continue
+                    kept.put(
+                        s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
+                        s.durationS, s.plays, s.hires, s.cover, false,
+                        s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
+                        s.albumProductType
+                    )
+                }
+                // the facts of the kept releases (an earlier pull's releases
+                // without a kept track are let go, so the notes cannot pile up)
+                val keptAlbums = kept.songs.mapTo(HashSet()) { it.album }
+                for (key in upstream.albumTitles.indices) {
+                    val title = upstream.albumTitle(key)
+                    if (title !in keptAlbums) continue
+                    kept.noteAlbum(
+                        title, upstream.albumReleaseTracks(key), upstream.albumReleaseType(key),
+                        upstream.albumProductType(key), upstream.albumQobuzId(key)
+                    )
+                }
+                upstream = kept
+                upstreamTracks = kept.size
                 upstreamNote = notes.distinct().take(2).joinToString("; ")
                 lastDiscoveryAt = System.currentTimeMillis()
+                store.saveUpstream(kept.toJson(), lastDiscoveryAt)
                 rebuild()
-                status = "${next.size} new records from Qobuz radio and “more like this”"
+                status = "$fresh new records from Qobuz radio and “more like this” " +
+                    "(${kept.size} kept from Qobuz in all)"
             }
             Result.success(next.size)
         } catch (e: Exception) {
@@ -1367,6 +1460,22 @@ class Repository private constructor(private val ctx: Context) {
          *  playlist's pages (`SUGGESTION_LIMIT_MIX`), with room for an album
          *  shelf queue behind them. This rebuild's own choice, estimated. */
         const val TASTE_QUEUE_CAP = 500
+
+        /** How many records from Qobuz pulls are kept, newest pull first. The
+         *  desktop keeps more in memory (`UPSTREAM_ROWS_KEPT`, 4000); the phone
+         *  keeps its pull in its preferences file, so it keeps fewer. */
+        const val UPSTREAM_KEPT = 1500
+
+        /** The most records one pull may bring (was 120 until 2026-12-20). */
+        const val UPSTREAM_PULL_CAP = 240
+
+        /** How many of `album/suggest`'s releases are expanded to their tracks
+         *  in one pull (was 4 until 2026-12-20). */
+        const val UPSTREAM_ALBUMS_EXPANDED = 8
+
+        /** A kept pull older than this is refreshed by itself on start-up:
+         *  six hours, one part of the day. */
+        const val UPSTREAM_STALE_MS = 6L * 3_600_000L
 
         fun get(context: Context): Repository {
             instance?.let { return it }

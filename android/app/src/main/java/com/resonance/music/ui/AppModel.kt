@@ -143,6 +143,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             // a signed-in account with no cached library yet: read it now, so
             // the first screen is the person's own music rather than the sample
             if (repo.isSignedIn && repo.demo) syncLibrary()
+            // and new music from Qobuz itself, by itself, when the kept pull is
+            // missing or older than a part of the day (2026-12-20)
+            else discoverInBackground()
+        }
+    }
+
+    /**
+     * The Qobuz pull without the busy banner: on start-up, and after the
+     * library is read, the app asks Qobuz for new music by itself when the kept
+     * pull is missing or stale (report of 2026-12-20: the suggestions leaned on
+     * the account's own library because the phone only pulled from Qobuz when
+     * "New from Qobuz" was pressed, and forgot the pull on every restart). A
+     * failure stays quiet: the button still says what went wrong.
+     */
+    private fun discoverInBackground() {
+        if (!repo.isSignedIn || repo.demo || !repo.upstreamIsStale()) return
+        viewModelScope.launch {
+            repo.discover()
+            version++
+        }
+    }
+
+    /** A fresh batch of suggestions: other records from the same taste, filed
+     *  as a new page so the one on screen stays one step back. */
+    fun newBatch() {
+        viewModelScope.launch(Dispatchers.Default) {
+            repo.newBatch()
+            withContext(Dispatchers.Main) {
+                notice = "New batch: For you page ${repo.pageIndex + 1} of ${repo.pageCount}"
+                version++
+            }
         }
     }
 
@@ -792,6 +823,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 { e -> "Could not sync: ${e.message}" }
             )
             refresh()
+            if (r.isSuccess) discoverInBackground()
         }
     }
 

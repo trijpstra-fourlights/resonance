@@ -530,6 +530,10 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     PillAction("Play playlist", filled = true) { model.playPage() }
                     Spacer(Modifier.width(8.dp))
                     PillAction("Queue it") { model.queuePage() }
+                    Spacer(Modifier.width(8.dp))
+                    // other records from the same taste, as a new page (the
+                    // desktop's "new batch"); this page stays one step back
+                    PillAction("New batch") { model.newBatch() }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

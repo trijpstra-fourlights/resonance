@@ -113,6 +113,32 @@ class Store(context: Context) {
 
     fun clearLibrary() = prefs.edit().remove("library").apply()
 
+    // ── the Qobuz pull (discoveries), kept across restarts ───────────────────
+
+    /** The records pulled from Qobuz (`album/suggest`, `radio/artist`) and when
+     *  the last pull was, so a restart does not fall back to the account's own
+     *  library alone (2026-12-20). */
+    fun saveUpstream(catalog: JSONObject, pulledAt: Long) {
+        prefs.edit()
+            .putString("upstream", catalog.toString())
+            .putLong("upstream_at", pulledAt)
+            .apply()
+    }
+
+    fun loadUpstream(): JSONObject? {
+        val raw = prefs.getString("upstream", null) ?: return null
+        return try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** When the kept pull was made (epoch ms), 0 when there is none. */
+    fun upstreamPulledAt(): Long = prefs.getLong("upstream_at", 0L)
+
+    fun clearUpstream() = prefs.edit().remove("upstream").remove("upstream_at").apply()
+
     // ── play history ─────────────────────────────────────────────────────────
 
     /** Rows are stored with an absolute timestamp, so "how long ago" survives a
