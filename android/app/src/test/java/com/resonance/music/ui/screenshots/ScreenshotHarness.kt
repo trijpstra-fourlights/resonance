@@ -76,6 +76,22 @@ object ScreenshotHarness {
         }
     }
 
+    /**
+     * Give the app under test the release signing certificate, the way an APK
+     * from GitHub carries it. Robolectric's package has no signer, so without
+     * this the updates card leaves out its "Signed with …" line
+     * (`update/SigningKey.kt`). The certificate is public: it is the one every
+     * release APK prints with `keytool -printcert -jarfile`.
+     */
+    fun signWithReleaseKey(app: Application) {
+        val cert = java.util.Base64.getDecoder().decode(RELEASE_CERT_B64)
+        val signing = org.robolectric.util.ReflectionHelpers.callConstructor(android.content.pm.SigningInfo::class.java)
+        shadowOf(signing).setSignatures(arrayOf(android.content.pm.Signature(cert)))
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).signingInfo = signing
+    }
+
+    private const val RELEASE_CERT_B64 = "MIIC5DCCAcwCAQEwDQYJKoZIhvcNAQELBQAwNzEWMBQGA1UEAwwNQW5kcm9pZCBEZWJ1ZzEQMA4GA1UECgwHQW5kcm9pZDELMAkGA1UEBhMCVVMwIBcNMjYwODAxMTE0NTA0WhgPMjA1NjA3MjQxMTQ1MDRaMDcxFjAUBgNVBAMMDUFuZHJvaWQgRGVidWcxEDAOBgNVBAoMB0FuZHJvaWQxCzAJBgNVBAYTAlVTMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArntQQTfnhePdnXipEyg9SP2eGsc0kqx9PMpr49us/M5Ag65N8awNlM3GAvq9q2/1Z+CzBaHyIc1NGhnva2n3gi31q9fZnW1E1aiIMxECln7fxiaUt9SqkRZ7XIk4Q5SSljLjce/CUMredcUoxQUFeuARBjCJ6MdFotxB+Nq1YoQ1Js4O1JAME/MVvC63/v/AMIC4vqgnI/pGEWxbTedK5UiJMxpMZo7dFRuzVO7sJrkSSdVTsQ7VAzRqHOJUHe9YZ7NBIRRbGyh9hL9Voq4qQODqk4h9LTC29vpyZeRfkmOFPxMHlI3B2smdEfJKraglUHQvWDBdZikxljzYKSLSkwIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQBKQ4VKiM4l7CxD8SJfY+1AyYCwi0NjhknzNpJKXfcXMbrDu/xCieCEXS4LAaUc5sMe5bX55DnbdJQ5sRgZltz2rXdF0sc5XQ/xGmtrfIlCYk3g6q4nq+eT3XI80iuIG8gy+8p9LZNwX/BC/lkh2KoWy/6rIiTl1Aba0TMaN9E2Tu5EOFJMI4v64PL/lOx1kcPE0RtAn+DG1bgMGRhLkRnfofZXB4YWqucA3uO6jLnpibEGboisfAYqt5uucM0MtdNyaDHq+aac0TQAUjiRM6wyVLCGeq4fGRtc7I0bTfVJ65AFgnPW4O0/ZYyhevVQw9FBTLk5O5Dgq5dcQvbjAqqu"
+
     /** Write the whole screen as `<shotsDir>/<name>.png`, every window on it:
      *  for a dialog, which Compose draws in a window of its own above the
      *  activity's root. */
