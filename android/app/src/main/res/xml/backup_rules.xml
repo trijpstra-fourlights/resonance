@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6–11 (android:fullBackupContent): what Auto Backup keeps, so a
+     reinstall gets it back. See data_extraction_rules.xml for why and what;
+     the two files list the same thing. Only with the backup end-to-end
+     encrypted (the phone's screen lock, Android 9 and later). -->
+<full-backup-content>
+    <include domain="sharedpref" path="resonance.xml" requireFlags="clientSideEncryption" />
+</full-backup-content>

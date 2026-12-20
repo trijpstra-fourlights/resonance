@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later (android:dataExtractionRules): what Auto Backup keeps.
+
+     On 2026-12-20 the person had to uninstall Resonance once more to update
+     it, "en dan ben ik weer al m'n settings kwijt": with allowBackup off an
+     uninstall took everything. Android restores an app's last backup whenever
+     it is installed again, from any source, a downloaded APK included.
+
+     Kept: the one preferences file the app keeps its state in ("resonance":
+     the engine settings and templates, sign-in, sound quality, gain, play
+     history, recent searches, the library cache). Left out: the updater's own
+     file (resonance_update: release picks, install sessions), which belongs to
+     the copy that wrote it, and every cache. The cloud copy is made only when
+     it is end-to-end encrypted with the phone's screen lock, since the file
+     holds the Qobuz sign-in. A phone-to-phone transfer takes the same file. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="sharedpref" path="resonance.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="resonance.xml" />
+    </device-transfer>
+</data-extraction-rules>
