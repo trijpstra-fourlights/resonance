@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.resonance.music.BUILD_VERSION
+import com.resonance.music.update.SigningKey
 import com.resonance.music.update.UpdatePhase
 import com.resonance.music.update.UpdatePolicy
 import com.resonance.music.update.Updater
@@ -137,6 +138,21 @@ fun UpdatesCard(model: AppModel) {
             }) {
                 Text("Allow installing updates", color = Palette.accentSoft, fontSize = 14.sp)
             }
+        }
+
+        // Which key this copy carries: an update installs over it only when the
+        // release is signed with the same one (update/SigningKey.kt).
+        val key = remember { SigningKey.installed(context) }
+        if (key != null) {
+            Spacer(Modifier.height(4.dp))
+            val release = SigningKey.same(key, SigningKey.RELEASE)
+            Text(
+                if (release) "Signed with the release key ${SigningKey.short(key)}: updates install over this copy."
+                else "Signed with key ${SigningKey.short(key)}, not the release key " +
+                    "${SigningKey.short(SigningKey.RELEASE)}: the next update needs one uninstall first.",
+                color = if (release) Palette.textDim else Palette.warning,
+                fontSize = 12.sp, lineHeight = 17.sp
+            )
         }
 
         Spacer(Modifier.height(6.dp))

@@ -342,6 +342,12 @@ class Updater private constructor(context: Context) {
     }
 
     private fun startInstall(r: ApkRelease, apk: File, now: Long) {
+        // Android refuses an APK signed with another key than the copy in hand
+        // and answers only "conflict": say which keys, before asking it.
+        SigningKey.mismatch(SigningKey.installed(app), SigningKey.ofApk(app, apk), r.version)?.let { why ->
+            settle(UpdatePhase.FAILED, "${r.version} could not be installed: $why.", available = r.version)
+            return
+        }
         prefs.edit()
             .putString(K_ATTEMPT_VERSION, r.version)
             .putLong(K_ATTEMPT_AT, now)

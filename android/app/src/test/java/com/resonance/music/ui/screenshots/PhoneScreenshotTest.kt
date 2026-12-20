@@ -215,6 +215,7 @@ class PhoneScreenshotTest {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         try {
             ScreenshotHarness.holdUpdaterChecks(app)
+            ScreenshotHarness.signWithReleaseKey(app)
             show(route = Route.Settings)
             compose.shoot("07_settings")
             for ((n, label) in listOf("The knobs", "Hand a setting to somebody else", "App updates").withIndex()) {
@@ -222,6 +223,9 @@ class PhoneScreenshotTest {
                 compose.shoot("07_settings_${n + 2}_${slug(label)}")
             }
             compose.onNodeWithText("Not checked yet · next automatic check after 08:00").assertExists()
+            compose.onNodeWithText(
+                "Signed with the release key 1154C12C…DBB51D5E: updates install over this copy."
+            ).assertExists()
         } finally {
             TimeZone.setDefault(zone)
         }

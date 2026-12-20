@@ -158,6 +158,21 @@ jobs:
         if: ${{ env.RESONANCE_DEBUG_KEYSTORE != '' }}
         run: sh scripts/apk-signer-check.sh android/app/build/outputs/apk/debug/app-debug.apk "$RESONANCE_DEBUG_KEYSTORE"
 
+      # The phone names the release key in Settings and compares a downloaded
+      # update with it (update/SigningKey.kt): that constant has to be the
+      # keystore's, or a reset secret would make every phone warn wrongly.
+      - name: Check the app knows the release key
+        if: ${{ env.RESONANCE_DEBUG_KEYSTORE != '' }}
+        run: |
+          set -euo pipefail
+          want=$(keytool -list -v -keystore "$RESONANCE_DEBUG_KEYSTORE" -storepass android -alias androiddebugkey \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]')
+          have=$(sed -n 's/^.*const val RELEASE = "\([0-9A-F]*\)".*$/\1/p' \
+            android/app/src/main/java/com/resonance/music/update/SigningKey.kt)
+          echo "keystore $want · SigningKey.RELEASE $have"
+          [ -n "$want" ] && [ "$want" = "$have" ] \
+            || { echo "::error::SigningKey.RELEASE ($have) is not the keystore's certificate ($want); update it"; exit 1; }
+
       - name: JVM tests (app)
         working-directory: android
         run: ./build.sh testDebugUnitTest
