@@ -125,6 +125,37 @@ class PlayerQueueA11yTest {
     }
 
     @Test
+    fun favouriteHeartSaysWhatItDoesAndIsThumbSized() {
+        compose.setContent {
+            ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) }
+        }
+        val qid = model.playback.currentQid
+        assertNotNull(qid)
+        // the sample library is the account's own saved music, so what plays is saved
+        val saved = model.isFavourite(qid)
+        val label = if (saved) "Remove from favorites" else "Add to favorites"
+        compose.onNodeWithTag(FAVOURITE_BUTTON_TAG).assertIsDisplayed().isThumbSized()
+            .assert(SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                if (saved) "In your favorites" else "Not in your favorites"
+            ))
+        compose.onNodeWithContentDescription(label).assertIsDisplayed()
+    }
+
+    @Test
+    fun favouriteHeartWithoutAnAccountSaysSoAndChangesNothing() {
+        compose.setContent {
+            ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) }
+        }
+        val qid = model.playback.currentQid
+        val before = model.isFavourite(qid)
+        compose.onNodeWithTag(FAVOURITE_BUTTON_TAG).performClick()
+        compose.waitForIdle()
+        assertEquals(before, model.isFavourite(qid))
+        assertEquals("Sign in to Qobuz to save tracks to your favorites.", model.notice)
+    }
+
+    @Test
     fun seekAndVolumeSlidersAreNamedAndSayWhereTheyStand() {
         compose.setContent { ResonanceTheme { PlayerScreen(model, onBack = {}, onOpenQueue = {}) } }
 

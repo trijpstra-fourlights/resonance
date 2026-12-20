@@ -111,7 +111,7 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// presses that find nothing leave the music alone. Carried by the phone only
 /// (the desktop has no dashboard to answer). The registry now holds 43 rows:
 /// 37 every copy carries, and 6 carried by one copy on purpose.
-pub const REQUIRED_FEATURES: usize = 44;
+pub const REQUIRED_FEATURES: usize = 45;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

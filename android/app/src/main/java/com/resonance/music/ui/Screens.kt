@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -1638,6 +1639,7 @@ fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
         ) {
             // at the top edge, its arrow in line with the other screens' arrows
             BackTopBar("Now playing", onBack = onBack, modifier = Modifier.bleed(20.dp)) {
+                NowPlayingFavouriteButton(model)
                 // The queue is one press away from what is playing, the way the
                 // original's own player reaches it.
                 IconButton(onClick = onOpenQueue, modifier = Modifier.size(MinTouchTarget)) {
@@ -1771,6 +1773,36 @@ fun PlayerScreen(model: AppModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
                 Text(p.error!!, color = Palette.warning, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
+    }
+}
+
+/** Test tag of the heart that saves the playing track to Qobuz favourites. */
+const val FAVOURITE_BUTTON_TAG = "now-playing-favourite"
+
+/**
+ * The heart beside what is playing: one press saves the track to the account's
+ * Qobuz favourites, the next takes it out again. Filled and in the accent
+ * colour while the track is saved; a screen reader hears what a press will do
+ * ("Add to favorites" / "Remove from favorites") and whether it is saved.
+ * Not drawn while nothing plays.
+ */
+@Composable
+internal fun NowPlayingFavouriteButton(model: AppModel, modifier: Modifier = Modifier) {
+    val qid = model.playback.currentQid?.takeIf { it.isNotBlank() } ?: return
+    @Suppress("UNUSED_EXPRESSION") model.version
+    val saved = model.isFavourite(qid)
+    IconButton(
+        onClick = { model.toggleNowPlayingFavourite() },
+        modifier = modifier
+            .size(MinTouchTarget)
+            .testTag(FAVOURITE_BUTTON_TAG)
+            .semantics { stateDescription = if (saved) "In your favorites" else "Not in your favorites" }
+    ) {
+        Icon(
+            if (saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            contentDescription = if (saved) "Remove from favorites" else "Add to favorites",
+            tint = if (saved) Palette.accentSoft else Palette.text
+        )
     }
 }
 
