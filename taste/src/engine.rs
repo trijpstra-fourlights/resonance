@@ -983,6 +983,11 @@ pub const LIBRARY_SEED_WEIGHT: f32 = 0.70;
 pub const ARTIST_REPEAT_PENALTY: f32 = 1.0;
 /// Hard ceiling on how many tracks by one artist a batch may contain.
 pub const MAX_PER_ARTIST: usize = 2;
+/// How many times the per-artist ceiling music from Qobuz (not in the
+/// account's library) may fill before a batch falls back on the library.
+/// Designed for this rebuild, 2026-12-20: an artist radio brings many tracks of
+/// few artists, and the plain ceiling left most of a pull unused.
+pub const UPSTREAM_OVERFLOW_PER_ARTIST: usize = 3;
 /// `dynamic/suggest`'s `limit` on the **history-seeded** request — the one the
 /// original's own **Autoplay** builds. `Lcx8;->f(Ljava/lang/Object;)` in
 /// classes3.dex: `const/16 v6, 0x32` at code-unit `00a9`, i.e. **50**, handed
@@ -1839,7 +1844,10 @@ impl Recommender {
                 // listening, never about the score: it is made only for music
                 // their history has not touched at all (the same rule the
                 // stretch pass below applies when it picks the slice).
-                exploratory: !seen.contains_key(&t)
+                // Never a record the account holds (report of 2026-12-20:
+                // saved tracks were badged "stretch" — "Stretch my ass").
+                exploratory: !tr.in_library
+                    && !seen.contains_key(&t)
                     && artist_outside_the_listening(profile, tr.artist_id),
             });
         }
@@ -1949,6 +1957,34 @@ impl Recommender {
                 }
                 if in_library {
                     library += 1;
+                }
+                *per_artist.entry(artist).or_insert(0) += 1;
+                chosen.push(s.clone());
+            }
+        }
+
+        // Qobuz before the library (report of 2026-12-20: "de suggesties komen
+        // nog steeds voor 80% uit m'n bestaande library"). A Qobuz pull brings
+        // few artists with many tracks each (artist radio), so the per-artist
+        // ceiling used to leave most of it unused and the library filled the
+        // rest. Before the library share is lifted, music the account does not
+        // hold may take up to `UPSTREAM_OVERFLOW_PER_ARTIST` times the ceiling.
+        if chosen.len() < n {
+            let mut per_artist: HashMap<usize, usize> = HashMap::new();
+            for c in chosen.iter() {
+                *per_artist.entry(tracks[c.track_id].artist_id).or_insert(0) += 1;
+            }
+            let cap = self.tuning.max_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
+            for s in scored.iter() {
+                if chosen.len() >= n {
+                    break;
+                }
+                if tracks[s.track_id].in_library || chosen.iter().any(|c| c.track_id == s.track_id) {
+                    continue;
+                }
+                let artist = tracks[s.track_id].artist_id;
+                if per_artist.get(&artist).copied().unwrap_or(0) >= cap {
+                    continue;
                 }
                 *per_artist.entry(artist).or_insert(0) += 1;
                 chosen.push(s.clone());
@@ -2223,7 +2259,9 @@ impl Recommender {
                 // said only of a release the person's history has not touched —
                 // not of a release Qobuz happened to bring in from one of the
                 // albums they play most.
-                exploratory: album_familiarity(cat, &seen, a, self.rating) <= 0.0
+                // Never a release the account holds (report of 2026-12-20).
+                exploratory: upstream
+                    && album_familiarity(cat, &seen, a, self.rating) <= 0.0
                     && artist_outside_the_listening(profile, al.artist_id),
             });
         }
@@ -2250,7 +2288,11 @@ impl Recommender {
                 if chosen.iter().any(|c| c.album_id == s.album_id) {
                     continue;
                 }
-                if album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
+                // A stretch is discovery: never a release the account already
+                // holds (report of 2026-12-20, as on the track side since
+                // 2026-12-14).
+                if !album_is_upstream(cat, s.album_id)
+                    || album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
                     || !artist_outside_the_listening(profile, albums[s.album_id].artist_id)
                 {
                     continue;
@@ -2319,6 +2361,32 @@ impl Recommender {
                 }
                 if held {
                     library += 1;
+                }
+                *per_artist.entry(artist).or_insert(0) += 1;
+                chosen.push(s.clone());
+            }
+        }
+
+        // Qobuz before the library, as on the track side (2026-12-20): a
+        // release the account does not hold may take up to
+        // `UPSTREAM_OVERFLOW_PER_ARTIST` times the per-artist ceiling before
+        // the library share is lifted.
+        if chosen.len() < n {
+            let mut per_artist: HashMap<usize, usize> = HashMap::new();
+            for c in chosen.iter() {
+                *per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
+            }
+            let cap = self.tuning.max_albums_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
+            for s in scored.iter() {
+                if chosen.len() >= n {
+                    break;
+                }
+                if !album_is_upstream(cat, s.album_id) || chosen.iter().any(|c| c.album_id == s.album_id) {
+                    continue;
+                }
+                let artist = albums[s.album_id].artist_id;
+                if per_artist.get(&artist).copied().unwrap_or(0) >= cap {
+                    continue;
                 }
                 *per_artist.entry(artist).or_insert(0) += 1;
                 chosen.push(s.clone());

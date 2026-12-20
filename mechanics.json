@@ -2550,6 +2550,30 @@
    "unit": "releases",
    "estimated": true,
    "note": "android update/UpdatePolicy.kt RELEASES_PER_PAGE — GET /repos/trijpstra-fourlights/resonance/releases?per_page=20; the rolling dev prerelease and the tagged releases come newest first, so one short page holds the newest of each. This rebuild's own choice. MECHANICS.md §72"
+  },
+  {
+   "name": "variety jitter",
+   "group": "recommendations",
+   "value": 0.3,
+   "unit": "score, either way",
+   "estimated": true,
+   "note": "resonance_taste::VARIETY_JITTER (taste/src/variety.rs) — each candidate's score is nudged by a seeded draw in ±0.30; the seed is variety_seed(salt, local day, part of the day), salt rolled at start-up and by \"new batch\"; seed 0 is no nudge (engine_tests::a_variety_seed_changes_the_batch_and_no_seed_keeps_it). The report of 2026-12-20 (\"de suggestions zijn elke keer hetzelfde\")."
+  },
+  {
+   "name": "upstream seed weight of a library seed",
+   "group": "recommendations",
+   "value": 0.25,
+   "unit": "weight vs a real play",
+   "estimated": true,
+   "note": "resonance_taste::UPSTREAM_SEED_LIBRARY_WEIGHT — upstream_seed_order draws which records a Qobuz pull asks about, weight recency × time_of_day_factor, a library-seed row × 0.25. The report of 2026-12-20."
+  },
+  {
+   "name": "upstream overflow per artist",
+   "group": "recommendations",
+   "value": 3,
+   "unit": "× the per-artist ceiling",
+   "estimated": true,
+   "note": "resonance_taste::UPSTREAM_OVERFLOW_PER_ARTIST — before a track or album batch falls back on the account's library, music it does not hold may fill up to 3 × max_per_artist (max_albums_per_artist) per artist (engine_tests::qobuz_fills_the_batch_before_the_library). The report of 2026-12-20 (\"de suggesties komen nog steeds voor 80% uit m'n bestaande library\")."
   }
  ]
 }

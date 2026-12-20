@@ -1039,7 +1039,7 @@ class Repository private constructor(private val ctx: Context) {
                         // are expanded below
                         albumMeta[a.title] = Triple(a.tracksCount, a.releaseType, a.productType)
                         if (a.id.isNotBlank()) releaseIds[a.title] = a.id
-                        if (a.id.isNotBlank() && albumCandidates.size < 24 &&
+                        if (a.id.isNotBlank() && albumCandidates.size < UPSTREAM_ALBUM_CANDIDATES &&
                             !albumCandidates.contains(a.id)
                         ) albumCandidates.add(a.id)
                     }
@@ -1047,7 +1047,8 @@ class Repository private constructor(private val ctx: Context) {
                     notes.add("album/suggest: ${e.message}")
                 }
             }
-            for (albumId in albumCandidates.take(UPSTREAM_ALBUMS_EXPANDED)) {
+            // a seeded pick across every seed's suggestions, not the first seeds' only
+            for (albumId in albumCandidates.shuffled(kotlin.random.Random(pullSeed)).take(UPSTREAM_ALBUMS_EXPANDED)) {
                 try {
                     for (t in client.albumTracks(albumId)) {
                         if (candidates.size >= UPSTREAM_PULL_CAP) break
@@ -1466,12 +1467,20 @@ class Repository private constructor(private val ctx: Context) {
          *  keeps its pull in its preferences file, so it keeps fewer. */
         const val UPSTREAM_KEPT = 1500
 
-        /** The most records one pull may bring (was 120 until 2026-12-20). */
-        const val UPSTREAM_PULL_CAP = 240
+        /** The most records one pull may bring (120 until 2026-12-20, then
+         *  240; 600 since the second report of that day: "nog steeds voor 80%
+         *  uit m'n bestaande library"). */
+        const val UPSTREAM_PULL_CAP = 600
+
+        /** How many of `album/suggest`'s releases one pull keeps as candidates
+         *  (24 until 2026-12-20): every seed's eight, so the expanded ones are
+         *  picked across all seeds rather than from the first three. */
+        const val UPSTREAM_ALBUM_CANDIDATES = 160
 
         /** How many of `album/suggest`'s releases are expanded to their tracks
-         *  in one pull (was 4 until 2026-12-20). */
-        const val UPSTREAM_ALBUMS_EXPANDED = 8
+         *  in one pull (4 until 2026-12-20, then 8). Each is a release by its
+         *  own artist, which is what fills a batch past the per-artist ceiling. */
+        const val UPSTREAM_ALBUMS_EXPANDED = 24
 
         /** A kept pull older than this is refreshed by itself on start-up:
          *  six hours, one part of the day. */
