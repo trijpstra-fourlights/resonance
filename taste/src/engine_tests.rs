@@ -1793,3 +1793,60 @@ fn a_variety_seed_changes_the_batch_and_no_seed_keeps_it() {
     assert_ne!(albums(a), albums(b), "the album shelf follows the seed too");
     assert_eq!(batch(a).len(), 20, "a seed never shortens the batch");
 }
+
+/// Report of 2026-12-20: "de suggesties komen nog steeds voor 80% uit m'n
+/// bestaande library … 'ja dit is een stretch' maar dat is gewoon een ding wat
+/// ik zelf heb opgeslagen". A Qobuz pull of few artists with many tracks each
+/// fills the batch before the library does, and a saved record is never a
+/// stretch, on either shelf.
+#[test]
+fn qobuz_fills_the_batch_before_the_library() {
+    let mut lib = Lib::default();
+    for i in 0..200 {
+        lib.tracks.push(rt_album(
+            &format!("lib{i}"),
+            &format!("Saved {i}"),
+            &format!("{}", i % 50),
+            &format!("Saved artist {}", i % 50),
+            &format!("Saved album {i}"),
+            &format!("sa{i}"),
+        ));
+    }
+    let mut cat = catalog_of(lib);
+    // ten radio artists, six tracks each
+    let upstream: Vec<_> = (0..60)
+        .map(|i| {
+            rt_album(
+                &format!("up{i}"),
+                &format!("New {i}"),
+                &format!("{}", 1000 + i % 10),
+                &format!("Radio artist {}", i % 10),
+                &format!("Radio album {}", i % 10),
+                &format!("ra{}", i % 10),
+            )
+        })
+        .collect();
+    add_upstream(&mut cat, &upstream);
+    let history = plays(20);
+    let profile = TasteProfile::build(&cat, &history);
+    let rec = Recommender::new(&cat);
+    let batch = rec.suggest_skipping(&cat, &profile, &history, 40, &empty_skip(), &empty_dismissed());
+    assert_eq!(batch.len(), 40);
+    let held = batch.iter().filter(|s| cat.tracks[s.track_id].in_library).count();
+    assert!(held <= 10, "at most a quarter from the library while Qobuz has enough: {held} of 40");
+    for s in &batch {
+        assert!(
+            !(s.exploratory && cat.tracks[s.track_id].in_library),
+            "a saved track is never a stretch"
+        );
+    }
+    let albums = rec.suggest_albums(&cat, &profile, &history, 20, &empty_dismissed());
+    for a in &albums {
+        let held = cat.albums[a.album_id].track_ids.iter().all(|t| cat.tracks[*t].in_library);
+        assert!(!(a.exploratory && held), "a saved release is never a stretch");
+        assert!(
+            !a.reasons.contains(&Reason::StretchOutside) || !held,
+            "a saved release is never called a stretch"
+        );
+    }
+}

@@ -1028,6 +1028,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     { e -> "Signed in, but the library did not load: ${e.message}" }
                 )
                 refresh()
+                // a fresh sign-in (a reinstall) has no Qobuz pull yet: start one
+                // now rather than at the next start (report of 2026-12-20)
+                if (synced.isSuccess) discoverInBackground()
             }.onFailure { e ->
                 busy = null
                 signInError = e.message
@@ -1074,6 +1077,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             route = Route.Main
             notice = synced.fold({ n -> "Signed in — $n recordings" }, { e -> "Signed in; library: ${e.message}" })
             refresh()
+            if (synced.isSuccess) discoverInBackground()
         }
     }
 
