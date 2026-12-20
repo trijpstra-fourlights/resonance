@@ -924,6 +924,26 @@
         ]
       },
       "note": "The person's report of 2026-12-20 (Dutch): \"de suggestions zijn elke keer hetzelfde; er moet een seed inzitten en misschien ook wel moment van de dag; daarnaast lijkt het erop alsof alles nog steeds vooral \\\"eigen account\\\" gebruikt als data, en niet qobuz \\\"full\\\"\". The engine was a pure function of catalogue and history. taste/src/variety.rs adds variety_seed, variety_jitter (VARIETY_JITTER = 0.30, a seed of 0 is no nudge, so the tests and the golden fixture keep the old ranking) and upstream_seed_order (Efraimidis-Spirakis weighted draw; weight recency x time_of_day_factor, library-seed rows x0.25). The phone pulled from Qobuz only on a button press and forgot the pull on restart, so its catalogue was mostly the account's own library; Repository.restoreUpstream, Store.saveUpstream and AppModel.discoverInBackground fix that (UPSTREAM_KEPT = 1500, UPSTREAM_PULL_CAP = 240, UPSTREAM_ALBUMS_EXPANDED = 8, UPSTREAM_STALE_MS = 6 h). Under --fixture the desktop keeps the seed at 0, so its screenshots are unchanged."
+    },
+    {
+      "id": "save-playing-track",
+      "name": "The playing track is saved to Qobuz favourites from the player",
+      "plain": "What is playing can be added to the account's Qobuz favourites in one press, without finding its row first: a heart on the phone's player and mini player, and a Save button beside the title on the desktop player bar. Pressed again, it takes the track out. The phone's heart is filled while the track is saved, turns at once, and turns back with Qobuz's own words when the call is refused; without an account it says to sign in.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-20; the version is raised by the next release PR)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "Add the playing track to your Qobuz favourites."
+        ],
+        "phone": [
+          "fun toggleNowPlayingFavourite(",
+          "fun NowPlayingFavouriteButton("
+        ]
+      },
+      "note": "The person's request of 2026-12-20: \"i want to be able to add the playing song to my qobuz library\". Saving was already possible from a row's menu (favorite/create, favorite/delete); this puts the same call next to what is playing. The phone remembers changes made in this run by Qobuz track id until the next library sync, so a track started from a search hit can be saved too. The desktop bar's old \"saved\" mark became the Save/Saved button, so the information it gave stays."
     }
   ]
 }

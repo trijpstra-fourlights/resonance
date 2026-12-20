@@ -305,8 +305,9 @@ private fun MiniPlayer(model: AppModel, onClick: () -> Unit) {
                     )
                 }
             }
-            // Both controls are full thumb-sized targets and say what they do;
+            // Every control is a full thumb-sized target and says what it does;
             // while a track is being fetched the first one says so too.
+            NowPlayingFavouriteButton(model)
             IconButton(
                 onClick = { p.toggle() },
                 modifier = Modifier

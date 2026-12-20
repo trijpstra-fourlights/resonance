@@ -1440,13 +1440,17 @@ class Repository private constructor(private val ctx: Context) {
 
     // ── favourites ───────────────────────────────────────────────────────────
 
-    suspend fun toggleFavourite(song: Song, add: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun toggleFavourite(song: Song, add: Boolean): Result<Unit> = toggleFavourite(song.qid, add)
+
+    /** The same by Qobuz track id, for a track the catalogue may not hold
+     *  (one started from a search hit, say). */
+    suspend fun toggleFavourite(qid: String, add: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
         try {
             if (add) client.get(
-                "favorite/create", listOf("track_ids" to song.qid)
+                "favorite/create", listOf("track_ids" to qid)
             ) else client.get(
-                "favorite/delete", listOf("track_ids" to song.qid)
+                "favorite/delete", listOf("track_ids" to qid)
             )
             Result.success(Unit)
         } catch (e: Exception) {

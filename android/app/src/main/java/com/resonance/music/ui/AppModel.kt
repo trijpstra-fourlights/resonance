@@ -3,6 +3,7 @@ package com.resonance.music.ui
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -624,8 +625,47 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val song = songs.first()
         viewModelScope.launch {
             val r = repo.toggleFavourite(song, add)
+            if (r.isSuccess) favouriteChanges[song.qid] = add
             notice = r.fold(
                 { if (add) "Added to favorites." else "Removed from favorites." },
+                { e -> "Qobuz refused that: ${e.message}" }
+            )
+        }
+    }
+
+    /** Tracks saved to or taken out of the account's Qobuz favourites in this
+     *  run, by Qobuz track id: what the last library sync has not seen yet. */
+    private val favouriteChanges = mutableStateMapOf<String, Boolean>()
+
+    /** Whether the track with Qobuz id [qid] is in the account's favourites:
+     *  a change made in this run first, else whether the synced library holds it. */
+    fun isFavourite(qid: String?): Boolean {
+        if (qid.isNullOrBlank()) return false
+        favouriteChanges[qid]?.let { return it }
+        return repo.library.byQid(qid)?.inLibrary == true
+    }
+
+    /** The heart on the player and the mini player: saves what is playing now
+     *  to the account's Qobuz favourites (`favorite/create`), or takes it out
+     *  again (`favorite/delete`). The heart turns at once; when Qobuz refuses,
+     *  it turns back and the notice says why. */
+    fun toggleNowPlayingFavourite() {
+        val qid = playback.currentQid?.takeIf { it.isNotBlank() } ?: return
+        if (!repo.isSignedIn) {
+            notice = "Sign in to Qobuz to save tracks to your favorites."
+            return
+        }
+        val add = !isFavourite(qid)
+        val title = playback.currentTitle
+        favouriteChanges[qid] = add
+        viewModelScope.launch {
+            val r = repo.toggleFavourite(qid, add)
+            if (r.isFailure) favouriteChanges[qid] = !add
+            notice = r.fold(
+                {
+                    val what = title?.let { "“$it”" } ?: "The track"
+                    if (add) "$what added to your Qobuz favorites." else "$what removed from your Qobuz favorites."
+                },
                 { e -> "Qobuz refused that: ${e.message}" }
             )
         }

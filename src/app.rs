@@ -6024,7 +6024,8 @@ impl ResonanceApp {
                                 } else {
                                     ui.horizontal(|ui| {
                                         let saved = self.favourites.contains(&self.now_playing.unwrap_or(usize::MAX));
-                                        let marks = (if hires { 44.0 } else { 0.0 }) + (if saved { 40.0 } else { 0.0 });
+                                        // Room for the Hi-Res mark and the Save button.
+                                        let marks = (if hires { 44.0 } else { 0.0 }) + 56.0;
                                         ui.allocate_ui_with_layout(
                                             egui::vec2((width - marks).max(60.0), 20.0),
                                             egui::Layout::left_to_right(egui::Align::Center),
@@ -6043,8 +6044,29 @@ impl ResonanceApp {
                                         if hires {
                                             ui.label(egui::RichText::new("Hi-Res").size(theme::SIZE_TINY).color(theme::ACCENT_TEXT));
                                         }
-                                        if saved {
-                                            ui.label(egui::RichText::new("saved").size(theme::SIZE_TINY).color(theme::ACCENT_TEXT));
+                                        // Save what is playing to the account's Qobuz
+                                        // favourites, or take it out again: the same
+                                        // button and words as on every track row.
+                                        // The bar's own fill is the button's, so it gets
+                                        // the darker panel fill the track rows show it on.
+                                        let save = ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(if saved { "Saved" } else { "Save" })
+                                                        .color(if saved { theme::ACCENT_TEXT } else { TEXT }),
+                                                )
+                                                .small()
+                                                .fill(PANEL),
+                                            )
+                                            .on_hover_text(if saved {
+                                                "In your Qobuz favourites — press to take it out."
+                                            } else {
+                                                "Add the playing track to your Qobuz favourites."
+                                            });
+                                        if save.clicked() {
+                                            if let Some(id) = self.now_playing {
+                                                self.toggle_favourite(id);
+                                            }
                                         }
                                     });
                                     ui.add(
