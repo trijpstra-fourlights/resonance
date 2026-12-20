@@ -67,7 +67,7 @@ class VarietyTest {
         val cat = catalog()
         val history = plays()
         val profile = TasteProfile.build(cat, history, null)
-        fun batch(seed: Long) = Recommender(cat, { null }, seed).suggest(profile, history, 20).map { it.songId }
+        fun batch(seed: Long) = Recommender(cat, seed) { null }.suggest(profile, history, 20).map { it.songId }
         assertEquals(batch(0), batch(0))
         assertNotEquals(batch(varietySeed(1)), batch(varietySeed(2)))
         assertEquals(20, batch(varietySeed(1)).size)

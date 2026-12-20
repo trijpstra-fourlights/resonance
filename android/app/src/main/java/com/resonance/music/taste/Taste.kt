@@ -688,9 +688,9 @@ fun artistOutsideListening(profile: TasteProfile, artistId: Int): Boolean =
  *  passes `{ null }` to leave the clock out. */
 class Recommender(
     val cat: Catalog,
-    private val nowHour: () -> Int? = { currentLocalHour() },
     /** The variety seed (see [varietySeed]); 0 keeps the old, fixed ranking. */
-    seed: Long = 0L
+    seed: Long = 0L,
+    private val nowHour: () -> Int? = { currentLocalHour() }
 ) {
     private val engine: FfiEngine
     private val map: EngineCatalog

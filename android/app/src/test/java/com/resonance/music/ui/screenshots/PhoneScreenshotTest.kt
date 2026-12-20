@@ -118,6 +118,10 @@ class PhoneScreenshotTest {
     fun forYou() {
         show(Tab.FOR_YOU)
         compose.shoot("01_for_you_top")
+        // the For you playlist's own buttons (page arrows, Play playlist,
+        // Queue it, New batch, Autoplay)
+        scrollTo("Autoplay")
+        compose.shoot("01_for_you_1_playlist_buttons")
         // further down the page, section by section (the first two are on the
         // first screen already). The labels are matched as drawn (SectionLabel
         // upper-cases them), which leaves out the sticky header's own
