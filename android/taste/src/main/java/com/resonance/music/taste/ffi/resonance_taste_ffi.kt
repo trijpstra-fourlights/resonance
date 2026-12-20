@@ -794,6 +794,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -833,6 +839,10 @@ fun uniffi_resonance_taste_ffi_checksum_func_suggestion_window(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_time_of_day_factor(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_func_upstream_seed_order(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_func_variety_seed(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start_albums(
@@ -846,6 +856,8 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_set_now_hour(
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_rating(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_tuning(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_set_variety_seed(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries(
 ): Short
@@ -954,6 +966,8 @@ fun uniffi_resonance_taste_ffi_fn_method_engine_set_rating(`ptr`: Pointer,`ratin
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_tuning(`ptr`: Pointer,`tuning`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_resonance_taste_ffi_fn_method_engine_set_variety_seed(`ptr`: Pointer,`seed`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_shelf_entries(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_suggest(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1022,6 +1036,10 @@ fun uniffi_resonance_taste_ffi_fn_func_suggestion_window(`queueLen`: Int,uniffi_
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_func_time_of_day_factor(`eventHour`: Int,`nowHour`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): Float
+fun uniffi_resonance_taste_ffi_fn_func_upstream_seed_order(`history`: RustBuffer.ByValue,`nowHour`: RustBuffer.ByValue,`seed`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_func_variety_seed(`salt`: Long,`localDay`: Long,`hour`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 fun ffi_resonance_taste_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun ffi_resonance_taste_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1184,6 +1202,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_func_time_of_day_factor() != 50541.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_upstream_seed_order() != 47963.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_func_variety_seed() != 43213.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_cold_start() != 9372.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1203,6 +1227,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_tuning() != 8584.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_variety_seed() != 8993.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries() != 40749.toShort()) {
@@ -1723,6 +1750,13 @@ public interface EngineInterface {
     
     fun `setTuning`(`tuning`: Tuning)
     
+    /**
+     * The variety seed every ranking afterwards uses (see the shared
+     * `variety_seed`): the phone rolls a salt at start-up and on a new batch,
+     * and mixes in the day and the part of the day. 0 is no variety.
+     */
+    fun `setVarietySeed`(`seed`: kotlin.Long)
+    
     fun `shelfEntries`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<ShelfEntry>
     
     fun `suggest`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<Suggestion>
@@ -1914,6 +1948,22 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_tuning(
         it, FfiConverterTypeTuning.lower(`tuning`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The variety seed every ranking afterwards uses (see the shared
+     * `variety_seed`): the phone rolls a salt at start-up and on a new batch,
+     * and mixes in the day and the part of the day. 0 is no variety.
+     */override fun `setVarietySeed`(`seed`: kotlin.Long)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_variety_seed(
+        it, FfiConverterLong.lower(`seed`),_status)
 }
     }
     
@@ -5501,6 +5551,33 @@ public object FfiConverterSequenceTypeShelfEntry: FfiConverterRustBuffer<List<Sh
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_time_of_day_factor(
         FfiConverterInt.lower(`eventHour`),FfiConverterInt.lower(`nowHour`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The catalogue indices the Qobuz pull should be seeded from, best first: a
+         * seeded draw weighted by recency and by how near the play's hour is to
+         * `now_hour`. See `resonance_taste::upstream_seed_order`.
+         */ fun `upstreamSeedOrder`(`history`: List<PlayEvent>, `nowHour`: kotlin.Int?, `seed`: kotlin.Long): List<kotlin.Int> {
+            return FfiConverterSequenceInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_upstream_seed_order(
+        FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterOptionalInt.lower(`nowHour`),FfiConverterLong.lower(`seed`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The seed of one batch from a salt, the local day number and the local hour
+         * (only its part of the day counts). See `resonance_taste::variety_seed`.
+         */ fun `varietySeed`(`salt`: kotlin.Long, `localDay`: kotlin.Long, `hour`: kotlin.Int): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_func_variety_seed(
+        FfiConverterLong.lower(`salt`),FfiConverterLong.lower(`localDay`),FfiConverterInt.lower(`hour`),_status)
 }
     )
     }

@@ -1736,3 +1736,60 @@ fn the_flow_anchor_is_the_newest_unskipped_play_and_ties_go_to_the_last_row() {
     assert_eq!(flow_anchor(&history[3..4], 10), None, "seeds are no anchor");
     assert_eq!(flow_anchor(&history[2..3], 10), None, "a lone skip is no anchor");
 }
+
+/// Report of 2026-12-20: "de suggestions zijn elke keer hetzelfde". Without a
+/// seed the engine is the fixed function it always was; two seeds give two
+/// different batches over a catalogue whose candidates fit about equally well,
+/// and one seed gives one batch however often it is asked.
+#[test]
+fn a_variety_seed_changes_the_batch_and_no_seed_keeps_it() {
+    let mut lib = Lib::default();
+    for i in 0..10 {
+        lib.tracks.push(rt_album(
+            &format!("lib{i}"),
+            &format!("Saved {i}"),
+            &format!("{}", i),
+            &format!("Saved artist {i}"),
+            &format!("Saved album {i}"),
+            &format!("sa{i}"),
+        ));
+    }
+    let mut cat = catalog_of(lib);
+    let upstream: Vec<_> = (0..80)
+        .map(|i| {
+            rt_album(
+                &format!("up{i}"),
+                &format!("New {i}"),
+                &format!("{}", i + 100),
+                &format!("Newcomer {i}"),
+                &format!("New album {i}"),
+                &format!("na{i}"),
+            )
+        })
+        .collect();
+    add_upstream(&mut cat, &upstream);
+    let history = plays(10);
+    let profile = TasteProfile::build(&cat, &history);
+    let batch = |seed: u64| -> Vec<usize> {
+        Recommender::new(&cat)
+            .with_seed(seed)
+            .suggest_skipping(&cat, &profile, &history, 20, &empty_skip(), &empty_dismissed())
+            .into_iter()
+            .map(|s| s.track_id)
+            .collect()
+    };
+    let albums = |seed: u64| -> Vec<usize> {
+        Recommender::new(&cat)
+            .with_seed(seed)
+            .suggest_albums(&cat, &profile, &history, 10, &empty_dismissed())
+            .into_iter()
+            .map(|s| s.album_id)
+            .collect()
+    };
+    assert_eq!(batch(0), batch(0), "no seed: the same batch every time");
+    let (a, b) = (variety_seed(1, 20_000, 9), variety_seed(2, 20_000, 9));
+    assert_eq!(batch(a), batch(a), "one seed: one batch");
+    assert_ne!(batch(a), batch(b), "two seeds: two batches");
+    assert_ne!(albums(a), albums(b), "the album shelf follows the seed too");
+    assert_eq!(batch(a).len(), 20, "a seed never shortens the batch");
+}

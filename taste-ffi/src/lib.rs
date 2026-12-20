@@ -603,6 +603,10 @@ struct State {
     /// builds passes it to `TasteProfile::build_for`, so the engine stays
     /// without a clock of its own.
     now_hour: Option<u8>,
+    /// The variety seed of the next batches (see `resonance_taste::variety`),
+    /// set with [`Engine::set_variety_seed`]; 0 until set, which is the old,
+    /// fixed ranking.
+    seed: u64,
 }
 
 #[derive(uniffi::Object)]
@@ -620,6 +624,7 @@ impl Engine {
                 tuning: to_tuning(tuning),
                 rating: to_rating(rating),
                 now_hour: None,
+                seed: 0,
             }),
         })
     }
@@ -649,6 +654,13 @@ impl Engine {
         self.state.lock().expect("engine lock").now_hour = to_hour(hour);
     }
 
+    /// The variety seed every ranking afterwards uses (see the shared
+    /// `variety_seed`): the phone rolls a salt at start-up and on a new batch,
+    /// and mixes in the day and the part of the day. 0 is no variety.
+    pub fn set_variety_seed(&self, seed: i64) {
+        self.state.lock().expect("engine lock").seed = seed as u64;
+    }
+
     pub fn profile(&self, history: Vec<PlayEvent>) -> Profile {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
@@ -669,7 +681,8 @@ impl Engine {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
         let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
+        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
+            .with_seed(state.seed);
         rec.suggest_skipping(
             &state.catalog,
             &profile,
@@ -692,7 +705,8 @@ impl Engine {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
         let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
+        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
+            .with_seed(state.seed);
         rec.suggest_albums(
             &state.catalog,
             &profile,
@@ -707,7 +721,8 @@ impl Engine {
 
     pub fn cold_start(&self, n: i32, skip: Vec<i32>, dismissed: Vec<i32>) -> Vec<Suggestion> {
         let state = self.state.lock().expect("engine lock");
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
+        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
+            .with_seed(state.seed);
         rec.cold_start(
             &state.catalog,
             n.max(0) as usize,
@@ -722,7 +737,8 @@ impl Engine {
     pub fn cold_start_albums(&self, n: i32, dismissed: Vec<i32>) -> Vec<AlbumSuggestion> {
         let state = self.state.lock().expect("engine lock");
         let profile = rt::TasteProfile::build_for(&state.catalog, &[], state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
+        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
+            .with_seed(state.seed);
         rec.suggest_albums(
             &state.catalog,
             &profile,
@@ -779,7 +795,8 @@ impl Engine {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
         let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating);
+        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
+            .with_seed(state.seed);
         rec.shelf_entries(
             &state.catalog,
             &profile,
@@ -845,6 +862,25 @@ pub fn time_of_day_factor(event_hour: i32, now_hour: i32) -> f32 {
         event_hour.rem_euclid(24) as u8,
         now_hour.rem_euclid(24) as u8,
     )
+}
+
+/// The seed of one batch from a salt, the local day number and the local hour
+/// (only its part of the day counts). See `resonance_taste::variety_seed`.
+#[uniffi::export]
+pub fn variety_seed(salt: i64, local_day: i64, hour: i32) -> i64 {
+    rt::variety_seed(salt as u64, local_day.max(0) as u64, hour.rem_euclid(24) as u8) as i64
+}
+
+/// The catalogue indices the Qobuz pull should be seeded from, best first: a
+/// seeded draw weighted by recency and by how near the play's hour is to
+/// `now_hour`. See `resonance_taste::upstream_seed_order`.
+#[uniffi::export]
+pub fn upstream_seed_order(history: Vec<PlayEvent>, now_hour: Option<i32>, seed: i64) -> Vec<i32> {
+    let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
+    rt::upstream_seed_order(&history, to_hour(now_hour), seed as u64)
+        .into_iter()
+        .map(|t| t as i32)
+        .collect()
 }
 
 #[uniffi::export]

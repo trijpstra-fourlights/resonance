@@ -27,6 +27,8 @@ import com.resonance.music.taste.ffi.radioSeedPlan as ffiRadioSeedPlan
 import com.resonance.music.taste.ffi.seedTrackIds as ffiSeedTrackIds
 import com.resonance.music.taste.ffi.suggestionWindow as ffiSuggestionWindow
 import com.resonance.music.taste.ffi.timeOfDayFactor as ffiTimeOfDayFactor
+import com.resonance.music.taste.ffi.upstreamSeedOrder as ffiUpstreamSeedOrder
+import com.resonance.music.taste.ffi.varietySeed as ffiVarietySeed
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -324,6 +326,24 @@ fun localHourOf(epochMs: Long, zone: TimeZone = TimeZone.getDefault()): Int =
  *  each ranking (`Engine.setNowHour`), so the taste list leans towards what the
  *  person plays around this hour. The engine itself has no clock. */
 fun currentLocalHour(): Int = localHourOf(System.currentTimeMillis())
+
+/** The local day number (days since the epoch, in [zone]) of an instant. */
+fun localDayOf(epochMs: Long, zone: TimeZone = TimeZone.getDefault()): Long =
+    Math.floorDiv(epochMs + zone.getOffset(epochMs), 86_400_000L)
+
+/** The variety seed of a batch (report of 2026-12-20: "de suggestions zijn elke
+ *  keer hetzelfde"): the [salt] the repository rolls at start-up and on a new
+ *  batch, mixed with the local day and the part of the day (night, morning,
+ *  afternoon, evening). It holds while the part of the day does, so re-ranking
+ *  after each play does not churn the page, and moves when it changes. */
+fun varietySeed(salt: Long, epochMs: Long = System.currentTimeMillis()): Long =
+    ffiVarietySeed(salt, localDayOf(epochMs), localHourOf(epochMs))
+
+/** The song ids the Qobuz pull should be seeded from, best first: a seeded,
+ *  weighted draw over the history that leans on recent plays and on plays made
+ *  around [nowHour], so each pull asks Qobuz about a different slice. */
+fun upstreamSeedOrder(history: List<PlayEvent>, seed: Long, nowHour: Int? = currentLocalHour()): List<Int> =
+    ffiUpstreamSeedOrder(history.map { it.toFfi() }, nowHour, seed)
 
 /** `Lw27;->a`: round(100·exp(−age/decay))·e + round(100·min(1,launches/5))·f
  *  + round(100·min(1,plays/30))·g, as the shared engine computes it. */
@@ -668,7 +688,9 @@ fun artistOutsideListening(profile: TasteProfile, artistId: Int): Boolean =
  *  passes `{ null }` to leave the clock out. */
 class Recommender(
     val cat: Catalog,
-    private val nowHour: () -> Int? = { currentLocalHour() }
+    private val nowHour: () -> Int? = { currentLocalHour() },
+    /** The variety seed (see [varietySeed]); 0 keeps the old, fixed ranking. */
+    seed: Long = 0L
 ) {
     private val engine: FfiEngine
     private val map: EngineCatalog
@@ -677,6 +699,7 @@ class Recommender(
         val (e, m) = engineFor(cat)
         engine = e
         map = m
+        engine.setVarietySeed(seed)
     }
 
     /** Every release the catalogue carries, grouped the way the screens do. */

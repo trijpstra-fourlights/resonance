@@ -897,6 +897,33 @@
         ]
       },
       "note": "The person's report of 2026-12-15 (Dutch, translated): \"I'd also like to use the iPod-style picker there (and improve it as such; its UX is not very good at the moment).\" A dashboard cannot draw a wheel, so the car gets the dial's releases (repo.albumShelf(), the top ALBUM_DIAL_SIZE) as a playable grid (EXTRAS_KEY_CONTENT_STYLE_PLAYABLE = GRID_ITEM) in PlaybackService: QUICK_PICK, PICK_PREFIX, pickItem, pickTracks. The line under each title carries a displayTitle, because Media3 1.4.1's legacy conversion (LegacyConversions.convertToMediaDescriptionCompat) drops the subtitle of an item without one; that also brings back the folder lines and the For You reasons the car never showed. The root honours EXTRAS_KEY_ROOT_CHILDREN_LIMIT with a More tab (ROOT_TABS_PREFIX / MORE_PREFIX). A press that resolves to no tracks fails with NothingToPlay, which Media3 answers by leaving the player as it was. The car is told to redraw the Quick pick when the shelf is ranked anew (Repository.addAlbumShelfListener) and what its sleeves show changed: the releases, the first reason under one, or a cover (compared as album key, first reason and cover since the verifier's finding of 2026-12-15; the keys alone missed a new why); when the dial goes from empty to filled or back, every root handed out and any More folder holding the Quick pick are told too. Not carried by the desktop: it has no dashboard to answer; its own Quick pick view is the dial itself."
+    },
+    {
+      "id": "suggestion-variety",
+      "name": "Suggestions vary: a seed per batch and per part of the day, and Qobuz itself as the source",
+      "plain": "Two batches are no longer the same batch. Each batch is ranked with a variety seed: a salt rolled at start-up and by \"new batch\", mixed with the day and the part of the day (night, morning, afternoon, evening). Candidates that fit about equally well change places; a poor fit is never lifted over a strong one, and the page on screen does not churn after every play. \"New batch\" on both copies builds other records from the same taste as a new page. The pull from Qobuz (album/suggest and artist radio) asks about a fresh, weighted draw of the person's records each time, leaning on recent plays and on plays made around this hour, instead of the same twenty newest. On the phone the pull now runs by itself on start-up when the kept one is missing or older than six hours, adds up over pulls instead of replacing the last, and is kept across restarts.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-20; the version is raised by the next release PR)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "fn new_batch",
+          "fn variety_seed",
+          "upstream_seed_order",
+          "fn fresh_salt"
+        ],
+        "phone": [
+          "fun newBatch(",
+          "New batch",
+          "fun varietySeed(",
+          "fun upstreamSeedOrder(",
+          "fun restoreUpstream(",
+          "fun discoverInBackground("
+        ]
+      },
+      "note": "The person's report of 2026-12-20 (Dutch): \"de suggestions zijn elke keer hetzelfde; er moet een seed inzitten en misschien ook wel moment van de dag; daarnaast lijkt het erop alsof alles nog steeds vooral \\\"eigen account\\\" gebruikt als data, en niet qobuz \\\"full\\\"\". The engine was a pure function of catalogue and history. taste/src/variety.rs adds variety_seed, variety_jitter (VARIETY_JITTER = 0.30, a seed of 0 is no nudge, so the tests and the golden fixture keep the old ranking) and upstream_seed_order (Efraimidis-Spirakis weighted draw; weight recency x time_of_day_factor, library-seed rows x0.25). The phone pulled from Qobuz only on a button press and forgot the pull on restart, so its catalogue was mostly the account's own library; Repository.restoreUpstream, Store.saveUpstream and AppModel.discoverInBackground fix that (UPSTREAM_KEPT = 1500, UPSTREAM_PULL_CAP = 240, UPSTREAM_ALBUMS_EXPANDED = 8, UPSTREAM_STALE_MS = 6 h). Under --fixture the desktop keeps the seed at 0, so its screenshots are unchanged."
     }
   ]
 }
