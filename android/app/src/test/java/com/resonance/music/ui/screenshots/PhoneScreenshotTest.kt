@@ -3,6 +3,7 @@ package com.resonance.music.ui.screenshots
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -237,6 +238,16 @@ class PhoneScreenshotTest {
     fun albumDetail() {
         show(route = Route.Album(sampleAlbum().first().albumKey))
         compose.shoot("08_album")
+    }
+
+    /** A release's page with one of its tracks' row menu open, pressed open
+     *  from the row's own ⋮ button as a thumb would. */
+    @Test
+    fun albumDetailRowMenu() {
+        show(route = Route.Album(sampleAlbum().first().albumKey))
+        compose.onAllNodes(hasContentDescription("More options")).onFirst().performClick()
+        compose.waitForIdle()
+        compose.shoot("08_album_row_menu")
     }
 
     @Test
