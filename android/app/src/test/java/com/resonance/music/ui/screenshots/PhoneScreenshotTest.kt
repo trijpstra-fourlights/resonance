@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -230,6 +231,20 @@ class PhoneScreenshotTest {
         } finally {
             TimeZone.setDefault(zone)
         }
+    }
+
+    /**
+     * Settings with a template's "Delete" pressed: its "Delete template?"
+     * question open over the Templates card, asked before anything is removed
+     * (as "Clear play queue" asks, `11_queue_clear_ask`). The template asked
+     * about is the sample's second starter, not the one in use.
+     */
+    @Test
+    fun settingsTemplateDeleteQuestion() {
+        ScreenshotHarness.holdUpdaterChecks(app)
+        show(route = Route.Settings)
+        compose.onNodeWithContentDescription("Delete template Adventurous").performClick()
+        compose.shootScreen("07_settings_template_delete_ask")
     }
 
     // ── Detail pages ─────────────────────────────────────────────────────────
