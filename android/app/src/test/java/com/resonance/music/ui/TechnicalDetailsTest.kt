@@ -339,6 +339,29 @@ class TechnicalDetailsTest {
         ) { PlayerScreen(model, onBack = {}, onOpenQueue = {}) }
     }
 
+    /** The Library's own sample-library note said nearly what the banner above
+     *  every tab says (UX audit of 2026-12-21); it stays, word for word, behind
+     *  the screen's "Details", and the screen's "Sign in" stays on screen. */
+    @Test
+    fun libraryKeepsItsSampleNoteBehindDetails() {
+        val model = model()
+        checkScreen(
+            scrolls = true,
+            cases = listOf(
+                Case(
+                    "Your library", "sample library",
+                    listOf(
+                        technical(
+                            "This is a small sample library so the app is usable before signing in. " +
+                                "Your own saved music replaces it on the Account tab."
+                        )
+                    )
+                )
+            )
+        ) { LibraryScreen(model, onOpenArtist = {}, onOpenAlbum = {}) }
+        compose.onNodeWithText("Sign in").assertIsDisplayed()
+    }
+
     @Test
     fun settingsKeepsItsRatingNoteBehindDetails() {
         val model = model()
