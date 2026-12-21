@@ -944,6 +944,22 @@
         ]
       },
       "note": "The person's request of 2026-12-20: \"i want to be able to add the playing song to my qobuz library\". Saving was already possible from a row's menu (favorite/create, favorite/delete); this puts the same call next to what is playing. The phone remembers changes made in this run by Qobuz track id until the next library sync, so a track started from a search hit can be saved too. The desktop bar's old \"saved\" mark became the Save/Saved button, so the information it gave stays."
+    },
+    {
+      "id": "sound-output-choice",
+      "name": "The sound output can be chosen in Settings",
+      "plain": "Settings has a Sound output list: Automatic, which plays through the sound server (PipeWire, then PulseAudio) when the computer has one and otherwise through the system's default output, or any output the computer lists. The choice is saved, a track that is playing moves over and carries on where it was, and a chosen output that is not connected right now is said plainly while the automatic choice plays. `--audio-check` names the output it opened.",
+      "since": "1.32.0 (built on 1.31.0 on 2026-12-21; the version is raised by the next release PR)",
+      "carried_by": [
+        "desktop"
+      ],
+      "markers": {
+        "desktop": [
+          "fn sound_output_section(",
+          "const SOUND_SERVERS"
+        ]
+      },
+      "note": "The person's report of 2026-12-21 (Dutch, translated): \"sound output on linux v3 not working anymore\", and then \"in my opinion this should just be settable in the settings\". On that Fedora computer ALSA's default was the bare first card, a USB microphone with a headphone jack, so the music went there and never reached PipeWire. Not carried by the phone: Android routes the sound to the speaker, headphones or car by itself."
     }
   ]
 }

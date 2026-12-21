@@ -64,6 +64,14 @@ pub struct Settings {
     /// is used rather than a catalogue index so it survives a rebuilt catalogue.
     #[serde(default)]
     pub waved_away: Vec<String>,
+    /// The sound output chosen in Settings, as the operating system's own id
+    /// for it (cpal's `DeviceId`, e.g. `alsa:pipewire`), or empty for the
+    /// automatic choice (`audio::open_output`). Kept here rather than in a
+    /// template: it belongs to this computer, not to a way of listening, so it
+    /// does not travel in a shared template file. The person's ask of
+    /// 2026-12-21: "this should just be settable in the settings".
+    #[serde(default)]
+    pub audio_output: String,
 }
 
 /// The templates a fresh copy starts with, so "switch between a few and try
@@ -122,6 +130,7 @@ impl Default for Settings {
             active: "Balanced".to_string(),
             templates: starter_templates(),
             waved_away: Vec::new(),
+            audio_output: String::new(),
         }
     }
 }
@@ -356,6 +365,24 @@ mod tests {
 
     /// The two settings the person asked for by name begin in the sensible
     /// place: EPs off (the shelf is albums), new discoveries as whole releases on.
+    /// The sound output starts on the automatic choice, and a settings file
+    /// written before the choice existed still reads (and keeps its other
+    /// settings) with the automatic choice filled in.
+    #[test]
+    fn the_sound_output_starts_automatic_and_old_files_still_read() {
+        assert_eq!(Settings::default().audio_output, "");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("audio_output");
+        old["active"] = serde_json::json!("Comfortable");
+        let back: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(back.audio_output, "");
+        assert_eq!(back.active, "Comfortable");
+        let mut chosen = Settings::default();
+        chosen.audio_output = "alsa:pipewire".to_string();
+        let text = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap().audio_output, "alsa:pipewire");
+    }
+
     #[test]
     fn the_defaults_are_albums_only_and_whole_release_discoveries() {
         let s = Settings::default();
