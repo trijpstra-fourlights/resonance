@@ -402,17 +402,77 @@ fn no_output_reason(last: &str, saw_real_device: bool, saw_discarding: bool) -> 
     }
 }
 
-/// Get an output device the app can actually play through.
+/// The sound servers, in the order they are tried before anything else: the
+/// ALSA plug-in names (`pipewire` from pipewire-alsa / alsa-plugins-pipewire,
+/// `pulse` from alsa-plugins-pulseaudio).
 ///
-/// First rodio's own attempt — the OS default, then its own fallbacks. If that
+/// Why first: ALSA's `default` is not always the sound server. On the person's
+/// Fedora computer (2026-12-21) it was the bare first card, a USB microphone
+/// with a headphone jack, so `--audio-check` said "open" and the music went to
+/// a socket nobody listens on, while PipeWire never saw a stream. The sound
+/// server is the one place that knows which speakers the person picked, so the
+/// app goes through it whenever the computer has one.
+const SOUND_SERVERS: [&str; 2] = ["pipewire", "pulse"];
+
+/// The positions, in `drivers` (each listed output's ALSA name, as its
+/// description reports it), of the sound servers this computer offers, in
+/// `SOUND_SERVERS` order. Empty when there is none: the walk below then runs
+/// exactly as before.
+fn sound_servers_first(drivers: &[Option<String>]) -> Vec<usize> {
+    SOUND_SERVERS
+        .iter()
+        .filter_map(|server| {
+            drivers
+                .iter()
+                .position(|d| d.as_deref() == Some(*server))
+        })
+        .collect()
+}
+
+/// The `--audio-check` line for an output that opened, naming which one.
+fn opened_line(label: &str, rate: u32, channels: u16, format: &str) -> String {
+    format!("audio output: open — {label}, {rate} Hz, {channels} channel(s), {format}")
+}
+
+/// Try the sound servers first (see `SOUND_SERVERS`): their own default
+/// configuration, as rodio opens any device, and nothing else.
+fn open_sound_server() -> Option<(MixerDeviceSink, String)> {
+    let devices: Vec<rodio::Device> = cpal::default_host().output_devices().ok()?.collect();
+    let drivers: Vec<Option<String>> = devices
+        .iter()
+        .map(|d| d.description().ok().and_then(|d| d.driver().map(|s| s.to_string())))
+        .collect();
+    for i in sound_servers_first(&drivers) {
+        let device = devices[i].clone();
+        let label = device_label(&device);
+        if let Ok(sink) = DeviceSinkBuilder::from_device(device).and_then(|b| b.open_stream()) {
+            return Some((sink, label));
+        }
+    }
+    None
+}
+
+/// Get an output device the app can actually play through.
+fn open_output() -> Result<MixerDeviceSink, String> {
+    open_output_named().map(|(sink, _)| sink)
+}
+
+/// Get an output device the app can actually play through, and its name.
+///
+/// A sound server comes first, when the computer has one (see
+/// `SOUND_SERVERS`). Then
+/// rodio's own attempt — the OS default, then its own fallbacks. If that
 /// finds nothing, a second pass over every output the OS offers, trying each
 /// device's *own* preferred configurations instead of the single default
 /// configuration rodio insists on. That is what turns "the default output is a
 /// server that is not up yet" from a dead end into a detour past it to a card
 /// that is really there. An output that only discards the sound is never used.
-fn open_output() -> Result<MixerDeviceSink, String> {
+fn open_output_named() -> Result<(MixerDeviceSink, String), String> {
+    if let Some(found) = open_sound_server() {
+        return Ok(found);
+    }
     let default_err = match DeviceSinkBuilder::open_default_sink() {
-        Ok(sink) => return Ok(sink),
+        Ok(sink) => return Ok((sink, "the system's default output [default]".to_string())),
         Err(e) => e.to_string(),
     };
 
@@ -447,7 +507,7 @@ fn open_output() -> Result<MixerDeviceSink, String> {
                 .with_supported_config(&cfg)
                 .open_stream()
             {
-                Ok(sink) => return Ok(sink),
+                Ok(sink) => return Ok((sink, label)),
                 Err(e) => last = format!("{label}: {e}"),
             }
         }
@@ -572,16 +632,17 @@ pub fn check_outputs() -> String {
         }
         Err(e) => out.push_str(&format!("  the outputs could not be listed: {e}\n")),
     }
-    match open_output() {
-        Ok(mut sink) => {
+    match open_output_named() {
+        Ok((mut sink, label)) => {
             sink.log_on_drop(false);
             let c = sink.config();
-            out.push_str(&format!(
-                "audio output: open — {} Hz, {} channel(s), {:?}\n",
+            out.push_str(&opened_line(
+                &label,
                 c.sample_rate().get(),
                 c.channel_count().get(),
-                c.sample_format()
+                &format!("{:?}", c.sample_format()),
             ));
+            out.push('\n');
         }
         Err(e) => out.push_str(&format!("audio output: none this app can use — {e}\n")),
     }
@@ -1288,6 +1349,37 @@ mod tests {
     /// Every copy asks Qobuz for the same qualities in the same order, so a
     /// track the phone can play cannot be one the desktop refuses (and the other
     /// way round). The order itself lives in `qobuz::stream_format_ladder`.
+    /// The person's report of 2026-12-21: no sound on Linux, while
+    /// `--audio-check` said "audio output: open — 44100 Hz". ALSA's `default`
+    /// there was the bare first card (a USB microphone), not the sound server,
+    /// and no stream reached PipeWire (`pw-dump` showed none). The sound server
+    /// is where the person's chosen speakers are, so it is tried first:
+    /// PipeWire, then PulseAudio, in the order the OS lists them otherwise.
+    #[test]
+    fn the_sound_server_is_tried_before_the_default_card() {
+        let listed = |names: &[&str]| -> Vec<Option<String>> {
+            names.iter().map(|n| Some(n.to_string())).collect()
+        };
+        assert_eq!(
+            sound_servers_first(&listed(&["null", "default", "sysdefault", "pulse", "pipewire", "hw:CARD=0,DEV=0"])),
+            vec![4, 3]
+        );
+        assert_eq!(sound_servers_first(&listed(&["default", "pulse"])), vec![1]);
+        // No server on this computer: nothing is put ahead of rodio's own walk.
+        assert!(sound_servers_first(&listed(&["null", "default", "hw:CARD=0,DEV=0"])).is_empty());
+        assert!(sound_servers_first(&[None, None]).is_empty());
+    }
+
+    /// `--audio-check` names the output the app actually opened, so "open"
+    /// can no longer hide which card the sound goes to.
+    #[test]
+    fn the_audio_check_names_the_output_it_opened() {
+        assert_eq!(
+            opened_line("PipeWire Sound Server [pipewire]", 48_000, 2, "F32"),
+            "audio output: open — PipeWire Sound Server [pipewire], 48000 Hz, 2 channel(s), F32"
+        );
+    }
+
     #[test]
     fn the_stream_walk_is_the_shared_ladder() {
         // The phone makes the same walk; the two copies must not drift.
