@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,34 @@ internal fun searchOpenLabel(kind: Kind): String? = when (kind) {
     Kind.TRACK, Kind.ALBUM -> "Open release"
     Kind.ARTIST -> "Open artist"
     Kind.PLAYLIST -> null
+}
+
+/** The outlined kind tag a result row draws, or null when the row sits under
+ *  a section header that already names its kind.
+ *
+ *  The UX audit of 2026-12-21 found every row under "TRACKS 6" also carrying
+ *  a "TRACK" tag beside its "in library" flag, which cut the titles short
+ *  ("Blue Letter (with O…"). The header says it once for the whole group, so a
+ *  row under a header of its own kind draws no tag; the Top result card
+ *  (`headerKind` null: no kind header above it) and any list that mixes kinds
+ *  without headers keep theirs. The kind is still spoken, see
+ *  [SearchKindSpoken]. */
+internal fun searchKindChip(rowKind: Kind, headerKind: Kind?): String? =
+    if (headerKind == rowKind) null else rowKind.name
+
+/** What a screen reader says for a result's kind ("Track"), where the tag
+ *  itself is not drawn because the section header says it. */
+internal fun searchKindSpoken(kind: Kind): String =
+    kind.name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** The kind of a result in words for a screen reader only, for a row whose
+ *  visible tag [searchKindChip] leaves out: it takes no room and draws
+ *  nothing, but merges into the row's own reading ("Bright Rain, in library,
+ *  Ada Larkin · Slow Light (Remixes), Track"), so a reader who lands on one
+ *  row in the middle of a section loses nothing the tag used to tell them. */
+@Composable
+internal fun SearchKindSpoken(kind: Kind) {
+    Box(Modifier.semantics { text = AnnotatedString(searchKindSpoken(kind)) })
 }
 
 /** What a result is (TRACK, ALBUM, ARTIST, EP, …), as a small outlined tag. */

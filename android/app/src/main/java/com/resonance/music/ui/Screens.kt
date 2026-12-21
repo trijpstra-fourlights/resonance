@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -103,6 +105,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -387,7 +392,11 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         contentPadding = ScreenPadding
     ) {
         item {
-            ScreenTitle("For you", count = "${picks.size}", countDescription = "${picks.size} picks")
+            ScreenTitle(
+                "For you",
+                count = forYouCountLabel(picks.size),
+                countDescription = forYouCountDescription(picks.size)
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 "Picked from your own plays across genre, artist, label and era — then re-ranked for " +
@@ -1027,32 +1036,32 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 searchSection(
                     "Tracks", Kind.TRACK, page.tracks.take(if (show == null) 5 else Int.MAX_VALUE),
                     page.tracks.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.ALBUM) {
                 searchSection(
                     "Albums", Kind.ALBUM, page.albums.take(if (show == null) 8 else Int.MAX_VALUE),
                     page.albums.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.ARTIST) {
                 searchSection(
                     "Artists", Kind.ARTIST, page.artists.take(if (show == null) 6 else Int.MAX_VALUE),
                     page.artists.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.PLAYLIST) {
                 searchSection(
                     "Playlists", Kind.PLAYLIST, page.playlists.take(if (show == null) 6 else Int.MAX_VALUE),
                     page.playlists.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (page.stories.isNotEmpty()) {
@@ -1086,7 +1095,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
     total: Int,
     capped: Boolean,
     model: AppModel,
-    row: @Composable (com.resonance.music.search.PageRow) -> Unit
+    row: @Composable (com.resonance.music.search.PageRow, Kind) -> Unit
 ) {
     if (rows.isEmpty()) return
     item(key = "header-$kind") {
@@ -1101,7 +1110,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
             }
         }
     }
-    items(rows.size) { i -> row(rows[i]) }
+    // each row is told the header it sits under, so it need not say its kind again
+    items(rows.size) { i -> row(rows[i], kind) }
 }
 
 @Composable
@@ -1152,7 +1162,8 @@ private fun TopResultCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SearchKindBadge(row.kind.name)
+                    // no kind header above the Top result: it keeps its tag
+                    searchKindChip(row.kind, headerKind = null)?.let { SearchKindBadge(it) }
                     if (row.inLibrary) SearchTag("in library")
                     if (row.hires) SearchTag("Hi-Res")
                 }
@@ -1165,6 +1176,7 @@ private fun TopResultCard(
 private fun ResultRow(
     model: AppModel,
     row: com.resonance.music.search.PageRow,
+    headerKind: Kind?,
     onOpenAlbum: (Int) -> Unit,
     onOpenArtist: (Int) -> Unit
 ) {
@@ -1222,7 +1234,10 @@ private fun ResultRow(
         } else {
             Spacer(Modifier.width(8.dp))
         }
-        SearchKindBadge(row.kind.name)
+        // The kind tag only where no header above says it (see searchKindChip);
+        // otherwise the kind is spoken, not drawn, and the title gets the room.
+        val chip = searchKindChip(row.kind, headerKind)
+        if (chip != null) SearchKindBadge(chip) else SearchKindSpoken(row.kind)
     }
 }
 
@@ -1302,11 +1317,18 @@ fun LibraryScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (In
                 }
             }
             if (model.repo.demo) {
-                Spacer(Modifier.height(Spacing.block))
-                SampleLibraryNote(
-                    "This is a small sample library so the app is usable before signing in. " +
-                        "Your own saved music replaces it on the Account tab."
-                )
+                // the banner above every tab already says this is a sample
+                // library and offers the sign-in, so the screen's own note
+                // waits behind "Details" (closed when the screen opens, word
+                // for word once opened; UX audit of 2026-12-21). The "Sign in"
+                // chip above stays on screen.
+                Spacer(Modifier.height(4.dp))
+                TechnicalDetails(topic = "sample library") {
+                    SampleLibraryNote(
+                        "This is a small sample library so the app is usable before signing in. " +
+                            "Your own saved music replaces it on the Account tab."
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -1388,8 +1410,15 @@ fun LibraryScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (In
                 }
             }
 
+            // every track row carries the same row menu (⋮ and a long press) as
+            // a For you pick and a queue row, so one track can be queued or
+            // played next from here (UX audit of 2026-12-21); a tap still plays
             LibraryView.TRACKS -> items(model.repo.library.songs) { song ->
-                TrackRow(song, onClick = { model.playSong(song) })
+                TrackRow(
+                    song,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playSong(song) }
+                )
             }
         }
         val empty = when (view) {
@@ -1505,10 +1534,16 @@ fun AlbumScreen(model: AppModel, key: Int, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            // the release's own track rows carry the row menu too, so a single
+            // track of it can be played next or added to the queue (UX audit of
+            // 2026-12-21: before, only the whole release could); a tap still
+            // plays the release from that track
             items(songs) { song ->
-                TrackRow(song, onClick = {
-                    model.playList(songs, songs.indexOf(song).coerceAtLeast(0))
-                })
+                TrackRow(
+                    song,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playList(songs, songs.indexOf(song).coerceAtLeast(0)) }
+                )
             }
             if (songs.isEmpty() && !model.albumLoading) {
                 item {
@@ -1568,8 +1603,14 @@ fun ArtistScreen(model: AppModel, key: Int, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            // as on a release's page: the row menu on every track, a tap plays
             items(songs) { song ->
-                TrackRow(song, subtitle = song.album, onClick = { model.playSong(song) })
+                TrackRow(
+                    song,
+                    subtitle = song.album,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playSong(song) }
+                )
             }
             if (songs.isEmpty()) {
                 item {
@@ -1911,30 +1952,81 @@ fun PlaylistsScreen(model: AppModel) {
 
 // ── sample-library banner ────────────────────────────────────────────────────
 
+/** Test tags of the [DemoBanner] and of its open/close control. */
+const val DEMO_BANNER_TAG = "demo-banner"
+const val DEMO_BANNER_TOGGLE_TAG = "demo-banner-toggle"
+
 /** Shown above every tab while the invented demo catalogue is what the app
- *  holds. Those names are examples, not Qobuz records. */
+ *  holds. Those names are examples, not Qobuz records.
+ *
+ *  It stood at three lines (heading, then the two-line explanation) at the
+ *  top of every screen, Now playing included, and the Library added its own
+ *  amber note saying nearly the same (UX audit of 2026-12-21). It is one line
+ *  now: "Sample library · invented examples" with its chevron, which is one
+ *  button (announced "Collapsed" / "Expanded") that opens the old explanation
+ *  word for word under it, and the "Sign in" action, which stays on the line
+ *  whether the explanation is open or not. Closed whenever the app opens, like
+ *  every "Details" note ([TechnicalDetails], the person's decision of
+ *  2026-12-14); nothing of the old banner's words or its sign-in was taken
+ *  out. */
 @Composable
 fun DemoBanner(onSignIn: () -> Unit) {
-    Row(
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(
         Modifier
             .fillMaxWidth()
+            .testTag(DEMO_BANNER_TAG)
             .background(Palette.demoBanner)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 6.dp, end = 4.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Sample library",
-                color = Palette.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouchTarget)
+                    .clip(RoundedCornerShape(8.dp))
+                    .testTag(DEMO_BANNER_TOGGLE_TAG)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "Hide sample library note" else "Show sample library note"
+                    ) { expanded = !expanded }
+                    .semantics(mergeDescendants = true) {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // one text, so it reads (and is found) as the one line it is
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Palette.warning, fontWeight = FontWeight.SemiBold)) {
+                            append("Sample library")
+                        }
+                        append(" \u00b7 invented examples")
+                    },
+                    color = Palette.onDemoBanner, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = Palette.warning,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            TextButton(onClick = onSignIn, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text("Sign in", color = Palette.warning, fontSize = 12.sp)
+            }
+        }
+        if (expanded) {
             Text(
                 "These artists and records are invented examples, not Qobuz records. " +
                     "Sign in to replace them with your own music.",
-                color = Palette.onDemoBanner, fontSize = 10.sp, lineHeight = 14.sp
+                color = Palette.onDemoBanner, fontSize = 10.sp, lineHeight = 14.sp,
+                modifier = Modifier.padding(start = 8.dp, end = 10.dp, bottom = 9.dp)
             )
-        }
-        TextButton(onClick = onSignIn) {
-            Text("Sign in", color = Palette.warning, fontSize = 12.sp)
         }
     }
 }
@@ -2200,7 +2292,17 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 /** One queue row: its place, what it is, and the four things that can be done
- *  to it — jump in, up, down, out — plus its own menu. */
+ *  to it — jump in, up, down, out — plus its own menu.
+ *
+ *  The words have the first line to themselves and the buttons a line of
+ *  their own under them, at the row's end where the thumb is. With the
+ *  number, ▶, up, down, remove and ⋮ all on the words' line (as until the UX
+ *  audit of 2026-12-21), the words had about 120dp of a 393dp phone and every
+ *  "Artist — Album" line was cut ("Ada Larkin — Sl…"). Nothing went: every
+ *  button is still here, in the same order (up, down, remove, ⋮), each named
+ *  and a full [MinTouchTarget]; they stay buttons rather than a drag for the
+ *  reasons given on [QueueScreen]. A title or an artist and album too long
+ *  for the whole width wraps to a second line before it is cut. */
 @Composable
 private fun QueueRowCard(
     position: Int,
@@ -2213,47 +2315,54 @@ private fun QueueRowCard(
     onRemove: () -> Unit,
     onMenu: () -> Unit
 ) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(Palette.surface)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp)
     ) {
-        Text(
-            "%3d".format(position), color = Palette.textDim,
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace
-        )
-        Spacer(Modifier.width(6.dp))
-        if (busy) {
-            BufferingArc(18.dp)
-        } else {
-            Icon(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                null, tint = Palette.accentSoft, modifier = Modifier.size(18.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "%3d".format(position), color = Palette.textDim,
+                fontSize = 11.sp, fontFamily = FontFamily.Monospace
             )
+            Spacer(Modifier.width(6.dp))
+            if (busy) {
+                BufferingArc(18.dp)
+            } else {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    null, tint = Palette.accentSoft, modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable { onJump() }
+            ) {
+                Text(
+                    row.title, color = Palette.text, fontSize = 13.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
+                    color = if (busy) Palette.accentSoft else Palette.textDim,
+                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Column(
-            Modifier
-                .weight(1f)
-                .clickable { onJump() }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                row.title, color = Palette.text, fontSize = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
-                color = if (busy) Palette.accentSoft else Palette.textDim,
-                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
+            QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
+            QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
+            RowMenuButton(onMenu)
         }
-        QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
-        QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
-        QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
-        RowMenuButton(onMenu)
     }
 }
 
