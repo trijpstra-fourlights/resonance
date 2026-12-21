@@ -3,6 +3,7 @@ package com.resonance.music.ui
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -27,6 +28,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import com.resonance.music.play.PlaybackService
@@ -232,6 +235,36 @@ class PlayerQueueA11yTest {
         }
         for (glyph in listOf("▲", "▼", "✕", "⋯")) {
             assertEquals("glyph $glyph still drawn", 0, compose.onAllNodesWithText(glyph).fetchSemanticsNodes().size)
+        }
+    }
+
+    /** The widest [text] may be drawn where it stands, from the constraints
+     *  its own layout was given. (Read from the layout input rather than an
+     *  ellipsis: this test measures text without the native graphics the
+     *  screenshot scenes use, so the glyph widths are not the device's.) */
+    private fun roomFor(text: String): Dp {
+        // several rows can share an artist and album; every queue row is laid out alike
+        val node = compose.onAllNodesWithText(text, useUnmergedTree = true).onFirst().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return with(node.layoutInfo.density) { layouts.single().layoutInput.constraints.maxWidth.toDp() }
+    }
+
+    @Test
+    fun queueRowsGiveTheirTitleAndArtistAndAlbumTheWidth() {
+        // The UX audit of 2026-12-21: with ▶, up, down, remove and ⋮ on the
+        // same line as the words, the words had about 120dp of a 393dp phone
+        // and every "Artist — Album" line was cut ("Ada Larkin — Sl…"). The
+        // buttons now sit on a line of their own under the words, which get
+        // the row's width apart from its number and ▶.
+        compose.setContent { ResonanceTheme { QueueScreen(model, onBack = {}) } }
+        compose.waitForIdle()
+
+        for (i in 1 until 4) {
+            val row = model.playback.rowAt(i)!!
+            val sub = listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — ")
+            assertTrue("title of row ${i + 1} has only ${roomFor(row.title)}", roomFor(row.title) >= 240.dp)
+            assertTrue("artist and album of row ${i + 1} have only ${roomFor(sub)}", roomFor(sub) >= 240.dp)
         }
     }
 
