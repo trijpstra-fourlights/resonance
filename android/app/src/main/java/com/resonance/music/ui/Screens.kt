@@ -1027,32 +1027,32 @@ fun SearchScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 searchSection(
                     "Tracks", Kind.TRACK, page.tracks.take(if (show == null) 5 else Int.MAX_VALUE),
                     page.tracks.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.ALBUM) {
                 searchSection(
                     "Albums", Kind.ALBUM, page.albums.take(if (show == null) 8 else Int.MAX_VALUE),
                     page.albums.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.ARTIST) {
                 searchSection(
                     "Artists", Kind.ARTIST, page.artists.take(if (show == null) 6 else Int.MAX_VALUE),
                     page.artists.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (show == null || show == Kind.PLAYLIST) {
                 searchSection(
                     "Playlists", Kind.PLAYLIST, page.playlists.take(if (show == null) 6 else Int.MAX_VALUE),
                     page.playlists.size, show == null, model
-                ) { row ->
-                    ResultRow(model, row, onOpenAlbum, onOpenArtist)
+                ) { row, header ->
+                    ResultRow(model, row, header, onOpenAlbum, onOpenArtist)
                 }
             }
             if (page.stories.isNotEmpty()) {
@@ -1086,7 +1086,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
     total: Int,
     capped: Boolean,
     model: AppModel,
-    row: @Composable (com.resonance.music.search.PageRow) -> Unit
+    row: @Composable (com.resonance.music.search.PageRow, Kind) -> Unit
 ) {
     if (rows.isEmpty()) return
     item(key = "header-$kind") {
@@ -1101,7 +1101,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchSection(
             }
         }
     }
-    items(rows.size) { i -> row(rows[i]) }
+    // each row is told the header it sits under, so it need not say its kind again
+    items(rows.size) { i -> row(rows[i], kind) }
 }
 
 @Composable
@@ -1152,7 +1153,8 @@ private fun TopResultCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SearchKindBadge(row.kind.name)
+                    // no kind header above the Top result: it keeps its tag
+                    searchKindChip(row.kind, headerKind = null)?.let { SearchKindBadge(it) }
                     if (row.inLibrary) SearchTag("in library")
                     if (row.hires) SearchTag("Hi-Res")
                 }
@@ -1165,6 +1167,7 @@ private fun TopResultCard(
 private fun ResultRow(
     model: AppModel,
     row: com.resonance.music.search.PageRow,
+    headerKind: Kind?,
     onOpenAlbum: (Int) -> Unit,
     onOpenArtist: (Int) -> Unit
 ) {
@@ -1222,7 +1225,10 @@ private fun ResultRow(
         } else {
             Spacer(Modifier.width(8.dp))
         }
-        SearchKindBadge(row.kind.name)
+        // The kind tag only where no header above says it (see searchKindChip);
+        // otherwise the kind is spoken, not drawn, and the title gets the room.
+        val chip = searchKindChip(row.kind, headerKind)
+        if (chip != null) SearchKindBadge(chip) else SearchKindSpoken(row.kind)
     }
 }
 
@@ -2200,7 +2206,17 @@ fun QueueScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 /** One queue row: its place, what it is, and the four things that can be done
- *  to it — jump in, up, down, out — plus its own menu. */
+ *  to it — jump in, up, down, out — plus its own menu.
+ *
+ *  The words have the first line to themselves and the buttons a line of
+ *  their own under them, at the row's end where the thumb is. With the
+ *  number, ▶, up, down, remove and ⋮ all on the words' line (as until the UX
+ *  audit of 2026-12-21), the words had about 120dp of a 393dp phone and every
+ *  "Artist — Album" line was cut ("Ada Larkin — Sl…"). Nothing went: every
+ *  button is still here, in the same order (up, down, remove, ⋮), each named
+ *  and a full [MinTouchTarget]; they stay buttons rather than a drag for the
+ *  reasons given on [QueueScreen]. A title or an artist and album too long
+ *  for the whole width wraps to a second line before it is cut. */
 @Composable
 private fun QueueRowCard(
     position: Int,
@@ -2213,47 +2229,54 @@ private fun QueueRowCard(
     onRemove: () -> Unit,
     onMenu: () -> Unit
 ) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(Palette.surface)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp)
     ) {
-        Text(
-            "%3d".format(position), color = Palette.textDim,
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace
-        )
-        Spacer(Modifier.width(6.dp))
-        if (busy) {
-            BufferingArc(18.dp)
-        } else {
-            Icon(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                null, tint = Palette.accentSoft, modifier = Modifier.size(18.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "%3d".format(position), color = Palette.textDim,
+                fontSize = 11.sp, fontFamily = FontFamily.Monospace
             )
+            Spacer(Modifier.width(6.dp))
+            if (busy) {
+                BufferingArc(18.dp)
+            } else {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    null, tint = Palette.accentSoft, modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable { onJump() }
+            ) {
+                Text(
+                    row.title, color = Palette.text, fontSize = 13.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
+                    color = if (busy) Palette.accentSoft else Palette.textDim,
+                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Column(
-            Modifier
-                .weight(1f)
-                .clickable { onJump() }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                row.title, color = Palette.text, fontSize = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                listOf(row.artist, row.album).filter { it.isNotBlank() }.joinToString(" — "),
-                color = if (busy) Palette.accentSoft else Palette.textDim,
-                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
+            QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
+            QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
+            RowMenuButton(onMenu)
         }
-        QueueRowButton(Icons.Filled.KeyboardArrowUp, "Move up", onUp)
-        QueueRowButton(Icons.Filled.KeyboardArrowDown, "Move down", onDown)
-        QueueRowButton(Icons.Filled.Close, "Remove from queue", onRemove)
-        RowMenuButton(onMenu)
     }
 }
 

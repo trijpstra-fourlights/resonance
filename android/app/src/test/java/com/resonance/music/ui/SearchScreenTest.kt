@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -146,6 +147,33 @@ class SearchScreenTest {
         compose.onNode(hasClickAction() and hasText("Bright Rain"))
             .assertHeightIsAtLeast(56.dp)
             .assert(clickLabel("Open release"))
+    }
+
+    @Test
+    fun theKindTagIsDrawnOnlyWhereNoHeaderNamesTheKind() {
+        // a row under a header of its own kind: the header says it
+        assertNull(searchKindChip(Kind.TRACK, headerKind = Kind.TRACK))
+        assertNull(searchKindChip(Kind.ARTIST, headerKind = Kind.ARTIST))
+        // the Top result card, or a list that mixes kinds without headers
+        assertEquals("ARTIST", searchKindChip(Kind.ARTIST, headerKind = null))
+        assertEquals("ALBUM", searchKindChip(Kind.ALBUM, headerKind = Kind.TRACK))
+        assertEquals("Track", searchKindSpoken(Kind.TRACK))
+    }
+
+    @Test
+    fun rowsUnderAKindHeaderDropTheTagButStillSayTheirKind() {
+        // The UX audit of 2026-12-21: under "TRACKS 6" every row also carried
+        // a "TRACK" tag, which cut the titles short.
+        search("Ada")
+
+        assertEquals(
+            "no TRACK tag drawn under the Tracks header", 0,
+            compose.onAllNodesWithText("TRACK", useUnmergedTree = true).fetchSemanticsNodes().size
+        )
+        // the Top result has no kind header above it: it keeps its tag
+        compose.onNodeWithText("ARTIST", useUnmergedTree = true).assertIsDisplayed()
+        // a screen reader still hears the kind on the row itself
+        compose.onNode(hasClickAction() and hasText("Bright Rain") and hasText("Track")).assertExists()
     }
 
     @Test

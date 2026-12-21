@@ -513,6 +513,34 @@ fn search_menu_target(c: &Candidate) -> MenuTarget {
     })
 }
 
+/// The kind label a search row draws at its right end ("Track", "Album", …),
+/// or `None` when the row sits under a section header of its own kind.
+///
+/// The UX audit of 2026-12-21 found every row under "TRACKS 12" also saying
+/// "Track", the same in small grey on each line; the phone's rows did the
+/// same with an outlined tag that cut their titles short. The header says it
+/// once for the group, so a row under a header of its own kind leaves it out;
+/// the top result card (`header` `None`: nothing above it names a kind) and
+/// any list that mixes kinds without headers keep it. The kind stays in what a
+/// screen reader announces for the row ([`search_row_spoken`]).
+fn search_kind_tag(row: Kind, header: Option<Kind>) -> Option<&'static str> {
+    (header != Some(row)).then(|| row.label())
+}
+
+/// What a screen reader announces for a search result row: its kind, its
+/// title, and who it is by when that is not the title itself ("Track:
+/// Lantern Frequencies, Juniper Static"). The row's click target is a bare
+/// rectangle (`clickable_row`), so without this it would have no name of its
+/// own, and the kind label [`search_kind_tag`] leaves out under a header would
+/// be lost to a listener.
+fn search_row_spoken(c: &Candidate) -> String {
+    if c.artist.is_empty() || c.artist == c.title {
+        format!("{}: {}", c.kind.label(), c.title)
+    } else {
+        format!("{}: {}, {}", c.kind.label(), c.title, c.artist)
+    }
+}
+
 /// Why the results area has no rows to show, when it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SearchEmpty {
@@ -8016,8 +8044,10 @@ impl ResonanceApp {
                 self.kind_filter = None;
             }
         });
+        // Each row is told the header it sits under, so it need not say its
+        // kind again (`search_kind_tag`).
         for (i, item) in items.iter().take(cap.min(items.len())).enumerate() {
-            self.search_result_row(ui, item, salt + i as u64, actions);
+            self.search_result_row(ui, item, Some(kind), salt + i as u64, actions);
         }
         ui.add_space(theme::GAP_L);
     }
@@ -8031,6 +8061,7 @@ impl ResonanceApp {
         &mut self,
         ui: &mut egui::Ui,
         item: &Ranked,
+        header: Option<Kind>,
         salt: u64,
         actions: &mut SearchActions,
     ) {
@@ -8098,11 +8129,14 @@ impl ResonanceApp {
                         let slot = track.then(|| reserve_row_button(ui));
                         // The kind in the secondary text colour (7:1 on the row)
                         // rather than the accent (3.7:1): it is a fact, not a link.
-                        ui.label(
-                            egui::RichText::new(c.kind.label())
-                                .size(theme::SIZE_TINY)
-                                .color(TEXT_DIM),
-                        );
+                        // Only where no header above already says it.
+                        if let Some(kind) = search_kind_tag(c.kind, header) {
+                            ui.label(
+                                egui::RichText::new(kind)
+                                    .size(theme::SIZE_TINY)
+                                    .color(TEXT_DIM),
+                            );
+                        }
                         slot
                     })
                     .inner;
@@ -8116,6 +8150,9 @@ impl ResonanceApp {
         let resp = row
             .response
             .on_hover_text_at_pointer("Click to open · right-click or hold for its menu");
+        // The row's name for a screen reader, kind first (see `search_row_spoken`).
+        let spoken = search_row_spoken(c);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
         // The ▶ and the ⋮ go in after the row's click target, so they get
         // their own clicks.
         let (play_slot, menu_slot) = row.inner;
@@ -12170,6 +12207,39 @@ impl ResonanceApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The UX audit of 2026-12-21: under "TRACKS 12" every search row also
+    /// said "Track" at its right end. A row under a header of its own kind
+    /// draws no kind label; the top result (no kind header above it) and any
+    /// list that mixes kinds without a header keep theirs.
+    #[test]
+    fn a_search_row_names_its_kind_only_where_no_header_does() {
+        for kind in [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist] {
+            assert_eq!(search_kind_tag(kind, Some(kind)), None, "{kind:?} under its own header");
+            assert_eq!(search_kind_tag(kind, None), Some(kind.label()), "{kind:?} with no header");
+        }
+        assert_eq!(search_kind_tag(Kind::Album, Some(Kind::Track)), Some("Album"));
+    }
+
+    /// The kind a row no longer draws is still in what a screen reader
+    /// announces for the row.
+    #[test]
+    fn a_search_row_still_says_its_kind_to_a_screen_reader() {
+        let c = Candidate {
+            kind: Kind::Track,
+            title: "Lantern Frequencies".into(),
+            artist: "Juniper Static".into(),
+            ..Default::default()
+        };
+        assert_eq!(search_row_spoken(&c), "Track: Lantern Frequencies, Juniper Static");
+        let a = Candidate {
+            kind: Kind::Artist,
+            title: "Juniper Static".into(),
+            artist: "Juniper Static".into(),
+            ..Default::default()
+        };
+        assert_eq!(search_row_spoken(&a), "Artist: Juniper Static");
+    }
 
     /// A sign-in from a pasted address that could not keep its session is a
     /// partial failure, coloured like the same outcome of the browser and
