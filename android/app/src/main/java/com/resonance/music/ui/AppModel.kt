@@ -556,7 +556,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         when (target) {
             is MenuTarget.Queued -> playback.jumpTo(target.index)
             is MenuTarget.Track -> {
-                val song = repo.catalog.songs.getOrNull(target.key) ?: return
+                val song = trackFor(target) ?: return
                 if (repo.suggestions.any { it.songId == song.id }) playSuggestions(song.qid)
                 else playSong(song)
             }
@@ -596,7 +596,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun menuSeeRelease(target: MenuTarget) {
         closeMenu()
         val key = when (target) {
-            is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.albumKey
+            is MenuTarget.Track -> trackFor(target)?.albumKey
             is MenuTarget.Album -> target.key
             is MenuTarget.Artist -> repo.catalog.songs.firstOrNull { it.artistKey == target.key }?.albumKey
             is MenuTarget.Queued -> queuedSong(target.index)?.albumKey
@@ -608,7 +608,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun menuGoArtist(target: MenuTarget) {
         closeMenu()
         val key = when (target) {
-            is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.artistKey
+            is MenuTarget.Track -> trackFor(target)?.artistKey
             is MenuTarget.Album -> repo.catalog.songs.firstOrNull { it.albumKey == target.key }?.artistKey
             is MenuTarget.Artist -> target.key
             is MenuTarget.Queued -> queuedSong(target.index)?.artistKey
@@ -671,8 +671,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The record a track row's menu is about. Read from the session catalogue
+     * (`Repository.merged`), the one the release and artist pages list their
+     * rows from and `playSongById` resolves against: a release opened in full
+     * from Qobuz files its other tracks there only, so reading `catalog` (as
+     * this did when only For you rows had a menu) left those rows' entries doing
+     * nothing. `catalog` is the first part of `merged`, id for id, so every
+     * track that resolved before resolves to the same record now.
+     */
+    private fun trackFor(target: MenuTarget.Track): Song? = repo.merged.songs.getOrNull(target.key)
+
     private fun songsFor(target: MenuTarget): List<Song> = when (target) {
-        is MenuTarget.Track -> repo.catalog.songs.getOrNull(target.key)?.let { listOf(it) } ?: emptyList()
+        is MenuTarget.Track -> trackFor(target)?.let { listOf(it) } ?: emptyList()
         is MenuTarget.Album -> repo.albumSongsOrdered(target.key)
         is MenuTarget.Artist -> artistSongs(target.key)
         is MenuTarget.Queued -> queuedSong(target.index)?.let { listOf(it) } ?: emptyList()

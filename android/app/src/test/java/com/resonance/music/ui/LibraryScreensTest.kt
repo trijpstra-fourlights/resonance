@@ -15,17 +15,27 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.resonance.music.data.Repository
+import com.resonance.music.model.Catalog
+import com.resonance.music.model.Song
 import com.resonance.music.net.RemotePlaylist
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.ui.screenshots.ScreenshotHarness
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -94,6 +104,46 @@ class LibraryScreensTest {
         assertNotNull("the press reached the model (the sample library answers with a notice)", model.notice)
     }
 
+    /**
+     * The track rows of a release's page, an artist's page and the library's
+     * Tracks view carry the same row menu as a For you pick and a queue row
+     * (UX audit of 2026-12-21: a single track could not be queued from a
+     * release's page): a thumb-sized "More options" button on every row, and a
+     * long press on the row itself, both opening that track's menu. A plain
+     * tap on the row still plays, and opens no menu.
+     */
+    private fun assertTrackRowsCarryTheRowMenu(songs: List<Song>) {
+        check(songs.size > 1) { "the scene needs at least two tracks" }
+        val first = songs[0]
+        val second = songs[1]
+
+        // a lazy list composes only the rows that fit, so the count is of those
+        val buttons = compose.onAllNodesWithContentDescription("More options")
+        val rows = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+            .fetchSemanticsNodes().size
+        check(rows > 1) { "at least two track rows are showing, each with a long press" }
+        assertEquals("one menu button per track row", rows, buttons.fetchSemanticsNodes().size)
+        buttons.onFirst()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(RowMenu(MenuTarget.Track(first.id), first.title), model.menu)
+
+        compose.runOnUiThread { model.closeMenu() }
+        val secondRow = hasText(second.title) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+        compose.onAllNodes(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .onFirst().performScrollToNode(secondRow)
+        compose.onNode(secondRow).performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertEquals(RowMenu(MenuTarget.Track(second.id), second.title), model.menu)
+
+        compose.runOnUiThread { model.closeMenu(); model.notice = null }
+        compose.onNode(secondRow).performClick()
+        assertAPlayWasAsked()
+        assertNull("a tap plays; it opens no menu", model.menu)
+    }
+
     // ── a release's page ─────────────────────────────────────────────────────
 
     @Test
@@ -124,6 +174,47 @@ class LibraryScreensTest {
         assertAPlayWasAsked()
     }
 
+    @Test
+    fun aReleasesTrackRowsOpenTheirMenuFromAButtonAndALongPress() {
+        val key = sampleAlbumKey()
+        show { AlbumScreen(model, key, onBack = {}) }
+        assertTrackRowsCarryTheRowMenu(model.albumSongs(key))
+    }
+
+    /** A release opened in full from Qobuz files its other tracks into the
+     *  session catalogue only (`Repository.merged`, not `catalog`), and the
+     *  release's page lists them from there: the menu of such a row must reach
+     *  the same record, or its entries would quietly do nothing. */
+    @Test
+    fun theMenuOfATrackOnlyTheSessionCatalogueHoldsStillWorks() {
+        val repo = model.repo
+        val held = repo.library.songs.first()
+        val merged = Catalog().apply {
+            addAll(repo.merged)
+            put(
+                qid = "qobuz-only-1", title = "Only Opened From Qobuz", artist = "Session Artist",
+                album = "Session Release", label = "", genre = "Jazz", year = 2020,
+                durationS = 200, plays = 0, hires = false, cover = null, inLibrary = false
+            )
+        }
+        Repository::class.java.getDeclaredField("merged").apply { isAccessible = true }
+            .set(repo, merged)
+        val extra = merged.songs.last()
+        check(extra.id >= repo.catalog.songs.size) { "the scene's track is outside the catalogue" }
+
+        compose.runOnUiThread {
+            model.route = Route.Main
+            model.openMenu(MenuTarget.Track(extra.id), extra.title)
+            model.menuSeeRelease(MenuTarget.Track(extra.id))
+        }
+        assertEquals(Route.Album(extra.albumKey), model.route)
+        compose.runOnUiThread { model.menuGoArtist(MenuTarget.Track(extra.id)) }
+        assertEquals(Route.Artist(extra.artistKey), model.route)
+        // a track the catalogue does hold still resolves as before
+        compose.runOnUiThread { model.menuSeeRelease(MenuTarget.Track(held.id)) }
+        assertEquals(Route.Album(held.albumKey), model.route)
+    }
+
     // ── an artist's page ─────────────────────────────────────────────────────
 
     @Test
@@ -147,7 +238,21 @@ class LibraryScreensTest {
         assertAPlayWasAsked()
     }
 
+    @Test
+    fun anArtistsTrackRowsOpenTheirMenuFromAButtonAndALongPress() {
+        val artist = model.repo.library.songs.groupBy { it.artistKey }.values.first { it.size > 1 }
+            .first().artistKey
+        show { ArtistScreen(model, artist, onBack = {}) }
+        assertTrackRowsCarryTheRowMenu(model.artistSongs(artist))
+    }
+
     // ── the library ──────────────────────────────────────────────────────────
+
+    @Test
+    fun libraryTrackRowsOpenTheirMenuFromAButtonAndALongPress() {
+        show { LibraryScreen(model, onOpenArtist = {}, onOpenAlbum = {}) }
+        assertTrackRowsCarryTheRowMenu(model.repo.library.songs)
+    }
 
     @Test
     fun libraryViewChipsSayWhichViewIsShowing() {

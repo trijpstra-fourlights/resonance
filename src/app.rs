@@ -761,6 +761,10 @@ pub struct ResonanceApp {
     /// The "Clear queue?" question "Clear play queue" asks before it empties
     /// the queue, and the focus keys the input hook kept from egui for it.
     pub queue_clear_ask: QueueClearAsk,
+    /// The "Delete template …?" question Settings › Templates "Delete" asks
+    /// before a template goes. It shares `queue_clear_keys` (only one question
+    /// is ever open).
+    pub template_delete_ask: TemplateDeleteAsk,
     queue_clear_keys: Vec<QueueClearKey>,
 
     pub favourites: Vec<usize>,
@@ -1050,6 +1054,7 @@ impl ResonanceApp {
             last_started_from: "discover",
             queue_status: String::new(),
             queue_clear_ask: QueueClearAsk::default(),
+            template_delete_ask: TemplateDeleteAsk::default(),
             queue_clear_keys: Vec::new(),
             favourites: Vec::new(),
             suggestions: Vec::new(),
@@ -1748,6 +1753,10 @@ impl ResonanceApp {
     fn queue_clear_question(&mut self, ctx: &egui::Context) {
         let keys = std::mem::take(&mut self.queue_clear_keys);
         if !self.queue_clear_ask.is_open() {
+            // Off the Settings screen a "Delete template …?" still open (the
+            // screen was left some other way) is put away here, so it never
+            // keeps the keys from the page.
+            self.template_delete_question(ctx, &keys);
             return;
         }
         if !queue_clear_enabled(self.queue.len(), self.queue_clear_stops_a_play()) {
@@ -1756,6 +1765,46 @@ impl ResonanceApp {
         }
         if let Some(answer) = queue_clear_dialog(ctx, self.queue.len(), &keys).answer {
             self.answer_queue_clear(answer);
+        }
+    }
+
+    /// Whether one of the window's "are you sure?" questions is open over it
+    /// ("Clear queue?" or "Delete template …?"): the keys that would act on
+    /// the page beneath are kept from it meanwhile.
+    fn question_open(&self) -> bool {
+        self.queue_clear_ask.is_open() || self.template_delete_ask.is_open()
+    }
+
+    /// Settings › Templates "Delete" was pressed on `name`: ask "Delete
+    /// template …?" first. Nothing is removed here.
+    pub fn ask_template_delete(&mut self, name: &str) {
+        self.template_delete_ask.press(name);
+    }
+
+    /// The template question was answered: its "Delete" removes the template
+    /// exactly as the button used to at once (save, and say so on the
+    /// Settings screen); Cancel leaves everything as it was.
+    pub fn answer_template_delete(&mut self, answer: QueueClearAnswer) {
+        if let Some(name) = self.template_delete_ask.answer(answer, &mut self.settings) {
+            let _ = self.settings.save();
+            self.settings_note(StatusTone::Info, format!("deleted \"{name}\""));
+        }
+    }
+
+    /// Draw the open "Delete template …?" question over the window and act on
+    /// its answer. A question about a template gone some other way, or left
+    /// open when the Settings screen was left, is put away without a word.
+    fn template_delete_question(&mut self, ctx: &egui::Context, keys: &[QueueClearKey]) {
+        let Some(name) = self.template_delete_ask.asked().map(str::to_string) else {
+            return;
+        };
+        if self.view != View::Settings || !self.settings.templates.iter().any(|t| t.name == name) {
+            self.answer_template_delete(QueueClearAnswer::Cancel);
+            return;
+        }
+        let active = self.settings.active == name;
+        if let Some(answer) = template_delete_dialog(ctx, &name, active, keys).answer {
+            self.answer_template_delete(answer);
         }
     }
 
@@ -4443,9 +4492,10 @@ impl eframe::App for ResonanceApp {
         if crate::fixture::is_active() && self.screenshot.is_some() {
             crate::fixture::pin_input(self.frame_count, raw_input);
         }
-        // While "Clear queue?" is open, Tab and the arrows move between its two
-        // buttons only, never into the page under it.
-        self.queue_clear_keys = if self.queue_clear_ask.is_open() {
+        // While "Clear queue?" (or "Delete template …?") is open, Tab and the
+        // arrows move between its two buttons only, never into the page under
+        // it.
+        self.queue_clear_keys = if self.question_open() {
             take_queue_clear_keys(raw_input)
         } else {
             Vec::new()
@@ -4488,7 +4538,7 @@ impl eframe::App for ResonanceApp {
         // ignored while another text field owns the keyboard.
         if ctx.input(|i| i.key_pressed(egui::Key::Slash))
             && !ctx.wants_keyboard_input()
-            && !self.queue_clear_ask.is_open()
+            && !self.question_open()
         {
             ctx.memory_mut(|m| m.request_focus(search_id()));
             self.view = View::Search;
@@ -4558,6 +4608,9 @@ impl eframe::App for ResonanceApp {
         // reachable and shareable with nobody signed in.
         if self.view == View::Settings {
             self.settings_screen(ctx);
+            // And "Delete template …?" over it, while it is asked.
+            let keys = std::mem::take(&mut self.queue_clear_keys);
+            self.template_delete_question(ctx, &keys);
             return;
         }
 
@@ -4580,7 +4633,7 @@ impl eframe::App for ResonanceApp {
             && shell::space_toggles_play(
                 ctx.wants_keyboard_input(),
                 ctx.memory(|m| m.focused().is_some()),
-                self.menu.is_some() || self.queue_clear_ask.is_open(),
+                self.menu.is_some() || self.question_open(),
             )
         {
             self.toggle_play();
@@ -4604,7 +4657,8 @@ impl eframe::App for ResonanceApp {
         // The open row menu last, so it is drawn over the screen that opened it
         // and can be acted on in the same frame.
         self.row_menu(ctx);
-        // And "Clear queue?" over everything, while it is asked.
+        // And "Clear queue?" (or "Delete template …?") over everything, while
+        // it is asked.
         self.queue_clear_question(ctx);
     }
 }
@@ -9138,11 +9192,48 @@ pub struct QueueClearShown {
 /// has the focus (Tab) when Enter is pressed. Tab and Shift+Tab stay on the
 /// two buttons.
 pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClearKey]) -> QueueClearShown {
-    let cancel_id = egui::Id::new("resonance-queue-clear-cancel");
-    let clear_id = egui::Id::new("resonance-queue-clear-confirm");
+    confirm_dialog(
+        ctx,
+        &ConfirmQuestion {
+            id: "resonance-queue-clear",
+            title: QUEUE_CLEAR_TITLE,
+            body: &queue_clear_body(queued),
+            confirm: QUEUE_CLEAR_CONFIRM,
+            cancel_hint: "Keep the queue as it is (Esc).",
+            confirm_hint: "Empties the queue now (player_queue_clear_positive_button = \"Clear queue\").",
+        },
+        keys,
+    )
+}
+
+/// The words of one "are you sure?" question drawn by `confirm_dialog`: its
+/// egui id prefix (`-dim`, `-card`, `-cancel` and `-confirm` are added), its
+/// title, its one-line consequence, the label of its destructive button, and
+/// the two buttons' tooltips.
+pub struct ConfirmQuestion<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub confirm: &'a str,
+    pub cancel_hint: &'a str,
+    pub confirm_hint: &'a str,
+}
+
+/// Draw an "are you sure?" question — first "Clear queue?", now also "Delete
+/// template …?" — as one card in the middle of the window over a dimmed screen
+/// that takes every click meant for the page beneath. Cancel is the default (it
+/// holds the focus when the question opens, so Enter cancels; Esc and a click
+/// on the dimmed screen cancel too); the destructive button, in the warning
+/// colour, answers `QueueClearAnswer::Clear` only when it is clicked or has the
+/// focus (Tab) when Enter is pressed. Tab and Shift+Tab stay on the two
+/// buttons. The answer type keeps the queue's names: `Clear` is "the
+/// question's destructive button", whatever it is labelled.
+pub fn confirm_dialog(ctx: &egui::Context, q: &ConfirmQuestion<'_>, keys: &[QueueClearKey]) -> QueueClearShown {
+    let cancel_id = egui::Id::new(format!("{}-cancel", q.id));
+    let clear_id = egui::Id::new(format!("{}-confirm", q.id));
     let screen = ctx.screen_rect();
 
-    let dim = egui::Area::new(egui::Id::new("resonance-queue-clear-dim"))
+    let dim = egui::Area::new(egui::Id::new(format!("{}-dim", q.id)))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .interactable(true)
@@ -9158,7 +9249,7 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
     let mut clear = egui::Rect::NOTHING;
     let mut cancel_focused = false;
     let mut clear_focused = false;
-    let card = egui::Area::new(egui::Id::new("resonance-queue-clear-card"))
+    let card = egui::Area::new(egui::Id::new(format!("{}-card", q.id)))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .constrain(true)
@@ -9169,7 +9260,7 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
                     let width = 380.0_f32.min(screen.width() - 48.0).max(200.0);
                     ui.set_width(width);
                     ui.label(
-                        egui::RichText::new(QUEUE_CLEAR_TITLE)
+                        egui::RichText::new(q.title)
                             .size(theme::SIZE_SECTION)
                             .strong()
                             .color(TEXT),
@@ -9177,7 +9268,7 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
                     ui.add_space(theme::GAP_S);
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(queue_clear_body(queued))
+                            egui::RichText::new(q.body)
                                 .size(theme::SIZE_BODY)
                                 .color(TEXT_DIM),
                         )
@@ -9189,7 +9280,7 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
                         // far right, so Tab goes Cancel, then Clear queue.
                         let gap = ui.spacing().item_spacing.x;
                         let cancel_w = 84.0_f32;
-                        let confirm_w = shell::text_width(ui, QUEUE_CLEAR_CONFIRM) + 28.0;
+                        let confirm_w = shell::text_width(ui, q.confirm) + 28.0;
                         ui.add_space((width - cancel_w - confirm_w - 2.0 * gap).max(0.0));
                         let c = ui
                             .push_id(cancel_id, |ui| {
@@ -9199,12 +9290,12 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
                                 )
                             })
                             .inner
-                            .on_hover_text("Keep the queue as it is (Esc).");
+                            .on_hover_text(q.cancel_hint);
                         let k = ui
                             .push_id(clear_id, |ui| {
                                 ui.add(
                                     egui::Button::new(
-                                        egui::RichText::new(QUEUE_CLEAR_CONFIRM).color(theme::ERROR_TEXT),
+                                        egui::RichText::new(q.confirm).color(theme::ERROR_TEXT),
                                     )
                                     .fill(egui::Color32::TRANSPARENT)
                                     .stroke(egui::Stroke::new(1.0_f32, theme::ERROR_TEXT))
@@ -9212,9 +9303,7 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
                                 )
                             })
                             .inner
-                            .on_hover_text(
-                                "Empties the queue now (player_queue_clear_positive_button = \"Clear queue\").",
-                            );
+                            .on_hover_text(q.confirm_hint);
                         if c.clicked() {
                             answer = Some(QueueClearAnswer::Cancel);
                         }
@@ -9277,6 +9366,87 @@ pub fn queue_clear_dialog(ctx: &egui::Context, queued: usize, keys: &[QueueClear
         cancel_focused,
         clear_focused,
     }
+}
+
+/// The question Settings › Templates "Delete" asks before a template goes.
+/// Until it asked, one click on "Delete" (beside "Use", in a row of three)
+/// threw a hand-made set of knobs away at once, with no undo; the person had
+/// already decided that "Clear queue" must ask first on both apps, and a
+/// template is the same kind of loss. It holds the name of the template asked
+/// about while the question is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TemplateDeleteAsk {
+    asked: Option<String>,
+}
+
+impl TemplateDeleteAsk {
+    /// "Delete" was pressed on the template `name`: the question opens. It
+    /// removes nothing.
+    pub fn press(&mut self, name: &str) {
+        self.asked = Some(name.to_string());
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.asked.is_some()
+    }
+
+    /// The template the open question is about.
+    pub fn asked(&self) -> Option<&str> {
+        self.asked.as_deref()
+    }
+
+    /// Put the question away with `answer`. Only the question's own "Delete"
+    /// (`QueueClearAnswer::Clear`) removes the template, and only one still
+    /// in `settings`; the name removed is returned, for the caller to save
+    /// the settings and say so. Cancel leaves every template as it was.
+    pub fn answer(&mut self, answer: QueueClearAnswer, settings: &mut Settings) -> Option<String> {
+        let name = self.asked.take()?;
+        if answer != QueueClearAnswer::Clear || !settings.templates.iter().any(|t| t.name == name) {
+            return None;
+        }
+        settings.remove(&name);
+        Some(name)
+    }
+}
+
+/// The template question's title: the name, in quotes, as the Settings
+/// screen's own notes quote it ("switched to \"Balanced\"").
+pub fn template_delete_title(name: &str) -> String {
+    format!("Delete template \"{name}\"?")
+}
+
+/// The template question's one line: what goes, and — for the one in use —
+/// what stays (`Settings::remove` only forgets its name; the settings in use
+/// are not touched).
+pub fn template_delete_body(active: bool) -> &'static str {
+    if active {
+        "It goes from your list and can't be brought back. You keep listening the way you do now; those settings just lose their name."
+    } else {
+        "It goes from your list and can't be brought back, unless you kept a shared copy."
+    }
+}
+
+/// Draw "Delete template …?" for the template `name` (`active`: the one in
+/// use), the same card as "Clear queue?" (`confirm_dialog`): Cancel is the
+/// default, "Delete" in the warning colour.
+pub fn template_delete_dialog(
+    ctx: &egui::Context,
+    name: &str,
+    active: bool,
+    keys: &[QueueClearKey],
+) -> QueueClearShown {
+    confirm_dialog(
+        ctx,
+        &ConfirmQuestion {
+            id: "resonance-template-delete",
+            title: &template_delete_title(name),
+            body: template_delete_body(active),
+            confirm: "Delete",
+            cancel_hint: "Keep the template (Esc).",
+            confirm_hint: "Deletes this template from the list now.",
+        },
+        keys,
+    )
 }
 
 /// Give a drawn button its name for a screen reader.
@@ -10594,7 +10764,7 @@ impl ResonanceApp {
                         apply = Some(name.clone());
                     }
                     if account_ui::danger_button(ui, "Delete")
-                        .on_hover_text("Delete this template from the list.")
+                        .on_hover_text("Delete this template from the list (asks first).")
                         .clicked()
                     {
                         remove = Some(name.clone());
@@ -10622,10 +10792,11 @@ impl ResonanceApp {
                     self.settings_note(StatusTone::Info, format!("switched to \"{name}\""));
                 }
             }
+            // "Delete" asks first ("Delete template …?", drawn over the window
+            // by `template_delete_question`); the template goes only when
+            // that question is answered "Delete".
             if let Some(name) = remove {
-                self.settings.remove(&name);
-                let _ = self.settings.save();
-                self.settings_note(StatusTone::Info, format!("deleted \"{name}\""));
+                self.ask_template_delete(&name);
             }
             ui.add_space(theme::GAP_M);
             ui.separator();
@@ -13237,6 +13408,92 @@ mod tests {
                 "the focus is on exactly one of the question's buttons"
             );
         }
+    }
+
+    /// Settings › Templates "Delete" asks first, as "Clear play queue" does: a
+    /// press opens "Delete template …?" and removes nothing; only its own
+    /// Delete removes the template, and Cancel leaves the list as it was.
+    #[test]
+    fn deleting_a_template_asks_first_and_only_delete_removes_it() {
+        let mut settings = Settings::default();
+        let names = |s: &Settings| s.templates.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let before = names(&settings);
+        assert!(before.contains(&"Adventurous".to_string()));
+
+        let mut ask = TemplateDeleteAsk::default();
+        assert!(!ask.is_open());
+        ask.press("Adventurous");
+        assert_eq!(ask.asked(), Some("Adventurous"));
+        assert_eq!(names(&settings), before, "a press alone removes nothing");
+
+        assert_eq!(ask.answer(QueueClearAnswer::Cancel, &mut settings), None);
+        assert!(!ask.is_open(), "Cancel puts the question away");
+        assert_eq!(names(&settings), before, "Cancel keeps every template");
+
+        ask.press("Adventurous");
+        assert_eq!(
+            ask.answer(QueueClearAnswer::Clear, &mut settings),
+            Some("Adventurous".to_string())
+        );
+        assert!(!ask.is_open());
+        assert!(settings.templates.iter().all(|t| t.name != "Adventurous"), "Delete removes it");
+        assert_eq!(names(&settings).len(), before.len() - 1);
+        assert_eq!(settings.active, "Balanced", "the one in use is not touched");
+
+        // An answer with nothing asked, or about a template already gone,
+        // removes nothing.
+        assert_eq!(ask.answer(QueueClearAnswer::Clear, &mut settings), None);
+        ask.press("Adventurous");
+        assert_eq!(ask.answer(QueueClearAnswer::Clear, &mut settings), None);
+        assert_eq!(names(&settings).len(), before.len() - 1);
+    }
+
+    /// The question names the template and says what goes; deleting the one
+    /// in use says the settings themselves stay.
+    #[test]
+    fn the_template_delete_question_names_the_template() {
+        assert_eq!(template_delete_title("Late-night"), "Delete template \"Late-night\"?");
+        assert!(template_delete_body(false).contains("can't be brought back"));
+        assert!(template_delete_body(true).contains("lose their name"));
+    }
+
+    /// The template question is drawn the way "Clear queue?" is: a click on
+    /// its Delete answers Clear, a click on Cancel or outside answers Cancel,
+    /// and Cancel holds the focus when it opens, so Enter cancels.
+    #[test]
+    fn the_template_delete_question_answers_like_the_clear_question() {
+        let frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut input = egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+                ..Default::default()
+            };
+            let keys = take_queue_clear_keys(&mut input);
+            let mut shown = None;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let _ = ui.button("a button under the question");
+                });
+                shown = Some(template_delete_dialog(ctx, "Adventurous", false, &keys));
+            });
+            shown.expect("drawn")
+        };
+        let click = |at: egui::Pos2| {
+            let ctx = egui::Context::default();
+            frame(&ctx, vec![]);
+            frame(&ctx, vec![egui::Event::PointerMoved(at)]);
+            frame(&ctx, vec![click_at(at, true)]);
+            frame(&ctx, vec![click_at(at, false)]).answer
+        };
+        let ctx = egui::Context::default();
+        frame(&ctx, vec![]);
+        let first = frame(&ctx, vec![]);
+        assert!(first.cancel_focused, "Cancel has the focus");
+        assert_eq!(first.answer, None);
+        assert_eq!(click(first.clear.center()), Some(QueueClearAnswer::Clear));
+        assert_eq!(click(first.cancel.center()), Some(QueueClearAnswer::Cancel));
+        assert_eq!(click(egui::pos2(10.0, 10.0)), Some(QueueClearAnswer::Cancel), "outside");
+        assert_eq!(frame(&ctx, vec![key(egui::Key::Enter)]).answer, Some(QueueClearAnswer::Cancel));
     }
 }
 

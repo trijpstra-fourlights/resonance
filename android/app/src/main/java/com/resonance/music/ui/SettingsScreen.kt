@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +79,27 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     var newNote by remember { mutableStateOf("") }
     var pasted by remember { mutableStateOf("") }
     val context = LocalContext.current
+
+    // The template whose "Delete" was pressed: its "Delete template?" question
+    // is open. Nothing is removed until the question's own Delete is pressed;
+    // a template gone some other way (read over by an import, say) puts the
+    // question away without a word.
+    var askDelete by rememberSaveable { mutableStateOf<String?>(null) }
+    askDelete?.let { name ->
+        if (settings.template(name) == null) {
+            askDelete = null
+        } else {
+            TemplateDeleteDialog(
+                name = name,
+                active = name == settings.active,
+                onConfirm = {
+                    askDelete = null
+                    model.deleteTemplate(name)
+                },
+                onDismiss = { askDelete = null }
+            )
+        }
+    }
 
     // Opening Settings is one of the self-updater's doors (update/Updater.kt):
     // once per visit, and the updater's own debounce keeps a screen opened and
@@ -182,8 +205,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                             TextButton(onClick = { model.exportTemplate(t.name) }) {
                                 Text("Share", color = Palette.textDim, fontSize = 14.sp)
                             }
-                            TextButton(onClick = { model.deleteTemplate(t.name) }) {
-                                Text("Delete", color = Palette.textDim, fontSize = 14.sp)
+                            // Delete throws a hand-made set of knobs away, so it
+                            // reads as that: the danger red of "Clear play queue",
+                            // a step further from Share than Share is from Use,
+                            // and it asks first ([TemplateDeleteDialog]).
+                            Spacer(Modifier.width(16.dp))
+                            TextButton(
+                                onClick = { askDelete = t.name },
+                                modifier = Modifier.semantics { contentDescription = "Delete template ${t.name}" }
+                            ) {
+                                Text("Delete", color = Palette.danger, fontSize = 14.sp)
                             }
                         }
                     }
@@ -415,4 +446,42 @@ internal fun SwitchRow(
             )
         )
     }
+}
+
+/**
+ * Asked before a template is deleted, in the shape of the queue's own question
+ * ([ClearQueueDialog]): the person decided "Clear queue" must ask first, and a
+ * template is the same kind of loss — a hand-made set of knobs, gone with one
+ * slip of the thumb next to "Share", with no undo. The line under the title
+ * says what goes and what stays: the template's name and its settings leave
+ * the list, while the settings in use right now are not touched (deleting the
+ * one in use only leaves them unnamed). Cancel, Back and a tap outside all
+ * leave every template as it was; only "Delete", in the danger red, removes it.
+ */
+@Composable
+fun TemplateDeleteDialog(name: String, active: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val body = if (active) {
+        "It goes from your list and can't be brought back. You keep listening the way you " +
+            "do now; those settings just lose their name."
+    } else {
+        "It goes from your list and can't be brought back, unless you kept a shared copy."
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.surface,
+        titleContentColor = Palette.text,
+        textContentColor = Palette.textDim,
+        title = { Text("Delete template \"$name\"?") },
+        text = { Text(body, fontSize = 14.sp, lineHeight = 20.sp) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text("Delete", color = Palette.danger, fontWeight = FontWeight.Medium)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text("Cancel", color = Palette.text)
+            }
+        }
+    )
 }

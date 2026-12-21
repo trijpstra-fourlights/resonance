@@ -844,6 +844,9 @@ pub enum Scene {
     /// The queue page with "Clear play queue" pressed: its "Clear queue?"
     /// question open over the full queue.
     QueueClearConfirm,
+    /// Settings with a template's "Delete" pressed: its "Delete template …?"
+    /// question open over the screen (the first starter template not in use).
+    TemplateDeleteConfirm,
     /// The queue page with its last item playing: nothing upcoming, and the
     /// original's "Nothing else is queued up" line.
     QueueEnd,
@@ -870,7 +873,7 @@ pub const MISSING_ALBUM_ID: &str = "sa999";
 
 /// Every scene name `--scene` takes, in the order the screenshot script
 /// records them.
-pub const SCENE_NAMES: [&str; 25] = [
+pub const SCENE_NAMES: [&str; 26] = [
     "discover",
     "discover-idle",
     "search",
@@ -896,6 +899,7 @@ pub const SCENE_NAMES: [&str; 25] = [
     "remote-artist-error",
     "remote-album-error",
     "queue-clear-confirm",
+    "template-delete-confirm",
 ];
 
 impl Scene {
@@ -926,6 +930,7 @@ impl Scene {
             "remote-artist-error" => Scene::RemoteArtistError,
             "remote-album-error" => Scene::RemoteAlbumError,
             "queue-clear-confirm" => Scene::QueueClearConfirm,
+            "template-delete-confirm" => Scene::TemplateDeleteConfirm,
             _ => return None,
         })
     }
@@ -1224,6 +1229,19 @@ fn apply_scene(app: &mut ResonanceApp, ctx: &egui::Context, world: &World, scene
             app.view = View::Queue;
             // What a press of "Clear play queue" does: ask, clear nothing.
             app.ask_queue_clear();
+        }
+        Scene::TemplateDeleteConfirm => {
+            app.view = View::Settings;
+            // What a press of a template's "Delete" does: ask, remove nothing.
+            let name = app
+                .settings
+                .templates
+                .iter()
+                .find(|t| t.name != app.settings.active)
+                .map(|t| t.name.clone());
+            if let Some(name) = name {
+                app.ask_template_delete(&name);
+            }
         }
         Scene::QueueEnd => {
             app.view = View::Queue;
