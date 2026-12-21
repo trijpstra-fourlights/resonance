@@ -392,7 +392,11 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         contentPadding = ScreenPadding
     ) {
         item {
-            ScreenTitle("For you", count = "${picks.size}", countDescription = "${picks.size} picks")
+            ScreenTitle(
+                "For you",
+                count = forYouCountLabel(picks.size),
+                countDescription = forYouCountDescription(picks.size)
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 "Picked from your own plays across genre, artist, label and era — then re-ranked for " +

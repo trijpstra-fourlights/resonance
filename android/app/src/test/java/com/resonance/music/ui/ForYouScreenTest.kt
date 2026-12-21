@@ -125,6 +125,34 @@ class ForYouScreenTest {
         assertNameInFullView(name)
     }
 
+    /**
+     * All five names are on screen in full the moment For you opens, with no
+     * sideways scrolling: the one-row index cut "Made for you" to "M" at the
+     * phone's edge and people did not find that section (UX audit of
+     * 2026-12-21).
+     */
+    @Test
+    fun everySectionNameIsInFullViewWhenTheScreenOpens() {
+        for (name in FOR_YOU_SECTIONS) {
+            indexEntry(name).assertIsDisplayed()
+            assertNameInFullView(name)
+        }
+    }
+
+    /**
+     * The number beside the title says what it counts: it was a bare "28" that
+     * nobody could read (UX audit of 2026-12-21). It counts the tracks of the
+     * For you playlist page being shown (`suggestionSongs`), the numbered
+     * list under Picks.
+     */
+    @Test
+    fun theTitleCountSaysItCountsTracks() {
+        val n = model.repo.suggestionSongs().size
+        assertTrue(n > 1)
+        compose.onNodeWithText("$n tracks", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("$n tracks picked for you").assertIsDisplayed()
+    }
+
     private fun assertNameInFullView(name: String) {
         val index = compose.onNodeWithTag(FOR_YOU_INDEX_TAG).getBoundsInRoot()
         val entry = indexEntry(name).fetchSemanticsNode()

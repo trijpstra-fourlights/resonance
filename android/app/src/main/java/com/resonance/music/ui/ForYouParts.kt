@@ -2,32 +2,20 @@ package com.resonance.music.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -38,8 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,13 +45,6 @@ import kotlinx.coroutines.launch
 /** Test tags of the For you screen's list and of its sticky section index. */
 const val FOR_YOU_LIST_TAG = "forYouList"
 const val FOR_YOU_INDEX_TAG = "forYouSectionIndex"
-
-/** Test tag of the fade and arrow at the index's right edge that show more
- *  names lie further along. */
-const val FOR_YOU_INDEX_MORE_TAG = "forYouSectionIndexMore"
-
-/** How wide that fade is; the lit name is scrolled clear of it. */
-private val INDEX_HINT_WIDTH = 40.dp
 
 /** The list item that is the sticky section index: after the title (item 0). */
 internal const val FOR_YOU_INDEX_ITEM = 1
@@ -161,11 +140,18 @@ internal fun Modifier.forYouTag(tag: String): Modifier = testTag(tag)
  * The sticky index of the For you sections. Each name is a tab-sized target
  * that scrolls the screen to its section; the section being read is lit, and a
  * section the screen leaves out (nothing in it) is shown dimmed and does
- * nothing. It scrolls sideways when the names do not fit (a phone shows about
- * four of the five), and brings the lit name into view by itself. While more
- * names lie to the right, the row's end fades out under an arrow, so a name
- * cut off at the edge reads as "scroll for more" rather than as a word cut short.
+ * nothing.
+ *
+ * The names carry on onto a second line when they do not fit on one, so every
+ * name is in full view at once. Until the UX audit of 2026-12-21 this was one
+ * row that scrolled sideways: a 393dp phone showed about four of the five, the
+ * last one cut to "M" under a fade and an arrow (`FOR_YOU_INDEX_MORE_TAG`, now
+ * gone with the scrolling), and that scrolled the lit name into view by
+ * itself. People did not find "Made for you" behind the edge; wrapping costs
+ * one more row of height in the pinned header and needs neither the hint nor
+ * the scroll. Where the phone is wide enough the five still sit on one line.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ForYouSectionIndex(
     current: Int,
@@ -173,23 +159,6 @@ internal fun ForYouSectionIndex(
     onJump: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scroll = rememberScrollState()
-    // where each name sits along the row, to scroll the lit one into view
-    val lefts = remember { IntArray(FOR_YOU_SECTIONS.size) }
-    val rights = remember { IntArray(FOR_YOU_SECTIONS.size) }
-    val hint = with(LocalDensity.current) { INDEX_HINT_WIDTH.roundToPx() }
-    LaunchedEffect(current) {
-        if (current < 0) return@LaunchedEffect
-        val viewport = scroll.viewportSize
-        // a name that is not the last is scrolled clear of the fade at the end
-        val room = if (current < FOR_YOU_SECTIONS.size - 1) hint else 0
-        when {
-            viewport <= 0 -> Unit
-            rights[current] + room > scroll.value + viewport ->
-                scroll.animateScrollTo((rights[current] + room - viewport).coerceAtMost(scroll.maxValue))
-            lefts[current] < scroll.value -> scroll.animateScrollTo(lefts[current])
-        }
-    }
     Box(
         modifier
             .fillMaxWidth()
@@ -199,23 +168,17 @@ internal fun ForYouSectionIndex(
                 drawLine(Palette.line, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
             }
     ) {
-        Row(
+        FlowRow(
             Modifier
                 .fillMaxWidth()
                 .testTag(FOR_YOU_INDEX_TAG)
-                .horizontalScroll(scroll)
-                .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically
+                .selectableGroup()
         ) {
             FOR_YOU_SECTIONS.forEachIndexed { i, name ->
                 val selected = i == current
                 val enabled = present(i)
                 Box(
                     Modifier
-                        .onPlaced {
-                            lefts[i] = it.positionInParent().x.toInt()
-                            rights[i] = lefts[i] + it.size.width
-                        }
                         .heightIn(min = MinTouchTarget)
                         .selectable(selected = selected, enabled = enabled, role = Role.Tab) { onJump(i) },
                     contentAlignment = Alignment.Center
@@ -237,23 +200,6 @@ internal fun ForYouSectionIndex(
                 }
             }
         }
-        if (scroll.canScrollForward) {
-            // drawn only: a press here still reaches the name under it
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(INDEX_HINT_WIDTH)
-                    .height(MinTouchTarget)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.background)))
-                    .testTag(FOR_YOU_INDEX_MORE_TAG),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                    tint = Palette.textDim, modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
@@ -265,3 +211,15 @@ internal fun ForYouSectionIndex(
 internal fun ForYouWrappingRow(content: @Composable () -> Unit) {
     FlowRow { content() }
 }
+
+/**
+ * The words beside the For you title. It was a bare number ("28") that nobody
+ * could read (UX audit of 2026-12-21); it counts the tracks of the For you
+ * playlist page being shown (`Repository.suggestionSongs`, the numbered list
+ * under Picks), so it now says so.
+ */
+internal fun forYouCountLabel(n: Int): String = if (n == 1) "1 track" else "$n tracks"
+
+/** What a screen reader says for [forYouCountLabel]: the count and what the
+ *  tracks are ("28 picks" before the label had its unit). */
+internal fun forYouCountDescription(n: Int): String = "${forYouCountLabel(n)} picked for you"

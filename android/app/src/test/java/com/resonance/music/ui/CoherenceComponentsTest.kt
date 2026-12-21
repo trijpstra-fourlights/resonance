@@ -20,19 +20,18 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.resonance.music.taste.FOR_YOU_SECTIONS
 import com.resonance.music.ui.screenshots.ScreenshotHarness
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -138,14 +137,14 @@ class CoherenceComponentsTest {
             ResonanceTheme {
                 androidx.compose.foundation.layout.Column {
                     ScreenTitle("Queue", count = "item 1 of 7")
-                    ScreenTitle("For you", count = "28", countDescription = "28 picks")
+                    ScreenTitle("For you", count = "28 tracks", countDescription = "28 tracks picked for you")
                 }
             }
         }
 
         compose.onNodeWithText("Queue").assert(isHeading)
         compose.onNodeWithText("item 1 of 7").assertIsDisplayed()
-        compose.onNodeWithContentDescription("28 picks").assertIsDisplayed()
+        compose.onNodeWithContentDescription("28 tracks picked for you").assertIsDisplayed()
         assertEquals(fontSizeOf("For you"), fontSizeOf("Queue"))
         assertTrue("a screen title is display-sized", fontSizeOf("Queue") >= 30f)
     }
@@ -242,8 +241,15 @@ class CoherenceComponentsTest {
 
     // ── the For you index ────────────────────────────────────────────────────
 
+    /**
+     * The index used to be one sideways-scrolling row: on a 393dp phone (361dp
+     * inside the screen padding) it showed about four of the five names, with
+     * "Made for you" cut to "M" under a fade and arrow, and people did not find
+     * it (UX audit of 2026-12-21). It now carries on onto a second line, so at
+     * phone width every name is drawn in full with no scrolling and no hint.
+     */
     @Test
-    fun theForYouIndexShowsThereIsMoreToTheRightUntilTheLastNameIsInView() {
+    fun theForYouIndexShowsEveryNameInFullAtPhoneWidth() {
         compose.setContent {
             ResonanceTheme {
                 Box(Modifier.width(361.dp)) {
@@ -252,15 +258,13 @@ class CoherenceComponentsTest {
             }
         }
 
-        compose.onNodeWithTag(FOR_YOU_INDEX_MORE_TAG, useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(FOR_YOU_SECTIONS.last()).performScrollTo()
-        compose.waitForIdle()
-        assertFalse(
-            "the hint is gone once the last name is in view",
-            compose.onAllNodes(
-                androidx.compose.ui.test.hasTestTag(FOR_YOU_INDEX_MORE_TAG), useUnmergedTree = true
-            ).fetchSemanticsNodes().isNotEmpty()
-        )
+        val index = compose.onNodeWithTag(FOR_YOU_INDEX_TAG).getBoundsInRoot()
+        for (name in FOR_YOU_SECTIONS) {
+            val b = compose.onNodeWithText(name).assertIsDisplayed().getBoundsInRoot()
+            assertTrue(
+                "$name (${b.left}..${b.right}) is drawn in full inside the index (${index.left}..${index.right})",
+                b.left >= index.left - 1.dp && b.right <= index.right + 1.dp
+            )
+        }
     }
 }
-
