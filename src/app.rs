@@ -832,6 +832,9 @@ pub struct ResonanceApp {
     pub queue_played: Vec<usize>,
     /// What the storage screen last did, in one line.
     pub storage_status: String,
+    /// The outputs the Settings list offers, read when Settings is first drawn
+    /// and again on "Look again" (`audio::list_outputs`); `None` before that.
+    pub audio_outputs: Option<Vec<crate::audio::OutputChoice>>,
 
     pub frame_count: u64,
     pub screenshot: Option<String>,
@@ -1012,6 +1015,9 @@ impl ResonanceApp {
         // run gets the starters. The engine is built with them, so a saved
         // preference shapes the suggestions from the very first batch.
         let settings = Settings::load();
+        // The sound output chosen in Settings is in place before the audio
+        // thread opens its first output.
+        crate::audio::set_preferred_output(&settings.audio_output);
         let rec = Recommender::with_settings(
             &cat,
             settings.tuning,
@@ -1092,6 +1098,7 @@ impl ResonanceApp {
             page: 0,
             queue_played: Vec::new(),
             storage_status: String::new(),
+            audio_outputs: None,
             frame_count: 0,
             screenshot,
             screenshot_frame: 120,
@@ -3995,6 +4002,65 @@ fn playlist_columns(avail: f32) -> (f32, f32) {
     let title = (rest * 0.45).clamp(120.0, 260.0);
     let source = (rest - title).clamp(110.0, 300.0);
     (title, source)
+}
+
+/// The Settings → Sound output entry for "no output chosen".
+const SOUND_OUTPUT_AUTOMATIC: &str = "Automatic — the sound server, else the system default";
+
+/// What the Sound output list shows as chosen: Automatic, the chosen output's
+/// name, or — when it is not listed now — its saved id, marked as such.
+fn sound_output_label(outputs: &[crate::audio::OutputChoice], chosen: &str) -> String {
+    if chosen.is_empty() {
+        return SOUND_OUTPUT_AUTOMATIC.to_string();
+    }
+    match outputs.iter().find(|o| o.id == chosen) {
+        Some(o) => o.label.clone(),
+        None => format!("{chosen} (not connected)"),
+    }
+}
+
+/// The line under the list when the chosen output is not there now.
+fn sound_output_missing_note(outputs: &[crate::audio::OutputChoice], chosen: &str) -> Option<String> {
+    if chosen.is_empty() || outputs.iter().any(|o| o.id == chosen) {
+        return None;
+    }
+    Some(format!(
+        "The chosen output ({chosen}) is not connected right now, so the music plays through the automatic choice until it is back."
+    ))
+}
+
+#[cfg(test)]
+mod sound_output_tests {
+    use super::*;
+    use crate::audio::OutputChoice;
+
+    fn listed() -> Vec<OutputChoice> {
+        vec![
+            OutputChoice { id: "alsa:pipewire".into(), label: "PipeWire Sound Server [pipewire]".into() },
+            OutputChoice { id: "alsa:hw:CARD=2,DEV=0".into(), label: "ALCS1200A Analog [hw:CARD=2,DEV=0]".into() },
+        ]
+    }
+
+    /// The list shows what is chosen by name; nothing chosen reads as Automatic.
+    #[test]
+    fn the_sound_output_list_names_the_choice() {
+        assert_eq!(sound_output_label(&listed(), ""), SOUND_OUTPUT_AUTOMATIC);
+        assert_eq!(sound_output_label(&listed(), "alsa:hw:CARD=2,DEV=0"), "ALCS1200A Analog [hw:CARD=2,DEV=0]");
+        // Chosen earlier but not listed now (a USB card unplugged): its id is
+        // still shown, so the person sees what was chosen.
+        assert_eq!(sound_output_label(&listed(), "alsa:hw:CARD=9,DEV=0"), "alsa:hw:CARD=9,DEV=0 (not connected)");
+    }
+
+    /// A chosen output that is not there now is said plainly, with what plays
+    /// instead; Automatic and a listed output need no note.
+    #[test]
+    fn a_missing_sound_output_is_said_plainly() {
+        assert_eq!(sound_output_missing_note(&listed(), ""), None);
+        assert_eq!(sound_output_missing_note(&listed(), "alsa:pipewire"), None);
+        let note = sound_output_missing_note(&listed(), "alsa:hw:CARD=9,DEV=0").unwrap();
+        assert!(note.contains("not connected"), "{note}");
+        assert!(note.contains("automatic"), "{note}");
+    }
 }
 
 #[cfg(test)]
@@ -10458,6 +10524,87 @@ impl ResonanceApp {
         self.refresh_suggestions();
     }
 
+    /// Play through another output (`id` from `audio::list_outputs`, empty for
+    /// the automatic choice): saved, and the track that is playing moves over
+    /// and carries on where it was, paused if it was paused.
+    fn choose_audio_output(&mut self, id: String) {
+        if self.settings.audio_output == id {
+            return;
+        }
+        self.settings.audio_output = id;
+        let _ = self.settings.save();
+        self.audio.set_output(&self.settings.audio_output);
+        if let Some(now) = self.now_playing {
+            self.audio.resume_at(self.position_s);
+            self.begin_playback(now);
+            if !self.playing {
+                self.audio.pause();
+            }
+        }
+    }
+
+    /// Settings → Sound output: which output the music goes to. The person's
+    /// ask of 2026-12-21 ("this should just be settable in the settings"),
+    /// after a Linux computer whose system default was a USB microphone played
+    /// the music into that microphone's headphone socket.
+    fn sound_output_section(&mut self, ui: &mut egui::Ui, inner: f32) {
+        shell::section_header(ui, "SOUND OUTPUT", None);
+        ui.add_space(theme::GAP_XS);
+        if self.audio_outputs.is_none() {
+            self.audio_outputs = Some(crate::audio::list_outputs());
+        }
+        let outputs = self.audio_outputs.clone().unwrap_or_default();
+        let chosen = self.settings.audio_output.clone();
+        let chosen_label = sound_output_label(&outputs, &chosen);
+        let mut pick: Option<String> = None;
+        let mut look_again = false;
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("Play through").size(theme::SIZE_LEAD));
+                egui::ComboBox::from_id_salt("sound-output")
+                    .selected_text(chosen_label.clone())
+                    .width((inner - 220.0).clamp(200.0, 520.0))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(chosen.is_empty(), SOUND_OUTPUT_AUTOMATIC).clicked() {
+                            pick = Some(String::new());
+                        }
+                        for o in &outputs {
+                            if ui.selectable_label(o.id == chosen, &o.label).clicked() {
+                                pick = Some(o.id.clone());
+                            }
+                        }
+                    });
+                if ui
+                    .button("Look again")
+                    .on_hover_text("Read the list of outputs again, after plugging in or switching on a sound card.")
+                    .clicked()
+                {
+                    look_again = true;
+                }
+            });
+            ui.add_space(theme::GAP_XS);
+            wrapped(
+                ui,
+                "Automatic plays through the sound server (PipeWire, then PulseAudio) when this computer has one, so the music follows the speakers chosen in the system's sound settings; otherwise the system's default output. Choose an output here to send the music somewhere else. A track that is playing moves over and carries on where it was.",
+                account_ui::HELP_SIZE,
+                TEXT_DIM,
+                inner,
+            );
+            if let Some(note) = sound_output_missing_note(&outputs, &chosen) {
+                ui.add_space(theme::GAP_XS);
+                account_ui::status_line(ui, StatusTone::Info, &note, inner);
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
+        if look_again {
+            self.audio_outputs = Some(crate::audio::list_outputs());
+        }
+        if let Some(id) = pick {
+            self.choose_audio_output(id);
+        }
+    }
+
     /// The Settings screen, drawn before the sign-in gate — it is about the
     /// app's behaviour, not about the Qobuz account, and must be reachable and
     /// shareable with nobody signed in. A top strip carries the way back; the
@@ -10926,6 +11073,8 @@ impl ResonanceApp {
         // cache", with its own button ("Clear cache") and its own promise
         // ("This will free up space by removing temporary files. Your downloads
         // and library won't be affected.").
+        self.sound_output_section(ui, inner);
+
         shell::section_header(ui, "STORAGE & CACHE", None);
         ui.add_space(theme::GAP_XS);
         theme::card_frame().show(ui, |ui| {

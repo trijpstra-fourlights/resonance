@@ -315,6 +315,9 @@ enum Cmd {
     Stop,
     Volume(f32),
     Seek(f32),
+    /// Another output was chosen in Settings: let go of the one in use, so the
+    /// next track (or the restarted current one) opens the new choice.
+    Reopen,
 }
 
 /// The bits of state the UI thread and the audio thread share.
@@ -339,6 +342,10 @@ struct Shared {
     /// play on phone does indeed take 5 seconds or so"); this is the number the
     /// rebuild answers it with, and it is measured, not assumed.
     first_sound_ms: AtomicU32,
+    /// Where the next track to start should pick up, in milliseconds, or 0 to
+    /// start at the top. Set when the output is changed under a playing track,
+    /// so the track carries on where it was on the new output.
+    resume_at_ms: AtomicU32,
     /// The last thing the audio side has to say: a quality line when it starts,
     /// or why there is no sound.
     msg: Mutex<String>,
@@ -402,17 +409,180 @@ fn no_output_reason(last: &str, saw_real_device: bool, saw_discarding: bool) -> 
     }
 }
 
-/// Get an output device the app can actually play through.
+/// The sound servers, in the order they are tried before anything else: the
+/// ALSA plug-in names (`pipewire` from pipewire-alsa / alsa-plugins-pipewire,
+/// `pulse` from alsa-plugins-pulseaudio).
 ///
-/// First rodio's own attempt — the OS default, then its own fallbacks. If that
+/// Why first: ALSA's `default` is not always the sound server. On the person's
+/// Fedora computer (2026-12-21) it was the bare first card, a USB microphone
+/// with a headphone jack, so `--audio-check` said "open" and the music went to
+/// a socket nobody listens on, while PipeWire never saw a stream. The sound
+/// server is the one place that knows which speakers the person picked, so the
+/// app goes through it whenever the computer has one.
+const SOUND_SERVERS: [&str; 2] = ["pipewire", "pulse"];
+
+/// The output chosen in Settings (`Settings::audio_output`), empty for the
+/// automatic choice. One value for the whole program: `open_output` is a plain
+/// function pointer (see `OpenOutput`), and the choice is read every time an
+/// output is opened, so a change applies at the next open.
+static PREFERRED_OUTPUT: Mutex<String> = Mutex::new(String::new());
+
+/// Choose the output to try first from now on; empty for the automatic choice.
+pub fn set_preferred_output(id: &str) {
+    if let Ok(mut g) = PREFERRED_OUTPUT.lock() {
+        *g = id.to_string();
+    }
+}
+
+fn preferred_output() -> String {
+    PREFERRED_OUTPUT.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// One output Settings can offer: the operating system's id for it, which is
+/// what is saved, and the name it is shown under.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputChoice {
+    pub id: String,
+    pub label: String,
+}
+
+/// The outputs this computer offers, for the Settings list: every one but
+/// those that only discard the sound. Nothing is opened, so this is quick.
+/// A `--fixture` run lists an invented set, the same on every computer, so the
+/// screenshots do not depend on the sound cards of the machine drawing them.
+pub fn list_outputs() -> Vec<OutputChoice> {
+    if crate::fixture::is_active() {
+        return [
+            ("alsa:pipewire", "PipeWire Sound Server [pipewire]"),
+            ("alsa:pulse", "PulseAudio Sound Server [pulse]"),
+            ("alsa:front:CARD=Generic,DEV=0", "Built-in Audio, Analog [front:CARD=Generic,DEV=0]"),
+            ("alsa:hdmi:CARD=HDMI,DEV=0", "HDMI Audio, Monitor [hdmi:CARD=HDMI,DEV=0]"),
+        ]
+        .iter()
+        .map(|(id, label)| OutputChoice { id: id.to_string(), label: label.to_string() })
+        .collect();
+    }
+    let Ok(devices) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    devices
+        .filter(|d| !discards_sound(d))
+        .filter_map(|d| {
+            let id = d.id().ok()?.to_string();
+            Some(OutputChoice { id, label: device_label(&d) })
+        })
+        .collect()
+}
+
+/// The outputs to try before rodio's own walk, as positions in the listed
+/// outputs: the one chosen in Settings (`preferred`, matched on `ids`) when it
+/// is listed, then the sound servers (`sound_servers_first`), each once.
+fn first_tries(ids: &[String], drivers: &[Option<String>], preferred: &str) -> Vec<usize> {
+    let mut order = Vec::new();
+    if !preferred.is_empty() {
+        if let Some(i) = ids.iter().position(|id| id == preferred) {
+            order.push(i);
+        }
+    }
+    for i in sound_servers_first(drivers) {
+        if !order.contains(&i) {
+            order.push(i);
+        }
+    }
+    order
+}
+
+/// Open one output: its own default configuration first, as rodio opens any
+/// device, then a few of the configurations it lists.
+fn open_device(device: &rodio::Device) -> Option<MixerDeviceSink> {
+    if let Ok(sink) = DeviceSinkBuilder::from_device(device.clone()).and_then(|b| b.open_stream()) {
+        return Some(sink);
+    }
+    let configs = rodio::stream::supported_output_configs(device).ok()?;
+    for cfg in configs.take(CONFIGS_PER_DEVICE) {
+        if let Ok(sink) = DeviceSinkBuilder::default()
+            .with_device(device.clone())
+            .with_supported_config(&cfg)
+            .open_stream()
+        {
+            return Some(sink);
+        }
+    }
+    None
+}
+
+/// The positions, in `drivers` (each listed output's ALSA name, as its
+/// description reports it), of the sound servers this computer offers, in
+/// `SOUND_SERVERS` order. Empty when there is none: the walk below then runs
+/// exactly as before.
+fn sound_servers_first(drivers: &[Option<String>]) -> Vec<usize> {
+    SOUND_SERVERS
+        .iter()
+        .filter_map(|server| {
+            drivers
+                .iter()
+                .position(|d| d.as_deref() == Some(*server))
+        })
+        .collect()
+}
+
+/// The `--audio-check` line for an output that opened, naming which one.
+fn opened_line(label: &str, rate: u32, channels: u16, format: &str) -> String {
+    format!("audio output: open — {label}, {rate} Hz, {channels} channel(s), {format}")
+}
+
+/// Try the output chosen in Settings, then the sound servers (see
+/// `first_tries`). When an output was chosen and could not be used, the name
+/// of what opened instead says so.
+fn open_first_tries() -> Option<(MixerDeviceSink, String)> {
+    let devices: Vec<rodio::Device> = cpal::default_host().output_devices().ok()?.collect();
+    let ids: Vec<String> = devices
+        .iter()
+        .map(|d| d.id().map(|id| id.to_string()).unwrap_or_default())
+        .collect();
+    let drivers: Vec<Option<String>> = devices
+        .iter()
+        .map(|d| d.description().ok().and_then(|d| d.driver().map(|s| s.to_string())))
+        .collect();
+    let preferred = preferred_output();
+    for i in first_tries(&ids, &drivers, &preferred) {
+        if let Some(sink) = open_device(&devices[i]) {
+            let label = device_label(&devices[i]);
+            if preferred.is_empty() || ids[i] == preferred {
+                return Some((sink, label));
+            }
+            return Some((sink, chosen_missing(&label, &preferred)));
+        }
+    }
+    None
+}
+
+/// The name of an output that opened in place of the one chosen in Settings.
+fn chosen_missing(label: &str, preferred: &str) -> String {
+    format!("{label} (the output chosen in Settings, {preferred}, could not be opened)")
+}
+
+/// Get an output device the app can actually play through.
+fn open_output() -> Result<MixerDeviceSink, String> {
+    open_output_named().map(|(sink, _)| sink)
+}
+
+/// Get an output device the app can actually play through, and its name.
+///
+/// A sound server comes first, when the computer has one (see
+/// `SOUND_SERVERS`). Then
+/// rodio's own attempt — the OS default, then its own fallbacks. If that
 /// finds nothing, a second pass over every output the OS offers, trying each
 /// device's *own* preferred configurations instead of the single default
 /// configuration rodio insists on. That is what turns "the default output is a
 /// server that is not up yet" from a dead end into a detour past it to a card
 /// that is really there. An output that only discards the sound is never used.
-fn open_output() -> Result<MixerDeviceSink, String> {
+fn open_output_named() -> Result<(MixerDeviceSink, String), String> {
+    if let Some(found) = open_first_tries() {
+        return Ok(found);
+    }
     let default_err = match DeviceSinkBuilder::open_default_sink() {
-        Ok(sink) => return Ok(sink),
+        Ok(sink) => return Ok((sink, "the system's default output [default]".to_string())),
         Err(e) => e.to_string(),
     };
 
@@ -447,7 +617,7 @@ fn open_output() -> Result<MixerDeviceSink, String> {
                 .with_supported_config(&cfg)
                 .open_stream()
             {
-                Ok(sink) => return Ok(sink),
+                Ok(sink) => return Ok((sink, label)),
                 Err(e) => last = format!("{label}: {e}"),
             }
         }
@@ -572,16 +742,17 @@ pub fn check_outputs() -> String {
         }
         Err(e) => out.push_str(&format!("  the outputs could not be listed: {e}\n")),
     }
-    match open_output() {
-        Ok(mut sink) => {
+    match open_output_named() {
+        Ok((mut sink, label)) => {
             sink.log_on_drop(false);
             let c = sink.config();
-            out.push_str(&format!(
-                "audio output: open — {} Hz, {} channel(s), {:?}\n",
+            out.push_str(&opened_line(
+                &label,
                 c.sample_rate().get(),
                 c.channel_count().get(),
-                c.sample_format()
+                &format!("{:?}", c.sample_format()),
             ));
+            out.push('\n');
         }
         Err(e) => out.push_str(&format!("audio output: none this app can use — {e}\n")),
     }
@@ -655,6 +826,7 @@ impl AudioEngine {
             wanted_playing: AtomicBool::new(false),
             volume: AtomicU32::new(gain_rule(volume).to_bits()),
             first_sound_ms: AtomicU32::new(0),
+            resume_at_ms: AtomicU32::new(0),
             msg: Mutex::new(String::new()),
         });
         AudioEngine { tx, shared }
@@ -668,6 +840,7 @@ impl AudioEngine {
             wanted_playing: AtomicBool::new(false),
             volume: AtomicU32::new(gain_rule(volume).to_bits()),
             first_sound_ms: AtomicU32::new(0),
+            resume_at_ms: AtomicU32::new(0),
             msg: Mutex::new(String::new()),
         });
         let audio_shared = shared.clone();
@@ -717,6 +890,22 @@ impl AudioEngine {
 
     pub fn seek(&self, secs: f32) {
         let _ = self.tx.send(Cmd::Seek(secs));
+    }
+
+    /// Play through another output from now on (`id` from `list_outputs`, or
+    /// empty for the automatic choice). The output in use is let go at once;
+    /// the next track opens the new one. To move a playing track over, start it
+    /// again with `resume_at` set to where it was.
+    pub fn set_output(&self, id: &str) {
+        set_preferred_output(id);
+        let _ = self.tx.send(Cmd::Reopen);
+    }
+
+    /// Start the next track at `secs` rather than at the top: a track moved to
+    /// another output carries on where it was.
+    pub fn resume_at(&self, secs: f32) {
+        let ms = (secs.max(0.0) * 1000.0) as u32;
+        self.shared.resume_at_ms.store(ms, Ordering::SeqCst);
     }
 
     /// True while the track that was asked for is still being fetched — the
@@ -991,6 +1180,10 @@ fn start_track(
             let p = rodio::Player::connect_new(&mixer);
             p.set_volume(shared.volume());
             p.append(decoder);
+            let resume_ms = shared.resume_at_ms.swap(0, Ordering::SeqCst);
+            if resume_ms > 0 {
+                let _ = p.try_seek(Duration::from_millis(resume_ms as u64));
+            }
             if !shared.wanted_playing.load(Ordering::SeqCst) {
                 p.pause();
             }
@@ -1109,6 +1302,16 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, open: OpenOutput, sandbo
                     p.set_volume(gain_rule(v));
                 }
             }
+            Ok(Cmd::Reopen) => {
+                held = None;
+                if let Some(p) = player.take() {
+                    p.stop();
+                }
+                if let Some(mut out) = output.take() {
+                    out.log_on_drop(false);
+                }
+                try_open_at = Instant::now();
+            }
             Ok(Cmd::Seek(secs)) => {
                 if let Some(p) = &player {
                     let _ = p.try_seek(Duration::from_secs_f32(secs.max(0.0)));
@@ -1188,6 +1391,7 @@ mod tests {
             wanted_playing: AtomicBool::new(true),
             volume: AtomicU32::new(0.5f32.to_bits()),
             first_sound_ms: AtomicU32::new(0),
+            resume_at_ms: AtomicU32::new(0),
             msg: Mutex::new(String::new()),
         });
         let thread_shared = shared.clone();
@@ -1288,6 +1492,58 @@ mod tests {
     /// Every copy asks Qobuz for the same qualities in the same order, so a
     /// track the phone can play cannot be one the desktop refuses (and the other
     /// way round). The order itself lives in `qobuz::stream_format_ladder`.
+    /// The person's report of 2026-12-21: no sound on Linux, while
+    /// `--audio-check` said "audio output: open — 44100 Hz". ALSA's `default`
+    /// there was the bare first card (a USB microphone), not the sound server,
+    /// and no stream reached PipeWire (`pw-dump` showed none). The sound server
+    /// is where the person's chosen speakers are, so it is tried first:
+    /// PipeWire, then PulseAudio, in the order the OS lists them otherwise.
+    #[test]
+    fn the_sound_server_is_tried_before_the_default_card() {
+        let listed = |names: &[&str]| -> Vec<Option<String>> {
+            names.iter().map(|n| Some(n.to_string())).collect()
+        };
+        assert_eq!(
+            sound_servers_first(&listed(&["null", "default", "sysdefault", "pulse", "pipewire", "hw:CARD=0,DEV=0"])),
+            vec![4, 3]
+        );
+        assert_eq!(sound_servers_first(&listed(&["default", "pulse"])), vec![1]);
+        // No server on this computer: nothing is put ahead of rodio's own walk.
+        assert!(sound_servers_first(&listed(&["null", "default", "hw:CARD=0,DEV=0"])).is_empty());
+        assert!(sound_servers_first(&[None, None]).is_empty());
+    }
+
+    /// The person's ask of 2026-12-21: "this should just be settable in the
+    /// settings". An output chosen in Settings is tried before anything else;
+    /// the sound servers follow it, and an output tried once is not tried again.
+    /// A chosen output that is not there now (a USB card unplugged) leaves the
+    /// automatic order exactly as it was.
+    #[test]
+    fn a_chosen_output_is_tried_first() {
+        let ids: Vec<String> = ["alsa:default", "alsa:pulse", "alsa:pipewire", "alsa:hw:CARD=2,DEV=0"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let drivers: Vec<Option<String>> = ["default", "pulse", "pipewire", "hw:CARD=2,DEV=0"]
+            .iter()
+            .map(|s| Some(s.to_string()))
+            .collect();
+        assert_eq!(first_tries(&ids, &drivers, "alsa:hw:CARD=2,DEV=0"), vec![3, 2, 1]);
+        assert_eq!(first_tries(&ids, &drivers, "alsa:pulse"), vec![1, 2]);
+        assert_eq!(first_tries(&ids, &drivers, ""), vec![2, 1]);
+        assert_eq!(first_tries(&ids, &drivers, "alsa:hw:CARD=9,DEV=0"), vec![2, 1]);
+    }
+
+    /// `--audio-check` names the output the app actually opened, so "open"
+    /// can no longer hide which card the sound goes to.
+    #[test]
+    fn the_audio_check_names_the_output_it_opened() {
+        assert_eq!(
+            opened_line("PipeWire Sound Server [pipewire]", 48_000, 2, "F32"),
+            "audio output: open — PipeWire Sound Server [pipewire], 48000 Hz, 2 channel(s), F32"
+        );
+    }
+
     #[test]
     fn the_stream_walk_is_the_shared_ladder() {
         // The phone makes the same walk; the two copies must not drift.
@@ -1455,6 +1711,7 @@ mod tests {
             wanted_playing: AtomicBool::new(true),
             volume: AtomicU32::new(1.0f32.to_bits()),
             first_sound_ms: AtomicU32::new(0),
+            resume_at_ms: AtomicU32::new(0),
             msg: Mutex::new(String::new()),
         });
         let asked_at = Instant::now();
