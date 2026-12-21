@@ -1400,8 +1400,15 @@ fun LibraryScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (In
                 }
             }
 
+            // every track row carries the same row menu (⋮ and a long press) as
+            // a For you pick and a queue row, so one track can be queued or
+            // played next from here (UX audit of 2026-12-21); a tap still plays
             LibraryView.TRACKS -> items(model.repo.library.songs) { song ->
-                TrackRow(song, onClick = { model.playSong(song) })
+                TrackRow(
+                    song,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playSong(song) }
+                )
             }
         }
         val empty = when (view) {
@@ -1517,10 +1524,16 @@ fun AlbumScreen(model: AppModel, key: Int, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            // the release's own track rows carry the row menu too, so a single
+            // track of it can be played next or added to the queue (UX audit of
+            // 2026-12-21: before, only the whole release could); a tap still
+            // plays the release from that track
             items(songs) { song ->
-                TrackRow(song, onClick = {
-                    model.playList(songs, songs.indexOf(song).coerceAtLeast(0))
-                })
+                TrackRow(
+                    song,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playList(songs, songs.indexOf(song).coerceAtLeast(0)) }
+                )
             }
             if (songs.isEmpty() && !model.albumLoading) {
                 item {
@@ -1580,8 +1593,14 @@ fun ArtistScreen(model: AppModel, key: Int, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            // as on a release's page: the row menu on every track, a tap plays
             items(songs) { song ->
-                TrackRow(song, subtitle = song.album, onClick = { model.playSong(song) })
+                TrackRow(
+                    song,
+                    subtitle = song.album,
+                    onLongClick = { model.openMenu(MenuTarget.Track(song.id), song.title) },
+                    onClick = { model.playSong(song) }
+                )
             }
             if (songs.isEmpty()) {
                 item {
