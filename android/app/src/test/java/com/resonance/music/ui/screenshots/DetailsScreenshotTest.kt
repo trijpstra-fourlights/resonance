@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -17,6 +18,7 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.resonance.music.play.PlaybackService
 import com.resonance.music.ui.AppModel
 import com.resonance.music.ui.AppRoot
+import com.resonance.music.ui.DEMO_BANNER_TOGGLE_TAG
 import com.resonance.music.ui.ResonanceTheme
 import com.resonance.music.ui.Route
 import com.resonance.music.ui.Tab
@@ -136,6 +138,21 @@ class DetailsScreenshotTest {
         show(route = Route.Player)
         open("Volume", "The volume rule")
         compose.shoot("15_details_player_open")
+    }
+
+    /** The one-line sample-library banner opened to its full explanation, and
+     *  the Library's own sample note opened under its "Details". */
+    @Test
+    fun sampleLibraryNotesOpened() {
+        compose.runOnUiThread { model.tab = Tab.LIBRARY }
+        compose.setContent { ResonanceTheme { AppRoot(model) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag(DEMO_BANNER_TOGGLE_TAG).performClick()
+        compose.waitForIdle()
+        open("Your library", "small sample library")
+        compose.onNodeWithText("Your library").performScrollTo()
+        compose.waitForIdle()
+        compose.shoot("15_details_sample_library_open")
     }
 
     @Test
