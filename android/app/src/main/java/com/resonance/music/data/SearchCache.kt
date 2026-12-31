@@ -349,6 +349,15 @@ class ApiCache(val rootDir: File) {
         const val INDEX_FLUSH_DIRTY_OPS = 16
         private val tmpSeq = AtomicLong(1L)
 
+        init {
+            // Warm up JNA's Structure.ByValue (RustBuffer.ByValue) layout cache
+            // under the JVM class-initialization lock before any concurrent
+            // coroutines or worker threads call UniFFI functions.
+            searchCacheKey("warmup")
+            cacheFilenameHex("warmup")
+            cacheTierPolicy("qobuz/album")
+        }
+
         fun nowSeconds(): Long = System.currentTimeMillis() / 1000L
 
         fun atomicWriteText(target: File, text: String): Boolean = runCatching {
