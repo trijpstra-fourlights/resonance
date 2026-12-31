@@ -7,6 +7,7 @@ import com.resonance.music.net.QobuzException
 import com.resonance.music.net.RemoteAlbum
 import com.resonance.music.net.RemoteTrack
 import com.resonance.music.taste.ffi.AcquireOutcome
+import com.resonance.music.taste.ffi.CircuitState
 import com.resonance.music.taste.ffi.DiscoveryBudget
 import com.resonance.music.taste.ffi.HostLimiter
 import org.json.JSONObject
@@ -63,60 +64,88 @@ class QobuzTasteProvider(
             path: String,
             params: List<Pair<String, String>> = emptyList()
         ): JSONObject? {
-            when (val hit = cache.get(namespace, key, nowS)) {
-                is CacheLookup.Hit -> {
-                    cacheHits++
-                    return runCatching { JSONObject(hit.body) }.getOrNull()
-                }
-                CacheLookup.Miss -> {
-                    cacheHits++
-                    return null
-                }
-                CacheLookup.Absent -> Unit
-            }
-
-            if (!budget.tryConsume()) {
-                throw AbortException(true, "discovery budget exhausted")
-            }
-
-            while (true) {
-                when (val outcome = limiter.tryAcquire(nowMs().toULong())) {
-                    AcquireOutcome.Granted -> break
-                    is AcquireOutcome.Wait -> {
-                        val waitMs = outcome.waitMs.toLong().coerceAtLeast(1L)
-                        if (sleepOnWait) Thread.sleep(waitMs.coerceAtMost(2_000L))
-                        else virtualClockMs += waitMs
-                    }
-                    is AcquireOutcome.CircuitOpen -> {
+            val res = try {
+                cache.getOrFetch(namespace, key, nowS) {
+                    // Check circuit breaker before consuming budget so an open
+                    // circuit never wastes per-refresh miss tokens.
+                    if (limiter.circuitState(nowMs().toULong()) == CircuitState.OPEN) {
                         throw AbortException(true, "circuit breaker open")
                     }
+                    if (!budget.tryConsume()) {
+                        throw AbortException(true, "discovery budget exhausted")
+                    }
+
+                    while (true) {
+                        when (val outcome = limiter.tryAcquire(nowMs().toULong())) {
+                            AcquireOutcome.Granted -> break
+                            is AcquireOutcome.Wait -> {
+                                val waitMs = outcome.waitMs.toLong().coerceAtLeast(1L)
+                                if (sleepOnWait) Thread.sleep(waitMs.coerceAtMost(2_000L))
+                                else virtualClockMs += waitMs
+                            }
+                            is AcquireOutcome.CircuitOpen -> {
+                                throw AbortException(true, "circuit breaker open")
+                            }
+                        }
+                    }
+
+                    var released = false
+                    try {
+                        val raw = api.getRaw(path, params)
+                        limiter.releaseSuccess(nowMs().toULong(), null, null)
+                        released = true
+                        liveCalls++
+                        // Validate JSON BEFORE caching so malformed/captive-portal
+                        // 200 HTML bodies never poison the tiered disk cache.
+                        try {
+                            JSONObject(raw)
+                        } catch (e: Exception) {
+                            throw AbortException(false, "$path: invalid JSON: ${e.message}")
+                        }
+                        raw
+                    } catch (e: AbortException) {
+                        throw e
+                    } catch (e: QobuzException) {
+                        val code = e.statusCode
+                        if (code == 404) {
+                            limiter.releaseStatus(nowMs().toULong(), 404, null, null, null)
+                            released = true
+                            liveCalls++
+                            null
+                        } else {
+                            if (code in 400..599) {
+                                limiter.releaseStatus(nowMs().toULong(), code, null, null, null)
+                            } else {
+                                limiter.releaseNetworkError(nowMs().toULong())
+                            }
+                            released = true
+                            liveCalls++
+                            throw AbortException(false, "$path: ${e.message}")
+                        }
+                    } catch (e: Exception) {
+                        limiter.releaseNetworkError(nowMs().toULong())
+                        released = true
+                        liveCalls++
+                        throw AbortException(false, "$path: ${e.message}")
+                    } finally {
+                        if (!released) {
+                            limiter.releaseAborted()
+                        }
+                    }
                 }
+            } catch (e: AbortException) {
+                throw e
+            } catch (e: Exception) {
+                throw AbortException(false, "$path: ${e.message}")
             }
 
-            return try {
-                val raw = api.getRaw(path, params)
-                limiter.releaseSuccess(nowMs().toULong(), null, null)
-                liveCalls++
-                cache.put(namespace, key, raw, nowS)
-                JSONObject(raw)
-            } catch (e: QobuzException) {
-                val code = e.statusCode
-                if (code == 404) {
-                    limiter.releaseStatus(nowMs().toULong(), 404, null, null, null)
-                    liveCalls++
-                    cache.putMiss(namespace, key, nowS)
-                    null
-                } else {
-                    if (code in 400..599) {
-                        limiter.releaseStatus(nowMs().toULong(), code, null, null, null)
-                    } else {
-                        limiter.releaseNetworkError(nowMs().toULong())
-                    }
-                    throw AbortException(false, "$path: ${e.message}")
-                }
-            } catch (e: Exception) {
-                limiter.releaseNetworkError(nowMs().toULong())
-                throw AbortException(false, "$path: ${e.message}")
+            if (res.fromCache) {
+                cacheHits++
+            }
+            return when (val lookup = res.lookup) {
+                is CacheLookup.Hit -> runCatching { JSONObject(lookup.body) }
+                    .getOrElse { throw AbortException(false, "$path: ${it.message}") }
+                CacheLookup.Miss, CacheLookup.Absent -> null
             }
         }
 
@@ -477,16 +506,23 @@ class QobuzTasteProvider(
             }
         }
 
+        /** Niche label specificity with conglomerate dampening, matching
+         *  `resonance_taste::label_specificity_from`. */
+        fun labelSpecificity(label: String, albumsCount: Int): Float {
+            if (label.isBlank()) return 0f
+            val cong = isConglomerate(label)
+            val factor = if (cong) 0.25f else 1.0f
+            val count = if (albumsCount > 0) albumsCount else if (cong) 5000 else 150
+            return (factor / (1f + ln(1f + count.toFloat() / 30f))).coerceIn(0f, 1f)
+        }
+
         fun preScoreCandidateAlbum(album: RemoteAlbum, channel: String, seeds: SeedSnapshot): Float {
             var score = 0f
             if (album.artistId.isNotBlank() && album.artistId !in seeds.ownedArtistIds) {
                 score += 0.55f
             }
             if (album.label.isNotBlank()) {
-                val cong = isConglomerate(album.label)
-                val factor = if (cong) 0.25f else 1.0f
-                val count = if (album.labelAlbumsCount > 0) album.labelAlbumsCount else if (cong) 5000 else 150
-                val spec = (factor / (1f + ln(1f + count.toFloat() / 30f))).coerceIn(0f, 1f)
+                val spec = labelSpecificity(album.label, album.labelAlbumsCount)
                 val aff = seeds.likedLabels[album.label.trim().lowercase()] ?: 0.25f
                 score += spec * (0.40f + aff)
             }

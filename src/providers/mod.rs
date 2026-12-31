@@ -448,6 +448,14 @@ impl CandidatePool {
             self.genre_parents.insert(gid, name.clone());
         }
 
+        // Remove any previously pooled candidates that the listener now owns.
+        if !owned_tracks.is_empty() {
+            self.tracks.retain(|at| !owned_tracks.contains(&at.track.id));
+        }
+        if !owned_albums.is_empty() {
+            self.albums.retain(|aa| !owned_albums.contains(&aa.album.id));
+        }
+
         let mut track_pos: HashMap<String, usize> = self
             .tracks
             .iter()

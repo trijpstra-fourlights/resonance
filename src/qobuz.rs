@@ -2307,15 +2307,28 @@ fn parse_u32_vec(v: Option<&serde_json::Value>) -> Vec<u32> {
 }
 
 /// Extract an HTTP status code (e.g. `404`, `429`, `503`) from a `qobuz` error string.
+///
+/// Matches explicit HTTP status markers (`"HTTP <code>"` or `"status <code>"`)
+/// so URLs, port numbers (`:443`), query parameters (`album_id=404`), and
+/// transport timeouts are never misclassified as HTTP status codes.
 pub fn http_status_from_error(err: &str) -> Option<u16> {
-    // `request()` formats errors as "HTTP 404 ..." or "status 429" or "404 ...".
-    for token in err.split(|c: char| !c.is_ascii_alphanumeric()) {
-        if token.len() == 3 && token.bytes().all(|b| b.is_ascii_digit()) {
-            if let Ok(code) = token.parse::<u16>() {
-                if (400..=599).contains(&code) {
-                    return Some(code);
+    let lower = err.to_ascii_lowercase();
+    for prefix in ["http ", "status ", "status code "] {
+        let mut search = lower.as_str();
+        while let Some(pos) = search.find(prefix) {
+            let after = &search[pos + prefix.len()..];
+            let digits: String = after
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if digits.len() == 3 {
+                if let Ok(code) = digits.parse::<u16>() {
+                    if (400..=599).contains(&code) {
+                        return Some(code);
+                    }
                 }
             }
+            search = after;
         }
     }
     None
@@ -2968,7 +2981,22 @@ pub fn radio_tracks_from(v: &serde_json::Value) -> Vec<RemoteTrack> {
             }
         }
         if t.get("streamable").is_none() {
-            r.streamable = true;
+            r.streamable = t
+                .get("rights")
+                .and_then(|x| x.get("streamable"))
+                .and_then(|b| b.as_bool())
+                .unwrap_or(true);
+        }
+        if !r.hires {
+            r.hires = t
+                .get("rights")
+                .and_then(|x| x.get("hires_streamable"))
+                .and_then(|b| b.as_bool())
+                .unwrap_or(false)
+                || t.get("audio_info")
+                    .and_then(|a| a.get("maximum_bit_depth"))
+                    .and_then(|n| n.as_u64())
+                    .is_some_and(|bits| bits >= 24);
         }
         if r.cover.is_none() {
             r.cover = station_cover.clone();

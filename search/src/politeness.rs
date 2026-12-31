@@ -290,6 +290,12 @@ impl CircuitBreaker {
         self.open_until_ms = None;
         self.half_open_probe_in_flight = false;
     }
+
+    /// Release an in-flight half-open probe when the caller aborts/panics before
+    /// receiving a response, without altering failure streaks.
+    pub fn cancel_half_open_probe(&mut self) {
+        self.half_open_probe_in_flight = false;
+    }
 }
 
 /// Per-host rate limiter combining concurrency cap, minimum spacing,
@@ -381,8 +387,18 @@ impl HostRateLimiter {
         let retry_after_ms = retry_after_header.and_then(parse_seconds_header_ms);
         let remaining = remaining_header.and_then(parse_remaining_header);
         let reset_in_ms = reset_in_header.and_then(parse_seconds_header_ms);
+        let server_wait_ms = match (retry_after_ms, reset_in_ms) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+        let circuit_wait = if status == 429 {
+            server_wait_ms
+        } else {
+            retry_after_ms
+        };
 
-        self.circuit.record_status(status, now_ms, retry_after_ms);
+        self.circuit.record_status(status, now_ms, circuit_wait);
 
         if (200..=399).contains(&status) {
             self.backoff_step = 0;
@@ -394,7 +410,7 @@ impl HostRateLimiter {
             }
         } else if status == 429 || status >= 500 {
             let exp = self.next_backoff_ms();
-            let wait = retry_after_ms.unwrap_or(exp).max(exp);
+            let wait = circuit_wait.unwrap_or(exp).max(exp);
             self.advance_next_allowed(now_ms.saturating_add(wait));
         } else {
             // Ordinary 4xx (e.g. 404) does not incur backoff.
@@ -408,6 +424,13 @@ impl HostRateLimiter {
         self.circuit.record_network_error(now_ms);
         let wait = self.next_backoff_ms();
         self.advance_next_allowed(now_ms.saturating_add(wait));
+    }
+
+    /// Release a slot when a caller aborts/panics before receiving an outcome
+    /// (e.g. from an RAII guard), freeing concurrency and any half-open probe.
+    pub fn release_aborted(&mut self) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        self.circuit.cancel_half_open_probe();
     }
 
     pub fn reset(&mut self) {
@@ -865,5 +888,41 @@ mod tests {
         let stem = cache_filename_hex("  ABC ");
         assert_eq!(stem.len(), 32);
         assert_eq!(stem, "ba7816bf8f01cfea414140de5dae2223");
+    }
+
+    #[test]
+    fn rate_limit_429_respects_reset_in_when_retry_after_absent() {
+        let mut rl = HostRateLimiter::for_host(HostKind::ListenBrainz);
+        assert_eq!(rl.try_acquire(1_000), AcquireOutcome::Granted);
+        rl.release_status(1_100, 429, None, Some("0"), Some("900"));
+        assert_eq!(rl.circuit_state(1_100), CircuitState::Open);
+        match rl.try_acquire(2_000) {
+            AcquireOutcome::CircuitOpen { retry_after_ms } => {
+                assert!(
+                    retry_after_ms >= 899_000,
+                    "429 with X-RateLimit-Reset-In: 900 must keep circuit open >= 900s, got {retry_after_ms}"
+                );
+            }
+            other => panic!("expected CircuitOpen, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn release_aborted_frees_slot_and_half_open_probe() {
+        let mut rl = HostRateLimiter::for_host(HostKind::QobuzDiscovery);
+        assert_eq!(rl.try_acquire(0), AcquireOutcome::Granted);
+        rl.release_status(50, 503, None, None, None);
+        assert_eq!(rl.circuit_state(50), CircuitState::Open);
+        // After cooldown, acquire half-open probe then abort it.
+        let probe_t = 50 + CIRCUIT_BREAKER_OPEN_MS + 1;
+        assert_eq!(rl.circuit_state(probe_t), CircuitState::HalfOpen);
+        assert_eq!(rl.try_acquire(probe_t), AcquireOutcome::Granted);
+        assert_eq!(rl.in_flight(), 1);
+        rl.release_aborted();
+        assert_eq!(rl.in_flight(), 0);
+        // Another half-open probe must now be allowed once spacing passes.
+        assert_eq!(rl.try_acquire(probe_t + 250), AcquireOutcome::Granted);
+        rl.release_success(probe_t + 300, None, None);
+        assert_eq!(rl.circuit_state(probe_t + 300), CircuitState::Closed);
     }
 }

@@ -1034,6 +1034,20 @@ impl ResonanceApp {
         // records seed the profile) and the person plays something.
         let history: Vec<PlayEvent> = Vec::new();
 
+        let api_cache = crate::search_cache::ApiCache::default_app();
+        let search_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_SEARCH,
+        );
+        let album_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ALBUM,
+        );
+        let artist_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ARTIST,
+        );
+
         let mut app = ResonanceApp {
             cat,
             index,
@@ -1088,10 +1102,10 @@ impl ResonanceApp {
                 MIN_REMOTE_QUERY,
             ),
             remote_rx: None,
-            search_disk: crate::search_cache::DiskCache::search(),
-            album_disk: crate::search_cache::DiskCache::entity("album"),
-            artist_disk: crate::search_cache::DiskCache::entity("artist"),
-            api_cache: crate::search_cache::ApiCache::default_app(),
+            search_disk,
+            album_disk,
+            artist_disk,
+            api_cache,
             qobuz_limiter: std::sync::Arc::new(std::sync::Mutex::new(
                 resonance_search::HostRateLimiter::for_host(
                     resonance_search::HostKind::QobuzDiscovery,
@@ -2914,7 +2928,36 @@ impl ResonanceApp {
     }
 
     /// Open a catalogue album, saving where the person was.
+    /// When the release is unexpanded (0 loaded tracks) and has a Qobuz id
+    /// while signed in, lazily fetches its tracks via `album/get` (through the
+    /// shared 30d `qobuz/album` cache) so score-before-expand candidates open
+    /// playable on click.
     pub fn open_album_page(&mut self, album: usize) {
+        if self.qobuz.is_some() {
+            if let Some(al) = self.cat.albums.get(album) {
+                if al.track_ids.is_empty() && !al.qobuz_id.is_empty() {
+                    let qid = al.qobuz_id.clone();
+                    let title = al.title.clone();
+                    let artist = self.cat.artist_name(al.artist_id).to_string();
+                    let cover = al.cover.clone();
+                    self.push_nav();
+                    self.open_album = None;
+                    self.open_artist = None;
+                    self.remote_album_page = Some(RemoteAlbumPage {
+                        qobuz_id: qid.clone(),
+                        title,
+                        artist,
+                        cover,
+                        loading: true,
+                        error: String::new(),
+                    });
+                    self.remote_artist_page = None;
+                    self.view = View::Discover;
+                    self.start_album_fetch(&qid);
+                    return;
+                }
+            }
+        }
         self.push_nav();
         self.open_album = Some(album);
         self.open_artist = None;
@@ -2993,7 +3036,12 @@ impl ResonanceApp {
         if !q.is_empty() {
             self.remember_search(&q, "query", "", "open", 0);
         }
-        if let Some(i) = self.cat.albums.iter().position(|a| a.qobuz_id == qid) {
+        if let Some(i) = self
+            .cat
+            .albums
+            .iter()
+            .position(|a| a.qobuz_id == qid && !a.track_ids.is_empty())
+        {
             self.open_album_page(i);
             return;
         }
@@ -6821,8 +6869,7 @@ impl ResonanceApp {
             self.status = "Added to queue.".to_string();
         }
         if let Some(a) = open {
-            self.open_album = Some(a);
-            self.open_artist = None;
+            self.open_album_page(a);
         }
     }
 
@@ -7007,8 +7054,7 @@ impl ResonanceApp {
             self.play_album_shelf_from(i);
         }
         if let Some(a) = open {
-            self.open_album = Some(a);
-            self.open_artist = None;
+            self.open_album_page(a);
         }
     }
 

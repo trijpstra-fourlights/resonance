@@ -734,7 +734,18 @@ class QobuzApi(
                     val a = o.optJSONArray("artists")?.optJSONObject(0)
                     if (a != null) t = t.copy(artist = a.optString("name"), artistId = a.optString("id"))
                 }
-                if (!o.has("streamable")) t = t.copy(streamable = true)
+                if (!o.has("streamable")) {
+                    val rights = o.optJSONObject("rights")
+                    val canStream = if (rights != null && rights.has("streamable")) {
+                        rights.optBoolean("streamable", true)
+                    } else true
+                    t = t.copy(streamable = canStream)
+                }
+                if (!t.hires) {
+                    val rightsHires = o.optJSONObject("rights")?.optBoolean("hires_streamable", false) == true
+                    val bitDepth = o.optJSONObject("audio_info")?.optInt("maximum_bit_depth", 0) ?: 0
+                    if (rightsHires || bitDepth >= 24) t = t.copy(hires = true)
+                }
                 if (t.cover == null) t = t.copy(cover = stationCover)
                 t
             }

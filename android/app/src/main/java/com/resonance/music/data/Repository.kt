@@ -965,16 +965,18 @@ class Repository private constructor(private val ctx: Context) {
         val client = api() ?: return@withContext Result.failure(QobuzException("not signed in"))
         try {
             val nowS = ApiCache.nowSeconds()
-            // Warm localized genre/list (30d cache) if not already known.
+            // Warm localized genre/list (30d cache) via single-flight getOrFetch,
+            // validating JSON before caching.
             val gp: Map<Int, String> = genreParents.ifEmpty {
                 runCatching {
-                    when (val hit = apiCache.get("qobuz/genre_list", "root", nowS)) {
-                        is CacheLookup.Hit -> QobuzApi.parseGenreList(JSONObject(hit.body))
-                        else -> {
-                            val raw = client.getRaw("genre/list")
-                            apiCache.put("qobuz/genre_list", "root", raw, nowS)
-                            QobuzApi.parseGenreList(JSONObject(raw))
-                        }
+                    val res = apiCache.getOrFetch("qobuz/genre_list", "root", nowS) {
+                        val raw = client.getRaw("genre/list")
+                        JSONObject(raw) // validate before caching
+                        raw
+                    }
+                    when (val lookup = res.lookup) {
+                        is CacheLookup.Hit -> QobuzApi.parseGenreList(JSONObject(lookup.body))
+                        else -> emptyMap()
                     }
                 }.getOrDefault(emptyMap())
             }
@@ -1151,6 +1153,21 @@ class Repository private constructor(private val ctx: Context) {
                 // Persist unexpanded saved albums & followed artists beside tracks.
                 val extras = fresh.toJson().apply { put("songs", JSONArray()) }
                 store.saveLibraryExtras(extras)
+                // Persist updated library provider signals & genre map to candidates-<user>.json
+                // so free library label/performer signals survive restart even before discover().
+                if (store.userId.isNotBlank() && (!libSignals.isEmpty || gp.isNotEmpty())) {
+                    candidatePoolStore.save(
+                        CandidatePoolStore.PoolData(
+                            userId = store.userId,
+                            updatedAtS = nowS,
+                            catalog = upstream,
+                            genreParents = genreParents,
+                            providerSignals = providerSignals,
+                            trackAges = trackAges,
+                            albumAges = albumAges
+                        )
+                    )
+                }
                 seedProfileFromLibrary()
                 rebuild()
                 status = "${fresh.size} records from your saved library" +
@@ -1227,7 +1244,8 @@ class Repository private constructor(private val ctx: Context) {
             val likedGenres = profile.genre.entries.associate { it.key.trim().lowercase() to it.value }
             val likedLabels = profile.label.entries.associate { it.key.trim().lowercase() to it.value }
 
-            // Niche label seeds & root genre IDs from saved album metadata.
+            // Niche label seeds & root genre IDs from saved album metadata,
+            // prioritized by profile_affinity * label_specificity (conglomerate-dampened).
             val labelSeedMap = LinkedHashMap<String, LabelSeed>()
             val rootGenreCounts = HashMap<Int, Float>()
             for (key in library.savedAlbumKeys()) {
@@ -1236,7 +1254,8 @@ class Repository private constructor(private val ctx: Context) {
                     val aff = likedLabels[meta.label.trim().lowercase()] ?: 0.25f
                     val existing = labelSeedMap[meta.labelId]
                     val count = maxOf(meta.labelAlbumsCount, existing?.albumsCount ?: 0)
-                    labelSeedMap[meta.labelId] = LabelSeed(meta.labelId, meta.label, count, aff)
+                    val spec = QobuzTasteProvider.labelSpecificity(meta.label, count)
+                    labelSeedMap[meta.labelId] = LabelSeed(meta.labelId, meta.label, count, aff * spec)
                 }
                 meta.genrePath.firstOrNull()?.let { root ->
                     val w = likedGenres[meta.genre.trim().lowercase()] ?: 0.25f
@@ -1253,6 +1272,7 @@ class Repository private constructor(private val ctx: Context) {
             }
             val ownedArtists = HashSet<String>().apply {
                 for (s in library.songs) if (s.artistQid.isNotBlank()) add(s.artistQid)
+                for (k in library.savedAlbumKeys()) library.albumMeta(k)?.artistQid?.takeIf { it.isNotBlank() }?.let(::add)
                 for (k in library.followedArtistKeys()) library.artistMeta(k)?.qid?.takeIf { it.isNotBlank() }?.let(::add)
             }
 
@@ -1341,12 +1361,16 @@ class Repository private constructor(private val ctx: Context) {
                         s.albumProductType, s.parent
                     )
                 }
+                var keptAlbumCount = kept.albumTitles.size
                 for ((key, title) in upstream.albumTitles.withIndex()) {
+                    if (keptAlbumCount >= CandidatePoolStore.ALBUM_POOL_CAP) break
                     val qid = upstream.albumQobuzId(key)
+                    if (qid.isNotBlank() && qid in ownedAlbums) continue
                     val age = albumAges[qid]
                     if (age != null && (nowS - age.first > CandidatePoolStore.MAX_AGE_S ||
                             age.second >= CandidatePoolStore.MAX_UNPLAYED_SHOWS)) continue
                     val meta = upstream.albumMeta(key)
+                    val beforeAlbums = kept.albumTitles.size
                     kept.noteAlbum(
                         title = title,
                         tracksCount = upstream.albumReleaseTracks(key),
@@ -1366,6 +1390,7 @@ class Repository private constructor(private val ctx: Context) {
                         labelAlbumsCount = meta?.labelAlbumsCount ?: 0,
                         genrePath = meta?.genrePath.orEmpty()
                     )
+                    if (kept.albumTitles.size > beforeAlbums) keptAlbumCount++
                 }
 
                 if (!output.signals.isEmpty) {

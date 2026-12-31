@@ -427,6 +427,11 @@ class CandidatePoolStore(private val cacheDir: File) {
             val aAges = parseAges(root.optJSONObject("albumAges"))
 
             val prunedCat = pruneCatalog(cat, tAges, aAges, nowS)
+            val keptAlbumQids = HashSet<String>()
+            for (k in prunedCat.albumTitles.indices) {
+                val q = prunedCat.albumQobuzId(k)
+                if (q.isNotBlank()) keptAlbumQids.add(q)
+            }
             PoolData(
                 userId = storedUser.ifBlank { userId },
                 updatedAtS = root.optLong("updatedAtS", 0L),
@@ -434,7 +439,7 @@ class CandidatePoolStore(private val cacheDir: File) {
                 genreParents = gp,
                 providerSignals = sigs,
                 trackAges = tAges.filterKeys { prunedCat.byQid(it) != null },
-                albumAges = aAges
+                albumAges = aAges.filterKeys { it in keptAlbumQids }
             )
         }.getOrNull()
     }
@@ -501,40 +506,51 @@ class CandidatePoolStore(private val cacheDir: File) {
                 s.albumProductType, s.parent
             )
         }
-        var notedCount = 0
-        for ((key, title) in cat.albumTitles.withIndex()) {
-            if (notedCount >= ALBUM_POOL_CAP) break
-            val qid = cat.albumQobuzId(key)
-            val age = albumAges[qid]
-            if (age != null && ((nowS - age.first) > MAX_AGE_S || age.second >= MAX_UNPLAYED_SHOWS)) {
-                continue
+        val eligibleAlbums = cat.albumTitles.indices
+            .mapNotNull { key ->
+                val title = cat.albumTitles[key]
+                val qid = cat.albumQobuzId(key)
+                val age = albumAges[qid]
+                if (age != null && ((nowS - age.first) > MAX_AGE_S || age.second >= MAX_UNPLAYED_SHOWS)) {
+                    return@mapNotNull null
+                }
+                val meta = cat.albumMeta(key)
+                val size = cat.albumReleaseTracks(key)
+                val rt = cat.albumReleaseType(key)
+                val pt = cat.albumProductType(key)
+                if (qid.isBlank() && size <= 0 && rt.isBlank() && pt.isBlank() && meta == null) {
+                    return@mapNotNull null
+                }
+                Triple(key, qid, age?.first ?: nowS)
             }
+            .sortedWith(compareByDescending<Triple<Int, String, Long>> { it.third }.thenBy { it.second })
+            .take(ALBUM_POOL_CAP)
+
+        for ((key, qid, _) in eligibleAlbums) {
+            val title = cat.albumTitles[key]
             val meta = cat.albumMeta(key)
             val size = cat.albumReleaseTracks(key)
             val rt = cat.albumReleaseType(key)
             val pt = cat.albumProductType(key)
-            if (qid.isNotBlank() || size > 0 || rt.isNotBlank() || pt.isNotBlank() || meta != null) {
-                kept.noteAlbum(
-                    title = title,
-                    tracksCount = size,
-                    releaseType = rt,
-                    productType = pt,
-                    albumId = qid,
-                    artist = meta?.artist.orEmpty(),
-                    artistQid = meta?.artistQid.orEmpty(),
-                    genre = meta?.genre.orEmpty(),
-                    parentGenre = meta?.parentGenre.orEmpty(),
-                    label = meta?.label.orEmpty(),
-                    year = meta?.year ?: 0,
-                    cover = meta?.cover,
-                    hires = meta?.hires ?: false,
-                    inLibrary = false,
-                    labelId = meta?.labelId.orEmpty(),
-                    labelAlbumsCount = meta?.labelAlbumsCount ?: 0,
-                    genrePath = meta?.genrePath.orEmpty()
-                )
-                notedCount++
-            }
+            kept.noteAlbum(
+                title = title,
+                tracksCount = size,
+                releaseType = rt,
+                productType = pt,
+                albumId = qid,
+                artist = meta?.artist.orEmpty(),
+                artistQid = meta?.artistQid.orEmpty(),
+                genre = meta?.genre.orEmpty(),
+                parentGenre = meta?.parentGenre.orEmpty(),
+                label = meta?.label.orEmpty(),
+                year = meta?.year ?: 0,
+                cover = meta?.cover,
+                hires = meta?.hires ?: false,
+                inLibrary = false,
+                labelId = meta?.labelId.orEmpty(),
+                labelAlbumsCount = meta?.labelAlbumsCount ?: 0,
+                genrePath = meta?.genrePath.orEmpty()
+            )
         }
         return kept
     }

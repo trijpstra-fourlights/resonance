@@ -584,18 +584,19 @@ impl ApiCache {
     }
 
     /// Clear every namespace and remove everything under [`Self::root`].
+    /// Keeps existing namespace handles attached so shared [`DiskCache`]
+    /// wrappers remain unified with this [`ApiCache`] after a clear.
     pub fn clear_all(&self) {
         let handles: Vec<Arc<Mutex<NamespaceState>>> = {
-            let mut map = self.inner.namespaces.lock().expect("namespaces lock");
-            map.drain().map(|(_, v)| v).collect()
+            let map = self.inner.namespaces.lock().expect("namespaces lock");
+            map.values().cloned().collect()
         };
         for h in handles {
             let mut st = h.lock().expect("ns lock");
             st.dirty = false;
             st.dirty_ops = 0;
-            if let Some(idx) = st.index.as_mut() {
-                idx.entries.clear();
-            }
+            st.last_flush_s = None;
+            st.index = Some(Index::default());
         }
         let _ = crate::cache::clear_dir_in(&self.inner.root);
     }
@@ -664,6 +665,22 @@ impl DiskCache {
         DiskCache {
             state: Arc::new(Mutex::new(NamespaceState::new(dir, tier))),
             legacy_policy: policy,
+        }
+    }
+
+    /// Bind a [`DiskCache`] handle directly to `cache`'s shared namespace lock
+    /// and in-memory index so browsing (`album_disk`, `artist_disk`,
+    /// `search_disk`) and discovery (`api_cache`) share one coherent view with
+    /// zero split-brain `index.json` clobbering.
+    pub fn from_api_cache(cache: &ApiCache, namespace: &str) -> DiskCache {
+        let state = cache.namespace_handle(namespace);
+        let tier = CacheTiers::for_namespace(namespace);
+        DiskCache {
+            state,
+            legacy_policy: CachePolicy {
+                ttl_s: tier.positive_ttl_s,
+                max_entries: tier.max_entries,
+            },
         }
     }
 
@@ -1065,6 +1082,56 @@ mod tests {
                 CacheLookup::Hit("{\"ok\":1}".to_string())
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_cache_from_api_cache_shares_state_without_clobbering_even_after_clear() {
+        let dir = temp_dir("shared-handle");
+        let api = ApiCache::new(dir.clone());
+        let mut album_disk = DiskCache::from_api_cache(&api, CacheTiers::QOBUZ_ALBUM);
+
+        // Discovery puts alb-1; browse immediately sees it and puts alb-2 without clobbering alb-1.
+        api.put(CacheTiers::QOBUZ_ALBUM, "alb-1", "{\"id\":\"alb-1\"}", 100);
+        assert_eq!(
+            album_disk.get("alb-1", 101).as_deref(),
+            Some("{\"id\":\"alb-1\"}")
+        );
+        album_disk.put("alb-2", "{\"id\":\"alb-2\"}", 102);
+        assert_eq!(
+            api.get(CacheTiers::QOBUZ_ALBUM, "alb-2", 103),
+            CacheLookup::Hit("{\"id\":\"alb-2\"}".to_string())
+        );
+        api.flush();
+
+        // After clear_all, both views stay empty AND subsequent writes remain shared.
+        api.clear_all();
+        assert!(album_disk.get("alb-1", 104).is_none());
+        assert!(album_disk.get("alb-2", 104).is_none());
+
+        api.put(CacheTiers::QOBUZ_ALBUM, "alb-3", "{\"id\":\"alb-3\"}", 200);
+        assert_eq!(
+            album_disk.get("alb-3", 201).as_deref(),
+            Some("{\"id\":\"alb-3\"}")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_index_json_recovers_cleanly_without_panicking() {
+        let dir = temp_dir("corrupt-index");
+        let album_dir = dir.join("qobuz").join("album");
+        std::fs::create_dir_all(&album_dir).unwrap();
+        std::fs::write(album_dir.join("index.json"), "{truncated json").unwrap();
+
+        let api = ApiCache::new(dir.clone());
+        assert_eq!(api.get(CacheTiers::QOBUZ_ALBUM, "k1", 100), CacheLookup::Absent);
+        api.put(CacheTiers::QOBUZ_ALBUM, "k1", "{\"ok\":true}", 100);
+        api.flush();
+        assert_eq!(
+            api.get(CacheTiers::QOBUZ_ALBUM, "k1", 101),
+            CacheLookup::Hit("{\"ok\":true}".to_string())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

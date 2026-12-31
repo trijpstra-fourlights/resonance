@@ -1973,6 +1973,10 @@ impl HostLimiter {
             .release_network_error(now_ms);
     }
 
+    pub fn release_aborted(&self) {
+        self.inner.lock().expect("limiter lock").release_aborted();
+    }
+
     pub fn circuit_state(&self, now_ms: u64) -> CircuitState {
         from_circuit_state(
             self.inner

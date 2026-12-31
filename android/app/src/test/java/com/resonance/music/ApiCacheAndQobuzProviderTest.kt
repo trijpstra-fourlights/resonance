@@ -324,4 +324,106 @@ class ApiCacheAndQobuzProviderTest {
         assertNotNull(expired)
         assertFalse(expired!!.catalog.albumTitles.contains("Unexpanded Candidate"))
     }
+
+    @Test
+    fun malformed200DoesNotPoisonCacheOrTripCircuitAndOpenCircuitDoesNotBurnBudget() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setBody("<html>Captive Portal</html>")
+        }
+        val baseUrl = server.url("").toString().trimEnd('/')
+        val api = QobuzApi("app", "tok", emptyList(), baseUrl = baseUrl)
+        val cache = ApiCache(File(tempDir, "malformed-cache"))
+        val limiter = HostLimiter(HostKind.QOBUZ_DISCOVERY)
+        val provider = QobuzTasteProvider(api, sleepOnWait = false)
+
+        val out = provider.discover(SeedSnapshot(), cache, limiter, DiscoveryBudget(20), nowS = 5_000L)
+        assertTrue(out.notes.isNotEmpty())
+        assertEquals(CacheLookup.Absent, cache.get("qobuz/genre_list", "root", nowS = 5_001L))
+        assertEquals("limiter slot must be released once on malformed JSON", 0, limiter.inFlight())
+        assertEquals(
+            "malformed JSON must not double-release or trip circuit breaker",
+            CircuitState.CLOSED,
+            limiter.circuitState(5_001_000UL)
+        )
+
+        // Trip circuit breaker with 429; discover must spend 0 budget tokens.
+        assertEquals(AcquireOutcome.Granted, limiter.tryAcquire(5_002_000UL))
+        limiter.releaseStatus(5_002_050UL, 429, null, null, null)
+        val budgetOpen = DiscoveryBudget(20)
+        provider.discover(SeedSnapshot(), cache, limiter, budgetOpen, nowS = 5_003L)
+        assertEquals(0, budgetOpen.spent())
+
+        // releaseAborted frees concurrency slot cleanly.
+        val lim2 = HostLimiter(HostKind.QOBUZ_DISCOVERY)
+        assertEquals(AcquireOutcome.Granted, lim2.tryAcquire(0UL))
+        assertEquals(1, lim2.inFlight())
+        lim2.releaseAborted()
+        assertEquals(0, lim2.inFlight())
+    }
+
+    @Test
+    fun radioTracksHonorRightsAndCandidatePoolEvictsOldestAlbumsFirst() {
+        val radioJson = org.json.JSONObject(
+            """
+            {"tracks":{"items":[
+              {"id":1,"title":"Blocked","duration":180,"rights":{"streamable":false,"hires_streamable":false},"artists":[{"id":10,"name":"A"}]},
+              {"id":2,"title":"HiRes","duration":200,"rights":{"streamable":true,"hires_streamable":true},"audio_info":{"maximum_bit_depth":24},"artists":[{"id":11,"name":"B"}]}
+            ]}}
+            """.trimIndent()
+        )
+        val parsed = QobuzApi.parseRadioTracks(radioJson)
+        assertEquals(2, parsed.size)
+        assertFalse(parsed[0].streamable)
+        assertTrue(parsed[1].streamable)
+        assertTrue(parsed[1].hires)
+
+        // Label specificity ranks small indie ahead of conglomerate.
+        val indie = QobuzTasteProvider.labelSpecificity("Houndstooth", 320)
+        val major = QobuzTasteProvider.labelSpecificity("Universal Music UK", 320)
+        assertTrue("indie ($indie) must outrank conglomerate ($major)", indie > major * 2f)
+
+        // CandidatePoolStore keeps newest ALBUM_POOL_CAP albums when over cap.
+        val cat = Catalog()
+        val ages = HashMap<String, Pair<Long, Int>>()
+        val total = CandidatePoolStore.ALBUM_POOL_CAP + 5
+        for (i in 0 until total) {
+            val qid = "alb-$i"
+            cat.noteAlbum(
+                title = "Album $i",
+                tracksCount = 10,
+                releaseType = "album",
+                productType = "album",
+                albumId = qid,
+                artist = "Artist $i",
+                genre = "Ambient"
+            )
+            ages[qid] = (1_000L + i.toLong()) to 0
+        }
+        val poolStore = CandidatePoolStore(tempDir)
+        assertTrue(
+            poolStore.save(
+                CandidatePoolStore.PoolData(
+                    userId = "u-cap",
+                    updatedAtS = 2_000L,
+                    catalog = cat,
+                    genreParents = emptyMap(),
+                    providerSignals = emptyMap(),
+                    trackAges = emptyMap(),
+                    albumAges = ages
+                )
+            )
+        )
+        val loaded = poolStore.load("u-cap", nowS = 2_000L)
+        assertNotNull(loaded)
+        assertEquals(CandidatePoolStore.ALBUM_POOL_CAP, loaded!!.catalog.albumTitles.size)
+        assertTrue(
+            "newest album must be retained",
+            loaded.catalog.albumTitles.contains("Album ${total - 1}")
+        )
+        assertFalse(
+            "oldest album must be evicted first",
+            loaded.catalog.albumTitles.contains("Album 0")
+        )
+    }
 }

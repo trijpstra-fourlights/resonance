@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use resonance_search::{AcquireOutcome, CacheTiers, HostRateLimiter, PullBudget};
+use resonance_search::{AcquireOutcome, CacheTiers, CircuitState, HostRateLimiter, PullBudget};
 use resonance_taste::{
     label_specificity_from, is_conglomerate_name, CreditRole, LabelMetadata, PlayEvent,
     SimilarityKind, TasteProfile,
@@ -397,6 +397,47 @@ pub struct QobuzTasteProvider<'a> {
     sleep_on_wait: bool,
 }
 
+struct LimiterSlotGuard<'a> {
+    limiter: &'a Mutex<HostRateLimiter>,
+    released: bool,
+}
+
+impl<'a> LimiterSlotGuard<'a> {
+    fn release_success(mut self, now_ms: u64) {
+        self.released = true;
+        self.limiter
+            .lock()
+            .expect("limiter lock")
+            .release_success(now_ms, None, None);
+    }
+
+    fn release_status(mut self, now_ms: u64, status: u16) {
+        self.released = true;
+        self.limiter
+            .lock()
+            .expect("limiter lock")
+            .release_status(now_ms, status, None, None, None);
+    }
+
+    fn release_network_error(mut self, now_ms: u64) {
+        self.released = true;
+        self.limiter
+            .lock()
+            .expect("limiter lock")
+            .release_network_error(now_ms);
+    }
+}
+
+impl Drop for LimiterSlotGuard<'_> {
+    fn drop(&mut self) {
+        if !self.released {
+            if let Ok(mut guard) = self.limiter.lock() {
+                guard.release_aborted();
+            }
+        }
+    }
+}
+
 impl<'a> QobuzTasteProvider<'a> {
     pub fn new(api: &'a Api) -> Self {
         Self {
@@ -439,80 +480,89 @@ impl<'a> QobuzTasteProvider<'a> {
         cache_hits: &mut u32,
         live_calls: &mut u32,
     ) -> Result<Option<serde_json::Value>, CallAbort> {
-        match cache.get(namespace, key, now_s) {
-            CacheLookup::Hit(body) => {
-                *cache_hits += 1;
-                return serde_json::from_str(&body)
-                    .map(Some)
-                    .map_err(|e| CallAbort::Error(format!("{path} (cached): {e}")));
-            }
-            CacheLookup::Miss => {
-                *cache_hits += 1;
-                return Ok(None);
-            }
-            CacheLookup::Absent => {}
-        }
+        let mut abort_reason: Option<CallAbort> = None;
 
-        if !budget.try_consume() {
-            return Err(CallAbort::BudgetExhausted);
-        }
+        let fetch_res = cache.get_or_fetch(namespace, key, now_s, || {
+            // Check circuit breaker before consuming budget so an open circuit
+            // never wastes per-refresh miss tokens.
+            let t0 = self.now_ms(virtual_clock);
+            if limiter.lock().expect("limiter lock").circuit_state(t0) == CircuitState::Open {
+                abort_reason = Some(CallAbort::CircuitOpen);
+                return Err("circuit breaker open".to_string());
+            }
+            if !budget.try_consume() {
+                abort_reason = Some(CallAbort::BudgetExhausted);
+                return Err("discovery budget exhausted".to_string());
+            }
 
-        // Acquire a politeness slot from the shared HostRateLimiter.
-        loop {
-            let t = self.now_ms(virtual_clock);
-            let outcome = limiter.lock().expect("limiter lock").try_acquire(t);
-            match outcome {
-                AcquireOutcome::Granted => break,
-                AcquireOutcome::Wait { wait_ms } => {
-                    if self.sleep_on_wait {
-                        std::thread::sleep(Duration::from_millis(wait_ms.min(2_000)));
-                    } else {
-                        *virtual_clock = virtual_clock.saturating_add(wait_ms.max(1));
+            // Acquire a politeness slot from the shared HostRateLimiter.
+            let slot = loop {
+                let t = self.now_ms(virtual_clock);
+                let outcome = limiter.lock().expect("limiter lock").try_acquire(t);
+                match outcome {
+                    AcquireOutcome::Granted => {
+                        break LimiterSlotGuard {
+                            limiter,
+                            released: false,
+                        };
+                    }
+                    AcquireOutcome::Wait { wait_ms } => {
+                        if self.sleep_on_wait {
+                            std::thread::sleep(Duration::from_millis(wait_ms.min(2_000)));
+                        } else {
+                            *virtual_clock = virtual_clock.saturating_add(wait_ms.max(1));
+                        }
+                    }
+                    AcquireOutcome::CircuitOpen { .. } => {
+                        abort_reason = Some(CallAbort::CircuitOpen);
+                        return Err("circuit breaker open".to_string());
                     }
                 }
-                AcquireOutcome::CircuitOpen { .. } => {
-                    return Err(CallAbort::CircuitOpen);
-                }
-            }
-        }
+            };
 
-        let res = self.api.get_raw(path, params);
-        let done_ms = self.now_ms(virtual_clock);
-        match res {
-            Ok(body) => {
-                limiter
-                    .lock()
-                    .expect("limiter lock")
-                    .release_success(done_ms, None, None);
-                *live_calls += 1;
-                cache.put(namespace, key, &body, now_s);
-                serde_json::from_str(&body)
-                    .map(Some)
-                    .map_err(|e| CallAbort::Error(format!("{path}: {e}")))
-            }
-            Err(e) if is_not_found_error(&e) => {
-                limiter
-                    .lock()
-                    .expect("limiter lock")
-                    .release_status(done_ms, 404, None, None, None);
-                *live_calls += 1;
-                cache.put_miss(namespace, key, now_s);
-                Ok(None)
-            }
-            Err(e) => {
-                if let Some(code) = http_status_from_error(&e) {
-                    limiter
-                        .lock()
-                        .expect("limiter lock")
-                        .release_status(done_ms, code, None, None, None);
-                } else {
-                    limiter
-                        .lock()
-                        .expect("limiter lock")
-                        .release_network_error(done_ms);
+            let res = self.api.get_raw(path, params);
+            let done_ms = self.now_ms(virtual_clock);
+            match res {
+                Ok(body) => {
+                    slot.release_success(done_ms);
+                    *live_calls += 1;
+                    // Validate JSON BEFORE caching so malformed/captive-portal
+                    // 200 HTML bodies never poison the tiered disk cache.
+                    if let Err(e) = serde_json::from_str::<serde_json::Value>(&body) {
+                        return Err(format!("{path}: {e}"));
+                    }
+                    Ok(Some(body))
                 }
-                Err(CallAbort::Error(format!("{path}: {e}")))
+                Err(e) if is_not_found_error(&e) => {
+                    slot.release_status(done_ms, 404);
+                    *live_calls += 1;
+                    Ok(None)
+                }
+                Err(e) => {
+                    if let Some(code) = http_status_from_error(&e) {
+                        slot.release_status(done_ms, code);
+                    } else {
+                        slot.release_network_error(done_ms);
+                    }
+                    *live_calls += 1;
+                    Err(format!("{path}: {e}"))
+                }
             }
+        });
+
+        match fetch_res {
+            Ok(res) => {
+                if res.from_cache {
+                    *cache_hits += 1;
+                }
+                match res.lookup {
+                    CacheLookup::Hit(body) => serde_json::from_str(&body)
+                        .map(Some)
+                        .map_err(|e| CallAbort::Error(format!("{path}: {e}"))),
+                    CacheLookup::Miss | CacheLookup::Absent => Ok(None),
+                }
+            }
+            Err(e) => Err(abort_reason.unwrap_or(CallAbort::Error(e))),
         }
     }
 }
@@ -1458,10 +1508,115 @@ mod tests {
         assert_eq!(reloaded.albums.len(), pool.albums.len());
         assert_eq!(reloaded.genre_parents.get(&64).map(String::as_str), Some("Electronic"));
 
+        // Newly owned tracks/albums are evicted from the existing pool on merge.
+        let mut owned_t = HashSet::new();
+        let mut owned_a = HashSet::new();
+        if let Some(first_t) = reloaded.tracks.first() {
+            owned_t.insert(first_t.track.id.clone());
+        }
+        if let Some(first_a) = reloaded.albums.first() {
+            owned_a.insert(first_a.album.id.clone());
+        }
+        reloaded.merge_output(&ProviderOutput::default(), &owned_t, &owned_a, 10_200);
+        assert!(reloaded.tracks.iter().all(|t| !owned_t.contains(&t.track.id)));
+        assert!(reloaded.albums.iter().all(|a| !owned_a.contains(&a.album.id)));
+
         // After 31 days without refresh, old candidates expire cleanly.
         reloaded.prune(10_000 + crate::providers::CANDIDATE_MAX_AGE_S + 1);
         assert!(reloaded.tracks.is_empty());
         assert!(reloaded.albums.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_status_parser_never_misclassifies_ports_or_ids_and_radio_honors_rights() {
+        assert_eq!(http_status_from_error("HTTP 404: No result"), Some(404));
+        assert_eq!(http_status_from_error("HTTP 429: Too Many Requests"), Some(429));
+        assert_eq!(http_status_from_error("status 503 service unavailable"), Some(503));
+        assert_eq!(
+            http_status_from_error(
+                "https://www.qobuz.com:443/api.json/0.2/label/get?label_id=503: Connection Failed"
+            ),
+            None,
+            "port :443 and label_id=503 in transport errors must never parse as HTTP status codes"
+        );
+        assert_eq!(
+            http_status_from_error("album/get?album_id=404: timed out after 500 ms"),
+            None,
+            "album_id=404 must never be negative-cached as HTTP 404"
+        );
+        assert!(!is_not_found_error("https://qobuz.com:443/album/404: dns failure"));
+
+        // radio_tracks_from honors rights.streamable = false and rights.hires_streamable = true.
+        let radio = serde_json::json!({
+            "tracks": {
+                "items": [
+                    {
+                        "id": 1,
+                        "title": "Unstreamable Radio",
+                        "duration": 200,
+                        "rights": {"streamable": false, "hires_streamable": false},
+                        "artists": [{"id": 10, "name": "A"}]
+                    },
+                    {
+                        "id": 2,
+                        "title": "HiRes Radio",
+                        "duration": 200,
+                        "rights": {"streamable": true, "hires_streamable": true},
+                        "audio_info": {"maximum_bit_depth": 24},
+                        "artists": [{"id": 11, "name": "B"}]
+                    }
+                ]
+            }
+        });
+        let parsed = radio_tracks_from(&radio);
+        assert_eq!(parsed.len(), 2);
+        assert!(!parsed[0].streamable, "rights.streamable: false must be honored");
+        assert!(parsed[1].streamable);
+        assert!(parsed[1].hires, "rights.hires_streamable: true must set hires");
+    }
+
+    #[test]
+    fn malformed_200_never_poisons_cache_and_open_circuit_never_burns_budget() {
+        let dir = temp_dir("malformed-and-circuit");
+        let cache = ApiCache::new(dir.clone());
+        let limiter = Mutex::new(HostRateLimiter::for_host(HostKind::QobuzDiscovery));
+
+        let stub = StubUpstream::new()
+            .route("genre/list", "<html>Captive Portal</html>");
+        let api = stub::api("app", Some("tok"), &stub);
+        let provider = QobuzTasteProvider::without_sleep(&api);
+
+        let seeds = SeedSnapshot {
+            album_seeds: vec![],
+            artist_seeds: vec![],
+            track_seeds: vec![],
+            ..Default::default()
+        };
+        let mut budget = PullBudget::qobuz_discovery();
+        let out = provider.discover(&seeds, &cache, &limiter, &mut budget, 10_000);
+        assert!(!out.notes.is_empty(), "malformed HTML should be reported as a note");
+        assert_eq!(
+            cache.get(CacheTiers::QOBUZ_GENRE_LIST, "root", 10_001),
+            CacheLookup::Absent,
+            "malformed 200 HTML must NOT poison ApiCache"
+        );
+        assert_eq!(limiter.lock().unwrap().in_flight(), 0);
+
+        // Trip the circuit breaker; subsequent discover must spend 0 budget tokens!
+        {
+            let mut l = limiter.lock().unwrap();
+            assert_eq!(l.try_acquire(10_000_500), AcquireOutcome::Granted);
+            l.release_status(10_000_550, 429, None, None, None);
+        }
+        let mut budget_open = PullBudget::qobuz_discovery();
+        let _ = provider.discover(&seeds, &cache, &limiter, &mut budget_open, 10_001);
+        assert_eq!(
+            budget_open.spent(),
+            0,
+            "open circuit breaker must not consume per-refresh PullBudget tokens"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

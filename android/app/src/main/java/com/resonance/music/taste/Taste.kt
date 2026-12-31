@@ -409,6 +409,12 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
     val artistKeyOf = HashMap<Int, Int>()
     val ffiArtistOf = HashMap<Int, Int>()
     val artistIdByQid = HashMap<String, Int>()
+    // Read-only lookup of existing artist keys so buildEngineCatalog never mutates `cat`.
+    val existingArtistKeyByName = HashMap<String, Int>(cat.artistNames.size)
+    cat.artistNames.forEachIndexed { idx, name ->
+        existingArtistKeyByName.putIfAbsent(name.lowercase(), idx)
+    }
+    var syntheticArtistKey = -1
 
     fun ensureArtist(artistKey: Int, name: String, qid: String, genre: String, cover: String? = null): Int {
         val key = if (qid.isNotBlank()) "q:$qid" else "n:${name.lowercase()}"
@@ -534,7 +540,7 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
         }
         val artistId = if (meta != null && (meta.artist.isNotBlank() || meta.artistQid.isNotBlank())) {
             val aName = meta.artist.ifBlank { "Unknown artist" }
-            val aKey = cat.artistKey(aName)
+            val aKey = existingArtistKeyByName[aName.lowercase()] ?: (syntheticArtistKey--)
             ensureArtist(aKey, aName, meta.artistQid, meta.genre)
         } else {
             val placeholderArtistId = ffiArtists.size

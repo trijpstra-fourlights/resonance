@@ -854,6 +854,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -958,6 +960,8 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_update_catalog(
 fun uniffi_resonance_taste_ffi_checksum_method_hostlimiter_circuit_state(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_hostlimiter_in_flight(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_hostlimiter_release_aborted(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_hostlimiter_release_network_error(
 ): Short
@@ -1124,6 +1128,8 @@ fun uniffi_resonance_taste_ffi_fn_method_hostlimiter_circuit_state(`ptr`: Pointe
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_hostlimiter_in_flight(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Int
+fun uniffi_resonance_taste_ffi_fn_method_hostlimiter_release_aborted(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_resonance_taste_ffi_fn_method_hostlimiter_release_network_error(`ptr`: Pointer,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_hostlimiter_release_status(`ptr`: Pointer,`nowMs`: Long,`status`: Int,`retryAfterHeader`: RustBuffer.ByValue,`remainingHeader`: RustBuffer.ByValue,`resetInHeader`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1461,6 +1467,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_hostlimiter_in_flight() != 18469.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_hostlimiter_release_aborted() != 53492.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_hostlimiter_release_network_error() != 41843.toShort()) {
@@ -2879,6 +2888,8 @@ public interface HostLimiterInterface {
     
     fun `inFlight`(): kotlin.Int
     
+    fun `releaseAborted`()
+    
     fun `releaseNetworkError`(`nowMs`: kotlin.ULong)
     
     fun `releaseStatus`(`nowMs`: kotlin.ULong, `status`: kotlin.Int, `retryAfterHeader`: kotlin.String?, `remainingHeader`: kotlin.String?, `resetInHeader`: kotlin.String?)
@@ -3003,6 +3014,17 @@ open class HostLimiter: Disposable, AutoCloseable, HostLimiterInterface
     }
     )
     }
+    
+
+    override fun `releaseAborted`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_hostlimiter_release_aborted(
+        it, _status)
+}
+    }
+    
     
 
     override fun `releaseNetworkError`(`nowMs`: kotlin.ULong)
