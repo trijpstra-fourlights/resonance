@@ -72,6 +72,18 @@ pub struct Settings {
     /// 2026-12-21: "this should just be settable in the settings".
     #[serde(default)]
     pub audio_output: String,
+    /// Whether external music metadata enrichment (MusicBrainz & ListenBrainz)
+    /// is enabled. Enabled by default (`true`); sends only artist names, track
+    /// ISRCs, and release titles in small cached batches (never Qobuz
+    /// credentials or user identity). Turning it off immediately stops
+    /// MetaBrainz enrichment and removes `"musicbrainz"` / `"listenbrainz"`
+    /// signals from the taste engine.
+    #[serde(default = "default_external_metadata")]
+    pub external_metadata: bool,
+}
+
+fn default_external_metadata() -> bool {
+    true
 }
 
 /// The templates a fresh copy starts with, so "switch between a few and try
@@ -131,6 +143,7 @@ impl Default for Settings {
             templates: starter_templates(),
             waved_away: Vec::new(),
             audio_output: String::new(),
+            external_metadata: true,
         }
     }
 }
@@ -342,6 +355,14 @@ pub fn report(settings: &Settings) -> String {
     out.push_str(&format!("  flow                              {:.2}\n", t.flow()));
     out.push_str(&format!("  max tracks per artist             {}\n", t.max_per_artist));
     out.push_str(&format!("  max albums per artist             {}\n", t.max_albums_per_artist));
+    out.push_str(&format!(
+        "  external music metadata           {}\n",
+        if settings.external_metadata {
+            "on (MusicBrainz & ListenBrainz)"
+        } else {
+            "off"
+        }
+    ));
     out.push_str(&format!("\n  {} template(s) kept here:\n", settings.templates.len()));
     for t in &settings.templates {
         let mark = if t.name == settings.active { "*" } else { " " };
@@ -458,5 +479,24 @@ mod tests {
         assert_eq!(s.tuning.novelty_weight, 0.11);
         s.remove("Mine");
         assert!(!s.templates.iter().any(|t| t.name == "Mine"));
+    }
+
+    #[test]
+    fn external_metadata_defaults_on_upgrades_old_files_and_prints_in_report() {
+        assert!(Settings::default().external_metadata);
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("external_metadata");
+        let upgraded: Settings = serde_json::from_value(old).unwrap();
+        assert!(upgraded.external_metadata);
+
+        let off = Settings {
+            external_metadata: false,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&off).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!back.external_metadata);
+        assert!(report(&Settings::default()).contains("on (MusicBrainz & ListenBrainz)"));
+        assert!(report(&off).contains("external music metadata           off"));
     }
 }

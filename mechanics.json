@@ -2770,6 +2770,34 @@
    "value": "version 1, 2000 entries per map (tracks / albums / artists), 14 days retention",
    "estimated": true,
    "note": "src/impressions.rs IMPRESSIONS_VERSION = 1 (IMPRESSIONS_CAP = 2000, IMPRESSIONS_MAX_AGE_S = 14d, stored atomically at ~/.local/share/resonance/impressions-<user>.json); android data/ImpressionStore.kt (context.filesDir/impressions-<user>.json); wiped on logout and Clear all cached data; MECHANICS.md §76."
+  },
+  {
+   "name": "ListenBrainz bulk metadata and Labs similarity batch sizes",
+   "group": "recommendations",
+   "value": "50 MBIDs per bulk metadata POST (range 25..100), 25 MBIDs per Labs similarity POST",
+   "estimated": true,
+   "note": "resonance_metabrainz::LB_META_BATCH_SIZE = 50 (LB_META_MIN_BATCH_SIZE = 25, LB_META_MAX_BATCH_SIZE = 100), LB_SIMILAR_BATCH_SIZE = 25 (mirrored in android providers/MetaBrainzProvider.kt); responses split per MBID into ApiCache; MECHANICS.md §77."
+  },
+  {
+   "name": "MetaBrainz background trickle batch, cadence, and startup grace",
+   "group": "recommendations",
+   "value": "8 items per session, 4 artist relations per session, 60 s startup grace, 1800 s (30 min) periodic cadence",
+   "estimated": true,
+   "note": "resonance_metabrainz::TRICKLE_ITEMS_PER_SESSION = 8, MB_ARTIST_RELATIONS_PER_SESSION = 4, TRICKLE_INTERVAL_S = 1800, src/app.rs METABRAINZ_STARTUP_GRACE_S = 60 (Android delays 60 s and requires unmetered/Wi-Fi via ConnectivityManager); zero startup burst; MECHANICS.md §77."
+  },
+  {
+   "name": "MetaBrainz multi-seed triangulation boosts and budgeted catalog lead resolution cap",
+   "group": "recommendations",
+   "value": "+0.55 per extra seed, +0.45 cross-provider corroboration, at most 4 unowned artist leads resolved per refresh, max 12 tags per entity",
+   "estimated": true,
+   "note": "resonance_metabrainz::TRIANGULATION_MULTI_SEED_BOOST = 0.55, TRIANGULATION_CORROBORATION_BOOST = 0.45, MAX_ARTIST_LEADS_PER_REFRESH = 4, MAX_TAGS_PER_ENTITY = 12 (mirrored in android providers/MetaBrainzProvider.kt); resolved leads cached in qobuz/resolve (30d pos / 14d neg); MECHANICS.md §77."
+  },
+  {
+   "name": "external music metadata setting default",
+   "group": "ui",
+   "value": true,
+   "estimated": true,
+   "note": "src/settings.rs Settings::external_metadata = true, android data/Settings.kt Settings.externalMetadata = true — enabled by default per user decision; turning off immediately removes 'musicbrainz' and 'listenbrainz' signals from the taste engine and candidate pool; MECHANICS.md §77."
   }
  ]
 }

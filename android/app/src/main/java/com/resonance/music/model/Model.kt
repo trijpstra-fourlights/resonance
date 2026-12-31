@@ -45,7 +45,10 @@ data class Song(
      *  (`release_type_albums` beside `release_type_ep_single`, read out of the
      *  APK's resources), so it is the one that decides which shelf a release
      *  belongs on. Empty when the reply did not say. */
-    val albumProductType: String = ""
+    val albumProductType: String = "",
+    /** Track ISRC (free in-payload Qobuz metadata, used by MetaBrainzProvider
+     *  for exact MusicBrainz MBID resolution when external metadata is on). */
+    val isrc: String = ""
 )
 
 /** One row of the listening history — the rebuild's `played_track` table. */
@@ -375,7 +378,8 @@ class Catalog {
         albumTracksCount: Int = 0,
         albumReleaseType: String = "",
         albumProductType: String = "",
-        parentGenre: String = ""
+        parentGenre: String = "",
+        isrc: String = ""
     ): Int {
         val g = genre.ifBlank { "Unknown genre" }
         val resolvedParent = parentGenre.ifBlank { parentGenreOf(g) }
@@ -410,6 +414,9 @@ class Catalog {
             if (next.albumProductType.isBlank() && albumProductType.isNotBlank()) {
                 next = next.copy(albumProductType = albumProductType.trim())
             }
+            if (next.isrc.isBlank() && isrc.isNotBlank()) {
+                next = next.copy(isrc = isrc.trim())
+            }
             if (next != old) songList[existing] = next
             return existing
         }
@@ -434,7 +441,8 @@ class Catalog {
             inLibrary = inLibrary,
             albumTracksCount = albumTracksCount,
             albumReleaseType = albumReleaseType.trim(),
-            albumProductType = albumProductType.trim()
+            albumProductType = albumProductType.trim(),
+            isrc = isrc.trim()
         )
         songList.add(song)
         byQid[qid] = song.id
@@ -467,7 +475,7 @@ class Catalog {
                 s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
                 s.durationS, s.plays, s.hires, s.cover, s.inLibrary,
                 s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
-                s.albumProductType, s.parent
+                s.albumProductType, s.parent, s.isrc
             )
         }
         for ((key, title) in other.albumList.withIndex()) {
@@ -521,6 +529,7 @@ class Catalog {
                     .put("albumTracksCount", s.albumTracksCount)
                     .put("albumReleaseType", s.albumReleaseType)
                     .put("albumProductType", s.albumProductType)
+                    .put("isrc", s.isrc)
             )
         }
         val albums = org.json.JSONArray()
@@ -578,7 +587,7 @@ class Catalog {
                 s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
                 s.durationS, s.plays, s.hires, s.cover, false,
                 s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
-                s.albumProductType, s.parent
+                s.albumProductType, s.parent, s.isrc
             )
         }
         return c
@@ -649,7 +658,8 @@ class Catalog {
                     albumTracksCount = s.optInt("albumTracksCount"),
                     albumReleaseType = s.optString("albumReleaseType"),
                     albumProductType = s.optString("albumProductType"),
-                    parentGenre = s.optString("parent")
+                    parentGenre = s.optString("parent"),
+                    isrc = s.optString("isrc")
                 )
             }
             return c

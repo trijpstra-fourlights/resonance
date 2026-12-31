@@ -124,6 +124,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var pendingState: String? = null
     private var pendingCreds: Credentials? = null
     private var remoteJob: Job? = null
+    private var metaBrainzJob: Job? = null
     private var pumpRunning = false
     private val throttle = SearchThrottle(
         searchConstants().debounceMs,
@@ -149,6 +150,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             // and new music from Qobuz itself, by itself, when the kept pull is
             // missing or older than a part of the day (2026-12-20)
             else discoverInBackground()
+            // Zero startup burst: trickle a small batch of MusicBrainz/ListenBrainz
+            // metadata on Wi-Fi only after the app has settled.
+            scheduleMetaBrainzTrickle()
+        }
+    }
+
+    private fun scheduleMetaBrainzTrickle() {
+        metaBrainzJob?.cancel()
+        metaBrainzJob = null
+        if (!repo.isSignedIn || repo.demo || !repo.store.settings().externalMetadata) return
+        metaBrainzJob = viewModelScope.launch {
+            delay(60_000L)
+            if (!repo.isSignedIn || repo.demo || !repo.store.settings().externalMetadata) return@launch
+            repo.trickleMetaBrainzInBackground()
+            topUpBanner = repo.topUpBanner
+            version++
         }
     }
 
@@ -940,6 +957,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.Default) {
             repo.reRank()
             withContext(Dispatchers.Main) { version++ }
+        }
+    }
+
+    /** Enable or disable external music metadata (MusicBrainz & ListenBrainz).
+     *  Turning it off removes those signals immediately and re-ranks shelves. */
+    fun setExternalMetadata(enabled: Boolean) {
+        if (!enabled) {
+            metaBrainzJob?.cancel()
+            metaBrainzJob = null
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            repo.setExternalMetadataEnabled(enabled)
+            withContext(Dispatchers.Main) {
+                notice = if (enabled) {
+                    "External music metadata (MusicBrainz & ListenBrainz) enabled."
+                } else {
+                    "External music metadata disabled — MusicBrainz & ListenBrainz signals removed."
+                }
+                version++
+                if (enabled) scheduleMetaBrainzTrickle()
+            }
         }
     }
 

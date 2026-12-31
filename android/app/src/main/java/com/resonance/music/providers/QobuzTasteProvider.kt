@@ -423,6 +423,238 @@ class QobuzTasteProvider(
         )
     }
 
+    /**
+     * Budgeted resolution of up to [maxLeads] (3–5) triangulated unowned
+     * [MetaBrainzProvider.ArtistLead]s via cached `qobuz/resolve` (30d positive
+     * / 14d negative on miss) + `catalog/search` + cached `artist/get?extra=albums`
+     * (7d) + optional top album `album/get` (30d).
+     */
+    fun resolveArtistLeads(
+        leads: List<MetaBrainzProvider.ArtistLead>,
+        seeds: SeedSnapshot,
+        cache: ApiCache,
+        limiter: HostLimiter,
+        budget: DiscoveryBudget,
+        nowS: Long = ApiCache.nowSeconds(),
+        maxLeads: Int = MetaBrainzProvider.MAX_ARTIST_LEADS_PER_REFRESH
+    ): ProviderOutput {
+        val cap = minOf(maxLeads, MetaBrainzProvider.MAX_ARTIST_LEADS_HARD_CAP)
+        if (cap <= 0 || leads.isEmpty()) return ProviderOutput(providerId = PROVIDER_ID)
+
+        var virtualClockMs = nowS * 1000L
+        var cacheHits = 0
+        var liveCalls = 0
+        val notes = ArrayList<String>()
+        val signals = SavedProviderSignals()
+        val extraSignals = LinkedHashMap<String, SavedProviderSignals>()
+        val albums = ArrayList<RemoteAlbum>()
+        val seenAlbums = HashSet<String>()
+        val tracks = ArrayList<RemoteTrack>()
+        val seenTracks = HashSet<String>()
+        var resolvedCount = 0
+
+        fun nowMs(): Long = if (sleepOnWait) System.currentTimeMillis() else virtualClockMs
+
+        fun politeRawGet(path: String, params: List<Pair<String, String>>): String? {
+            if (limiter.circuitState(nowMs().toULong()) == CircuitState.OPEN) {
+                throw AbortException(true, "circuit breaker open")
+            }
+            if (!budget.tryConsume()) {
+                throw AbortException(true, "discovery budget exhausted")
+            }
+            while (true) {
+                when (val outcome = limiter.tryAcquire(nowMs().toULong())) {
+                    AcquireOutcome.Granted -> break
+                    is AcquireOutcome.Wait -> {
+                        val waitMs = outcome.waitMs.toLong().coerceAtLeast(1L)
+                        if (sleepOnWait) Thread.sleep(waitMs.coerceAtMost(2_000L))
+                        else virtualClockMs += waitMs
+                    }
+                    is AcquireOutcome.CircuitOpen -> throw AbortException(true, "circuit breaker open")
+                }
+            }
+            var released = false
+            return try {
+                val raw = api.getRaw(path, params)
+                limiter.releaseSuccess(nowMs().toULong(), null, null)
+                released = true
+                liveCalls++
+                JSONObject(raw)
+                raw
+            } catch (e: QobuzException) {
+                val code = e.statusCode
+                if (code == 404) {
+                    limiter.releaseStatus(nowMs().toULong(), 404, null, null, null)
+                    released = true
+                    liveCalls++
+                    null
+                } else {
+                    if (code in 400..599) limiter.releaseStatus(nowMs().toULong(), code, null, null, null)
+                    else limiter.releaseNetworkError(nowMs().toULong())
+                    released = true
+                    liveCalls++
+                    throw AbortException(false, "$path: ${e.message}")
+                }
+            } catch (e: AbortException) {
+                throw e
+            } catch (e: Exception) {
+                limiter.releaseNetworkError(nowMs().toULong())
+                released = true
+                liveCalls++
+                throw AbortException(false, "$path: ${e.message}")
+            } finally {
+                if (!released) limiter.releaseAborted()
+            }
+        }
+
+        for (lead in leads) {
+            if (resolvedCount >= cap) break
+            val name = lead.artistName.trim()
+            val normKey = MetaBrainzProvider.normalizeName(name)
+            if (normKey.isBlank()) continue
+
+            val resolved: Pair<String, String>? = try {
+                val fetch = cache.getOrFetch("qobuz/resolve", normKey, nowS) {
+                    val raw = politeRawGet("catalog/search", listOf("query" to name, "limit" to "5"))
+                        ?: return@getOrFetch null
+                    val v = JSONObject(raw)
+                    val artists = QobuzApi.parseArtistSimilar(v)
+                    val best = pickBestArtistMatch(name, artists)
+                    if (best != null) {
+                        JSONObject().put("artist_id", best.id).put("name", best.name).toString()
+                    } else {
+                        null // negative-cached 14 days
+                    }
+                }
+                if (fetch.fromCache) cacheHits++
+                when (val l = fetch.lookup) {
+                    is CacheLookup.Hit -> runCatching {
+                        val o = JSONObject(l.body)
+                        val id = o.optString("artist_id").trim()
+                        val n = o.optString("name").ifBlank { name }
+                        if (id.isBlank()) null else id to n
+                    }.getOrNull()
+                    else -> null
+                }
+            } catch (e: AbortException) {
+                if (e.isBudgetOrCircuit) break else { notes.add(e.message.orEmpty()); null }
+            }
+
+            val (artistQid, _) = resolved ?: continue
+            if (artistQid in seeds.ownedArtistIds) continue
+            resolvedCount++
+
+            val hasLb = MetaBrainzProvider.PROVIDER_LISTENBRAINZ in lead.providers
+            if (hasLb) {
+                val lbSigs = extraSignals.getOrPut(MetaBrainzProvider.PROVIDER_LISTENBRAINZ) { SavedProviderSignals() }
+                for (seedQid in lead.seedLocalArtistIds) {
+                    if (seedQid.isNotBlank() && seedQid != artistQid) {
+                        lbSigs.similarityEdges.add(
+                            SavedSimilarity(
+                                seed = SavedEntityRef.Artist(seedQid),
+                                candidate = SavedEntityRef.Artist(artistQid),
+                                weight = lead.maxScore.coerceIn(0.2f, 0.95f),
+                                kind = "co_listen"
+                            )
+                        )
+                    }
+                }
+            }
+            if (!lead.viaBandMember.isNullOrBlank()) {
+                val mbSigs = extraSignals.getOrPut(MetaBrainzProvider.PROVIDER_MUSICBRAINZ) { SavedProviderSignals() }
+                mbSigs.credits.add(
+                    SavedCredit(
+                        target = SavedEntityRef.Artist(artistQid),
+                        personName = lead.viaBandMember,
+                        role = "band_member",
+                        viaArtistName = lead.seedArtistNames.firstOrNull()
+                    )
+                )
+            }
+
+            val channel = if (!lead.viaBandMember.isNullOrBlank() && !hasLb) "band_connection" else "co_listen"
+            try {
+                val artFetch = cache.getOrFetch("qobuz/artist", artistQid, nowS) {
+                    politeRawGet("artist/get", listOf("artist_id" to artistQid, "extra" to "albums"))
+                }
+                if (artFetch.fromCache) cacheHits++
+                val artBody = (artFetch.lookup as? CacheLookup.Hit)?.body ?: continue
+                val foundAlbums = QobuzApi.parseArtistAlbums(JSONObject(artBody))
+                    .filter { it.id.isNotBlank() && it.id !in seeds.ownedAlbumIds }
+                    .take(4)
+                val topAlbumId = foundAlbums.firstOrNull()?.id
+                for (al in foundAlbums) {
+                    if (al.label.isNotBlank()) {
+                        signals.labels.add(
+                            SavedLabelMeta(al.label, al.labelAlbumsCount.takeIf { it > 0 })
+                        )
+                    }
+                    signals.provenance.add(SavedProvenance(SavedEntityRef.Album(al.id), channel))
+                    if (seenAlbums.add(al.id)) albums.add(al)
+                }
+                if (!topAlbumId.isNullOrBlank()) {
+                    val albFetch = cache.getOrFetch("qobuz/album", topAlbumId, nowS) {
+                        politeRawGet("album/get", listOf("album_id" to topAlbumId))
+                    }
+                    if (albFetch.fromCache) cacheHits++
+                    val albBody = (albFetch.lookup as? CacheLookup.Hit)?.body
+                    if (albBody != null) {
+                        for (t in api.parseAlbumTracks(JSONObject(albBody))) {
+                            if (t.id.isBlank() || !t.streamable || t.id in seeds.ownedTrackIds) continue
+                            signals.provenance.add(SavedProvenance(SavedEntityRef.Track(t.id), channel))
+                            if (seenTracks.add(t.id)) tracks.add(t)
+                        }
+                    }
+                }
+            } catch (e: AbortException) {
+                if (e.isBudgetOrCircuit) break else notes.add(e.message.orEmpty())
+            }
+        }
+
+        cache.flush()
+        return ProviderOutput(
+            providerId = PROVIDER_ID,
+            tracks = tracks,
+            albums = albums,
+            signals = signals,
+            extraProviderSignals = extraSignals,
+            notes = notes,
+            cacheHits = cacheHits,
+            liveCalls = liveCalls
+        )
+    }
+
+    private fun canonicalArtistMatchKey(name: String): String {
+        val norm = MetaBrainzProvider.normalizeName(name)
+        return norm.removePrefix("the ").trim()
+    }
+
+    private fun alnumArtistMatchKey(name: String): String =
+        canonicalArtistMatchKey(name).filter { it.isLetterOrDigit() }
+
+    private fun pickBestArtistMatch(
+        query: String,
+        candidates: List<com.resonance.music.net.RemoteArtist>
+    ): com.resonance.music.net.RemoteArtist? {
+        val target = canonicalArtistMatchKey(query)
+        if (target.isBlank()) return null
+        // 1. Exact normalized match, preferring the artist entry with the most albums.
+        candidates
+            .filter { it.id.isNotBlank() && canonicalArtistMatchKey(it.name) == target }
+            .maxByOrNull { it.albumsCount }
+            ?.let { return it }
+        // 2. Exact punctuation-insensitive match ("Neu!" vs "Neu"), never arbitrary
+        //    substring prefixes like "Can" -> "Candlemass".
+        val targetAlnum = alnumArtistMatchKey(query)
+        if (targetAlnum.length >= 2) {
+            candidates
+                .filter { it.id.isNotBlank() && alnumArtistMatchKey(it.name) == targetAlnum }
+                .maxByOrNull { it.albumsCount }
+                ?.let { return it }
+        }
+        return null
+    }
+
     companion object {
         const val PROVIDER_ID = "qobuz"
         const val SUGGEST_SEEDS_PER_PULL = 8

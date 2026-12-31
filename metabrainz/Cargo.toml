@@ -1,0 +1,10 @@
+[package]
+name = "resonance-metabrainz"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone optional pure-Rust MusicBrainz and ListenBrainz protocol planner, batch splitter, parser, and multi-seed triangulator emitting generic resonance-taste SignalContributions."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+resonance-taste = { path = "../taste" }

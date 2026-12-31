@@ -952,6 +952,11 @@ class Recommender(
         }
     }
 
+    /** Remove all signals previously supplied by [provider] from this engine. */
+    fun removeSignals(provider: String) {
+        engine.removeSignals(provider)
+    }
+
     /** Every release the catalogue carries, grouped the way the screens do. */
     fun albumGroups(): List<AlbumGroup> = albumsOf(cat)
 

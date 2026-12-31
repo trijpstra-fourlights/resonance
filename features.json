@@ -993,6 +993,35 @@
         ]
       },
       "note": "Phase 3 of the Taste Engine Overhaul (2026-12-31): persistent impression store (~/.local/share/resonance/impressions-<user>.json on Desktop, context.filesDir/impressions-<user>.json on Android) fed into resonance-taste on every rebuild/refresh; consolidated Refresh all button replacing Desktop's rebuild list, rebuild albums, new batch, More from Qobuz and Android's New batch, New from Qobuz; 500 ms debounce + single-flight guard; instant 0 ms local rotation with exclude_tracks/exclude_albums + fresh variety_salt + page history preservation; budgeted non-yanking background top-up with quiet ready banner; rich discovery reason copy (NicheLabel, SharedCollaborator, BandConnection, CoListenedWith, TagMatch, EditorialPick) in src/taste_text.rs and Taste.kt; see MECHANICS.md §76."
+    },
+    {
+      "id": "metabrainz-provider-module",
+      "name": "External music metadata via standalone MusicBrainz and ListenBrainz provider",
+      "plain": "A standalone, optional MetaBrainz provider module (strictly decoupled from resonance-taste and the :taste AAR) enriches library metadata and surfaces brand-new artists using community tags (ListenBrainz v1 bulk metadata), band-member and corporate-label relations (selective MusicBrainz artist lookups), and co-listen similarity (ListenBrainz Labs datasethoster batches with HTTP 400 dynamic algorithm fallback). Multi-seed triangulation prioritizes unowned artist leads endorsed by at least two independent seeds or corroborated across providers, handing at most 3–5 leads per refresh to the active catalog provider for cached resolution (negative-cached 14 days on miss). Background enrichment trickles 5–10 items per session with zero startup burst (periodic 30-minute cadence on Desktop; unmetered Wi-Fi only on Android). Enabled by default with a Settings toggle ('External music metadata (MusicBrainz & ListenBrainz)') that immediately stops requests and retracts all 'musicbrainz' and 'listenbrainz' signals when turned off.",
+      "since": "1.32.0 (Phase 4, 2026-12-31)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "struct MetaBrainzProvider",
+          "fn resolve_artist_leads(",
+          "fn set_external_metadata(",
+          "fn should_metabrainz_trickle(",
+          "External music metadata (MusicBrainz & ListenBrainz)",
+          "external_metadata"
+        ],
+        "phone": [
+          "class MetaBrainzProvider",
+          "fun resolveArtistLeads(",
+          "fun setExternalMetadataEnabled(",
+          "fun isUnmeteredNetwork(",
+          "External music metadata (MusicBrainz & ListenBrainz)",
+          "externalMetadata"
+        ]
+      },
+      "note": "Phase 4 of the Taste Engine Overhaul (2026-12-31): pure optional Rust crate metabrainz/ (resonance-metabrainz, depending only on serde, serde_json, resonance-taste — zero coupling into taste/ or taste-ffi/ or :taste AAR) plus thin Desktop ureq adapter (src/providers/metabrainz.rs) and Android OkHttp + ConnectivityManager adapter (providers/MetaBrainzProvider.kt). All requests route through ApiCache + HostRateLimiter (MB 1 req/1.15s + Retry-After, LB 1 req/1s + X-RateLimit-*) + PullBudget. --fixture mode stays 100% network-isolated. Default ON per user decision; turning off removes musicbrainz and listenbrainz signals immediately; see MECHANICS.md §77."
     }
   ]
 }

@@ -2984,12 +2984,22 @@ dependencies = [
  "egui",
  "image",
  "libc",
+ "resonance-metabrainz",
  "resonance-search",
  "resonance-taste",
  "rodio",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "resonance-metabrainz"
+version = "0.1.0"
+dependencies = [
+ "resonance-taste",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

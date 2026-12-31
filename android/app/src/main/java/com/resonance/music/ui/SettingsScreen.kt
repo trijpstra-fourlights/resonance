@@ -322,6 +322,24 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
         }
 
+        // ── discovery sources (MusicBrainz & ListenBrainz) ───────────────────
+        item {
+            CardBlock {
+                SectionLabel("Discovery sources")
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(
+                    label = "External music metadata (MusicBrainz & ListenBrainz)",
+                    hint = "On by default. Trickles artist names, track ISRCs, and release titles " +
+                        "on Wi-Fi only (never Qobuz credentials or user identity) in small cached " +
+                        "batches for community tags, band connections, and co-listen discovery. " +
+                        "Turning this off stops requests and removes those signals immediately.",
+                    checked = settings.externalMetadata,
+                    onChecked = { model.setExternalMetadata(it) }
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
         // ── sharing ──────────────────────────────────────────────────────────
         item {
             CardBlock {
