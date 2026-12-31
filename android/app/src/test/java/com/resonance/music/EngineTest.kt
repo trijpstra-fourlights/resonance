@@ -540,4 +540,17 @@ class EngineTest {
         assertEquals(1, r.stories.size)
         assertEquals(1, r.mostPopular.size)
     }
+
+    @Test
+    fun noted_albums_with_zero_loaded_tracks_reach_the_engine_catalog() {
+        val cat = catalog()
+        cat.noteAlbum("Unexpanded Gem", 12, "album", "album", "q-unexpanded-gem")
+        val data = com.resonance.music.taste.searchCatalogData(cat)
+        val found = data.albums.firstOrNull { it.qobuzId == "q-unexpanded-gem" }
+        assertTrue("noted album with 0 loaded tracks must be included in FfiCatalogData.albums", found != null)
+        assertEquals("Unexpanded Gem", found!!.title)
+        assertEquals(12, found.tracksCount)
+        assertEquals("album", found.releaseType)
+        assertTrue(found.trackIds.isEmpty())
+    }
 }

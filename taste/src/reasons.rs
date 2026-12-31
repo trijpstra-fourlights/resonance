@@ -54,6 +54,38 @@ pub enum Reason {
     // ── the collapsing track shelf (FFI / phone) ─────────────────────────────
     /// A new-discovery track offered as the whole release it came from.
     WholeReleaseOfTrack,
+
+    // ── provider-agnostic multi-signal reasons ───────────────────────────────
+    /// A small or independent label matching the listener's taste.
+    NicheLabel {
+        label: String,
+        #[serde(default)]
+        releases_count: Option<u32>,
+    },
+    /// Shared producer, engineer, composer, or collaborator with an artist the listener plays.
+    SharedCollaborator {
+        name: String,
+        role: String,
+        via_artist: String,
+    },
+    /// Band member or side-project connection to an artist the listener plays.
+    BandConnection {
+        member: String,
+        via_artist: String,
+    },
+    /// Endorsed by co-listening or similar-artist signals from one or more providers.
+    CoListenedWith {
+        via_artists: Vec<String>,
+        provider: String,
+    },
+    /// Matched fine-grained subgenre or community tags.
+    TagMatch { tags: Vec<String> },
+    /// Featured on an editorial shelf matching the listener's taste.
+    EditorialPick {
+        shelf: String,
+        genre: String,
+        provider: String,
+    },
 }
 
 impl Reason {

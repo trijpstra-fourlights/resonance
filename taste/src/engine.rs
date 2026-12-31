@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Catalogue;
 use crate::reasons::Reason;
+use crate::signals::{
+    norm_key, tag_jaccard, CompiledSignals, EntityTarget, Impressions, LibrarySignals,
+    SignalStore, LIBRARY_EXPANDED_ALBUM_BOOST, LIBRARY_PLAYLIST_WEIGHT,
+};
 
 /// One row of the listening history — the rebuild's `played_track` table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,6 +309,95 @@ pub const ALBUM_SKIPPED_TRACK_SHARE: f32 = 0.5;
 /// rather than hand over a short batch. `Tuning::library_share` carries it.
 /// This rebuild's own choice, estimated.
 pub const LIBRARY_SHARE: f32 = 0.25;
+/// Default maximum share of already-known artists on discovery shelves
+/// (ensuring ≥75% brand-new artists when candidates exist). `Tuning::known_artist_share`
+/// carries it. This rebuild's own choice, estimated.
+pub const KNOWN_ARTIST_SHARE: f32 = 0.25;
+/// Saturation half-point `x / (x + k)` mapping each positive taste dimension
+/// cleanly into `[0, 1)` so weights directly govern influence. Estimated.
+pub const SCORE_SATURATION_K: f32 = 0.25;
+/// Smooth Gaussian kernel width (in years) for era similarity. Estimated.
+pub const ERA_SIGMA_YEARS: f32 = 8.0;
+/// Maximum positive score contribution from already-known artist familiarity,
+/// preventing known artists from swamping brand-new discoveries. Estimated.
+pub const ARTIST_FAMILIARITY_CAP: f32 = 0.12;
+/// Novelty score for a brand-new artist never touched by the listener's profile.
+pub const NOVELTY_UNHEARD_ARTIST: f32 = 1.0;
+/// Novelty score for an unplayed upstream track or release by an already-known artist.
+pub const NOVELTY_KNOWN_ARTIST_UNPLAYED: f32 = 0.40;
+/// Novelty score for an unplayed track or release in the listener's own library
+/// by an artist they play (gentler than upstream discovery, so unplayed library
+/// cuts by liked artists still surface ahead of unplayed library artists).
+pub const NOVELTY_LIBRARY_KNOWN_ARTIST_UNPLAYED: f32 = 0.85;
+/// Bounded multi-axis scoring weights (each axis in `[0, 1]`). Estimated.
+pub const WEIGHT_NICHE_LABEL: f32 = 0.26;
+pub const WEIGHT_GENRE: f32 = 0.20;
+pub const WEIGHT_PARENT_GENRE: f32 = 0.08;
+pub const WEIGHT_ERA: f32 = 0.10;
+pub const WEIGHT_TAGS: f32 = 0.20;
+pub const WEIGHT_CO_LISTEN: f32 = 0.22;
+pub const WEIGHT_CREDITS: f32 = 0.18;
+/// Multi-seed triangulation boost per extra independent seed endorsing a candidate
+/// (capped at 3 extra seeds). Estimated.
+pub const MULTI_SEED_BONUS_PER_SEED: f32 = 0.35;
+/// Multi-provider corroboration boost per extra independent provider endorsing
+/// a candidate (capped at 2 extra providers). Estimated.
+pub const MULTI_PROVIDER_BONUS_PER_PROVIDER: f32 = 0.30;
+/// Gentle boost for candidates matching the spotlighted taste cluster when
+/// `Recommender::seed != 0`. Estimated.
+pub const CLUSTER_SPOTLIGHT_BONUS: f32 = 0.12;
+/// Maximum number of taste clusters extracted from a listener's library. Estimated.
+pub const MAX_TASTE_CLUSTERS: usize = 5;
+/// Content-similarity MMR weights summing to 1.0. Estimated.
+pub const MMR_SIM_ARTIST: f32 = 0.35;
+pub const MMR_SIM_LABEL: f32 = 0.20;
+pub const MMR_SIM_GENRE: f32 = 0.15;
+pub const MMR_SIM_PARENT: f32 = 0.05;
+pub const MMR_SIM_TAGS: f32 = 0.15;
+pub const MMR_SIM_ERA: f32 = 0.05;
+pub const MMR_SIM_SOURCE: f32 = 0.05;
+/// Soft/hard per-label cap as a share of a batch during primary MMR & backfill
+/// (lifted only if the candidate pool has too few distinct labels). Estimated.
+pub const MAX_LABEL_SHARE: f32 = 0.25;
+
+/// Smooth Gaussian similarity between two release years (`exp(-Δy^2 / (2·σ^2))`).
+/// Returns `0.0` if either year is unknown (`0`).
+pub fn era_kernel(year_a: u16, year_b: u16) -> f32 {
+    if year_a == 0 || year_b == 0 {
+        return 0.0;
+    }
+    let d = year_a as f32 - year_b as f32;
+    (-(d * d) / (2.0 * ERA_SIGMA_YEARS * ERA_SIGMA_YEARS)).exp()
+}
+
+/// Saturate a non-negative raw affinity into `[0, 1)` via `x / (x + k)`.
+fn saturate(x: f32, k: f32) -> f32 {
+    if x <= 0.0 {
+        0.0
+    } else {
+        x / (x + k)
+    }
+}
+
+/// Pairwise content similarity between two tracks in `[0, 1]`, replacing the
+/// broken `Vec5::cosine` over profile-fit magnitudes:
+/// `0.35·same_artist + 0.20·same_label + 0.15·same_genre + 0.05·same_parent
+///  + 0.15·tag_jaccard + 0.05·era_closeness + 0.05·same_source_kind`.
+pub fn content_similarity_tracks(
+    cat: &impl Catalogue,
+    signals: &SignalStore,
+    a: usize,
+    b: usize,
+) -> f32 {
+    let compiled = signals.compile();
+    let tracks = cat.tracks();
+    let (Some(x), Some(y)) = (tracks.get(a), tracks.get(b)) else {
+        return 0.0;
+    };
+    let ma = MmrMeta::for_track(a, x, &compiled);
+    let mb = MmrMeta::for_track(b, y, &compiled);
+    ma.similarity(&mb)
+}
 /// How much the order of a batch follows **flow** (smooth transitions from one
 /// track to the next) against the raw score rank. 0 leaves the score order; 1
 /// orders purely by transition within the look-ahead window. 0.6 favours
@@ -841,7 +934,7 @@ pub fn radio_seed_plan(album_ids: &[String], artist_ids: &[String]) -> (Vec<Stri
 /// and the played-again penalty never applied. Sorting by age picks the rows the
 /// original's own paged query would.
 pub(crate) fn rating_history(history: &[PlayEvent]) -> Vec<&PlayEvent> {
-    let mut rows: Vec<&PlayEvent> = history.iter().collect();
+    let mut rows: Vec<&PlayEvent> = history.iter().filter(|e| !e.is_library_seed()).collect();
     rows.sort_by_key(|e| e.age_s); // newest first
     rows.truncate(RATING_HISTORY_PAGE);
     rows
@@ -1051,7 +1144,7 @@ pub const EXCLUDE_SEED_TRACKS: bool = true;
 /// converts every `TrackDomain` it is given). Those ids are then removed from
 /// the reply by `Lfr4;->a`.
 pub fn seed_track_ids(history: &[PlayEvent]) -> std::collections::HashSet<usize> {
-    let mut rows: Vec<&PlayEvent> = history.iter().collect();
+    let mut rows: Vec<&PlayEvent> = history.iter().filter(|e| !e.is_library_seed()).collect();
     rows.sort_by_key(|e| e.age_s); // youngest first: `age_s` counts seconds back
     let mut ids: Vec<usize> = Vec::new();
     for e in rows {
@@ -1201,6 +1294,11 @@ pub struct Tuning {
     /// score rank (`sequence_for_flow`) — `FLOW_WEIGHT` by default; 0 keeps the
     /// score order.
     pub flow: f32,
+    /// Maximum share of a discovery batch that may come from already-known
+    /// artists (`KNOWN_ARTIST_SHARE` = 0.25 by default, ensuring ≥75% brand-new
+    /// artists when candidates exist). Lifted only when the pool has too few
+    /// new artists, so a batch is never handed over short.
+    pub known_artist_share: f32,
 }
 
 impl Default for Tuning {
@@ -1219,6 +1317,7 @@ impl Default for Tuning {
             album_level_new_discoveries: true,
             library_share: LIBRARY_SHARE,
             flow: FLOW_WEIGHT,
+            known_artist_share: KNOWN_ARTIST_SHARE,
         }
     }
 }
@@ -1239,6 +1338,21 @@ impl Tuning {
         }
     }
 
+    /// The known-artist cap, clamped to 0..1 (a NaN reads as the default).
+    pub fn known_artist_share(&self) -> f32 {
+        if self.known_artist_share.is_nan() {
+            KNOWN_ARTIST_SHARE
+        } else {
+            self.known_artist_share.clamp(0.0, 1.0)
+        }
+    }
+
+    /// The most already-known-artist picks a batch of `n` may hold while new
+    /// artists are available: `floor(n · known_artist_share)`.
+    pub fn max_known_artists(&self, n: usize) -> usize {
+        ((n as f32) * self.known_artist_share()).floor() as usize
+    }
+
     /// The flow weight, clamped to 0..1 (a NaN reads as no flow).
     pub fn flow(&self) -> f32 {
         if self.flow.is_nan() {
@@ -1253,6 +1367,19 @@ impl Tuning {
     pub fn max_library(&self, n: usize) -> usize {
         ((n as f32) * self.library_share()).ceil() as usize
     }
+}
+
+/// One coarse taste cluster extracted from the listener's profile (genre ×
+/// dominant label/era) so consecutive refreshes gently spotlight different
+/// facets of an eclectic library.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TasteCluster {
+    pub genre: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub mean_year: u16,
+    pub weight: f32,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1279,6 +1406,31 @@ pub struct TasteProfile {
     /// The same aversion per track (catalogue index).
     #[serde(default)]
     pub skipped_track: HashMap<usize, f32>,
+    /// L2-normalised fine-grained tag affinities (normalized tag -> weight),
+    /// learned from provider `EntityTags` attached to played/library entities.
+    #[serde(default)]
+    pub tags: HashMap<String, f32>,
+    /// Display name for each normalized tag key.
+    #[serde(default)]
+    pub tag_display: HashMap<String, String>,
+    /// L2-normalised collaborator/producer/band-member affinities (normalized
+    /// person name -> weight).
+    #[serde(default)]
+    pub credits: HashMap<String, f32>,
+    /// `(display_name, via_artist_name)` for each normalized credit person key.
+    #[serde(default)]
+    pub credit_info: HashMap<String, (String, String)>,
+    /// L1-normalised release-year weights for smooth Gaussian era scoring
+    /// (`era_kernel`, σ = 8 years).
+    #[serde(default)]
+    pub year_weights: HashMap<u16, f32>,
+    /// Saved album catalogue indices from `LibrarySignals` (used to distinguish
+    /// unexpanded saved albums from unexpanded upstream candidates).
+    #[serde(default)]
+    pub saved_album_ids: HashSet<usize>,
+    /// Up to `MAX_TASTE_CLUSTERS` (5) taste clusters for seeded rotation.
+    #[serde(default)]
+    pub clusters: Vec<TasteCluster>,
 }
 
 /// Recency on the original's own clock: `Lw27;->a` uses
@@ -1317,6 +1469,27 @@ fn l2_normalise_ids(m: &mut HashMap<usize, f32>) {
     }
 }
 
+fn l1_normalise_years(m: &mut HashMap<u16, f32>) {
+    let sum: f64 = m.values().map(|v| *v as f64).sum();
+    if sum > 0.0 {
+        for v in m.values_mut() {
+            *v = (*v as f64 / sum) as f32;
+        }
+    }
+}
+
+fn valid_text(s: &str) -> bool {
+    let t = s.trim();
+    !t.is_empty() && t != NO_GENRE
+}
+
+fn mix64_engine(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 impl TasteProfile {
     /// Build the profile from the listening history. A row whose track id is not
     /// in the catalogue is skipped rather than indexed — the phone's `getOrNull`
@@ -1327,34 +1500,41 @@ impl TasteProfile {
 
     /// The profile as it stands at `now_hour` — the caller's local hour of day,
     /// 0..=23, or `None` for no time-of-day context (then this is exactly
-    /// [`TasteProfile::build`]). The crate never reads a clock: the desktop app
-    /// and the phone pass the hour in. Each row's weight is:
-    ///
-    /// * a **library seed**: `recency · library_seed_weight(real plays)` — the
-    ///   seed fades as real listening accumulates (`SEED_FADE_PLAYS`);
-    /// * a **skipped** play: nothing at all on the positive side. It feeds the
-    ///   `skipped_*` aversions instead (below), and it is neither a play nor a
-    ///   repeat in the frequency term;
-    /// * any other play: `recency · completion · source_weight · frequency`,
-    ///   where completion is 1 for a finished play and `PARTIAL_PLAY_WEIGHT`
-    ///   for a partial one, and `source_weight` is `SOURCE_WEIGHT_*`;
-    ///
-    /// and every row is then multiplied by [`time_of_day_factor`] when both its
-    /// `local_hour` and `now_hour` are known.
-    ///
-    /// The aversions are `(1 − e^{−s}) · s / (s + c)` per artist, genre and
-    /// track, where `s` sums `recency · time-of-day` over the key's skipped rows
-    /// and `c` the same over its **completed** rows. The first factor saturates
-    /// (three fresh skips ≈ 0.95), the second lets positive evidence cancel —
-    /// an artist the person finishes five times for every skip is barely held
-    /// against them (≈ 0.1). This is the spec's "simpler acceptable rule"
-    /// (skips over skips plus completes, recency-weighted, saturated), chosen
-    /// because it needs no second pass over the normalised affinities and reads
-    /// the same on any history length.
+    /// [`TasteProfile::build`]).
     pub fn build_for(cat: &impl Catalogue, history: &[PlayEvent], now_hour: Option<u8>) -> TasteProfile {
+        Self::build_with_signals(
+            cat,
+            history,
+            now_hour,
+            &LibrarySignals::default(),
+            &SignalStore::default(),
+        )
+    }
+
+    /// Build the profile incorporating [`LibrarySignals`] (saved albums
+    /// including unexpanded ones, followed artists, playlist membership counts)
+    /// and provider-agnostic [`SignalStore`] metadata (tags, credits).
+    ///
+    /// * A **library seed** (`PlaySource::LibrarySeed`) gets flat
+    ///   `library_seed_weight(real_plays) · time_of_day` with **no** exponential
+    ///   `recency(age_s)` decay — saved ownership does not rot after a month,
+    ///   while still fading smoothly via `SEED_FADE_PLAYS` as real plays grow.
+    /// * A **skipped** play adds zero positive weight and feeds `skipped_*`
+    ///   aversions (`(1 − e^{−s}) · s / (s + c)`).
+    /// * Any other play gets `recency · completion · source_weight · frequency · time_of_day`.
+    pub fn build_with_signals(
+        cat: &impl Catalogue,
+        history: &[PlayEvent],
+        now_hour: Option<u8>,
+        library_signals: &LibrarySignals,
+        signals: &SignalStore,
+    ) -> TasteProfile {
         let mut p = TasteProfile::default();
         let window = ROLLING_WINDOW_DAYS * 86_400;
         let tracks = cat.tracks();
+        let albums = cat.albums();
+        let artists = cat.artists();
+        let compiled = signals.compile();
 
         // frequency, damped: 1 + ln(1 + plays) — over real, unskipped plays only
         let mut freq: HashMap<usize, f64> = HashMap::new();
@@ -1369,16 +1549,78 @@ impl TasteProfile {
         let mut skip_genre: HashMap<String, (f64, f64)> = HashMap::new();
         let mut skip_track: HashMap<usize, (f64, f64)> = HashMap::new();
 
+        // Per-credit best (weight, display_name, via_artist_name) so reasons name the strongest bridge.
+        let mut credit_best: HashMap<String, (f32, String, String)> = HashMap::new();
+        // Track which albums were already covered by LibrarySeed tracks.
+        let mut seeded_albums: HashSet<usize> = HashSet::new();
+        // Cluster accumulators keyed by primary genre.
+        struct ClusterAcc {
+            weight: f64,
+            labels: HashMap<String, f64>,
+            year_sum: f64,
+            year_w: f64,
+        }
+        let mut cluster_acc: HashMap<String, ClusterAcc> = HashMap::new();
+
+        let mut add_cluster = |genre: &str, label: &str, year: u16, w: f64| {
+            if !valid_text(genre) || w <= 0.0 {
+                return;
+            }
+            let acc = cluster_acc.entry(genre.to_string()).or_insert_with(|| ClusterAcc {
+                weight: 0.0,
+                labels: HashMap::new(),
+                year_sum: 0.0,
+                year_w: 0.0,
+            });
+            acc.weight += w;
+            if !label.trim().is_empty() {
+                *acc.labels.entry(label.to_string()).or_insert(0.0) += w;
+            }
+            if year > 0 {
+                acc.year_sum += (year as f64) * w;
+                acc.year_w += w;
+            }
+        };
+
+        let absorb_tags = |tags: HashMap<String, (String, f32)>, w: f32, p: &mut TasteProfile| {
+            for (k, (display, tw)) in tags {
+                *p.tags.entry(k.clone()).or_insert(0.0) += w * tw;
+                p.tag_display.entry(k).or_insert(display);
+            }
+        };
+
+        let mut absorb_credits =
+            |credits: Vec<&crate::signals::CompiledCredit>,
+             default_via: &str,
+             w: f32,
+             p: &mut TasteProfile| {
+                for cr in credits {
+                    let cw = w * cr.role.weight();
+                    *p.credits.entry(cr.person_key.clone()).or_insert(0.0) += cw;
+                    let via = cr
+                        .via_artist_name
+                        .as_deref()
+                        .unwrap_or(default_via)
+                        .to_string();
+                    let entry = credit_best
+                        .entry(cr.person_key.clone())
+                        .or_insert_with(|| (0.0, cr.person_name.clone(), via.clone()));
+                    if cw > entry.0 {
+                        *entry = (cw, cr.person_name.clone(), via);
+                    }
+                }
+            };
+
         for e in history {
             let Some(t) = tracks.get(e.track_id) else {
                 continue;
             };
             let tod = event_time_factor(e, now_hour);
             let w: f64 = if e.is_library_seed() {
-                // a record that came with the account's library: no completion
-                // and no frequency, just the recency clock and a weight that
-                // fades as the person's own listening grows
-                recency(e.age_s) * seed_weight * tod
+                // Flat seed weight (no recency(age_s) rot): saved library items
+                // stay evenly weighted until real listening fades them out.
+                seeded_albums.insert(t.album_id);
+                seed_weight * tod
             } else if e.skipped {
                 let s = recency(e.age_s) * tod;
                 skip_artist.entry(t.artist_id).or_insert((0.0, 0.0)).0 += s;
@@ -1400,14 +1642,122 @@ impl TasteProfile {
                 }
                 recency(e.age_s) * completed * source_weight(e.source) as f64 * f * tod
             };
-            let w = w as f32;
+            let wf = w as f32;
 
-            *p.genre.entry(t.genre.clone()).or_insert(0.0) += w;
-            *p.parent.entry(t.parent_genre.clone()).or_insert(0.0) += w;
-            *p.artist.entry(t.artist_id).or_insert(0.0) += w;
-            *p.label.entry(t.label.clone()).or_insert(0.0) += w;
-            // era: the decade the record belongs to
-            *p.era.entry((t.year / 10) * 10).or_insert(0.0) += w;
+            *p.genre.entry(t.genre.clone()).or_insert(0.0) += wf;
+            *p.parent.entry(t.parent_genre.clone()).or_insert(0.0) += wf;
+            *p.artist.entry(t.artist_id).or_insert(0.0) += wf;
+            *p.label.entry(t.label.clone()).or_insert(0.0) += wf;
+            *p.era.entry((t.year / 10) * 10).or_insert(0.0) += wf;
+            if t.year > 0 {
+                *p.year_weights.entry(t.year).or_insert(0.0) += wf;
+            }
+            add_cluster(&t.genre, &t.label, t.year, w);
+
+            if !compiled.entity_tags.is_empty() {
+                let tags = compiled.merged_tags_for_track(e.track_id, t.album_id, t.artist_id);
+                absorb_tags(tags, wf, &mut p);
+            }
+            if !compiled.credits.is_empty() {
+                let creds = compiled.credits_for_track(e.track_id, t.album_id, t.artist_id);
+                absorb_credits(creds, cat.artist_name(t.artist_id), wf, &mut p);
+            }
+        }
+
+        // Ingest LibrarySignals: saved albums (including unexpanded 0-track albums),
+        // followed artists (including 0-track artists), and playlist membership counts.
+        let mut seen_saved_albums: HashSet<usize> = HashSet::new();
+        for &aid in &library_signals.saved_album_ids {
+            if !seen_saved_albums.insert(aid) {
+                continue;
+            }
+            let Some(al) = albums.get(aid) else {
+                continue;
+            };
+            p.saved_album_ids.insert(aid);
+            let scale = if al.track_ids.is_empty() || !seeded_albums.contains(&aid) {
+                1.0
+            } else {
+                LIBRARY_EXPANDED_ALBUM_BOOST
+            };
+            let w = seed_weight * scale;
+            let wf = w as f32;
+            if valid_text(&al.genre) {
+                *p.genre.entry(al.genre.clone()).or_insert(0.0) += wf;
+            }
+            if valid_text(&al.parent_genre) {
+                *p.parent.entry(al.parent_genre.clone()).or_insert(0.0) += wf;
+            }
+            *p.artist.entry(al.artist_id).or_insert(0.0) += wf;
+            if !al.label.trim().is_empty() {
+                *p.label.entry(al.label.clone()).or_insert(0.0) += wf;
+            }
+            if al.year > 0 {
+                *p.era.entry((al.year / 10) * 10).or_insert(0.0) += wf;
+                *p.year_weights.entry(al.year).or_insert(0.0) += wf;
+            }
+            add_cluster(&al.genre, &al.label, al.year, w);
+
+            if !compiled.entity_tags.is_empty() {
+                let tags = compiled.merged_tags_for_album(aid, al.artist_id);
+                absorb_tags(tags, wf, &mut p);
+            }
+            if !compiled.credits.is_empty() {
+                let creds = compiled.credits_for_album(aid, al.artist_id);
+                absorb_credits(creds, cat.artist_name(al.artist_id), wf, &mut p);
+            }
+        }
+
+        let mut seen_followed: HashSet<usize> = HashSet::new();
+        for &artist_id in &library_signals.followed_artist_ids {
+            if !seen_followed.insert(artist_id) {
+                continue;
+            }
+            let Some(ar) = artists.get(artist_id) else {
+                continue;
+            };
+            let w = seed_weight;
+            let wf = w as f32;
+            *p.artist.entry(artist_id).or_insert(0.0) += wf;
+            if valid_text(&ar.main_genre) {
+                *p.genre.entry(ar.main_genre.clone()).or_insert(0.0) += wf;
+                add_cluster(&ar.main_genre, "", 0, w);
+            }
+            if let Some(tags) = compiled.entity_tags.get(&EntityTarget::Artist { id: artist_id }) {
+                absorb_tags(tags.clone(), wf, &mut p);
+            }
+            if let Some(creds) = compiled.credits.get(&EntityTarget::Artist { id: artist_id }) {
+                let refs: Vec<&_> = creds.iter().collect();
+                absorb_credits(refs, &ar.name, wf, &mut p);
+            }
+        }
+
+        for &(track_id, count) in &library_signals.playlist_track_counts {
+            if count == 0 {
+                continue;
+            }
+            let Some(t) = tracks.get(track_id) else {
+                continue;
+            };
+            let w = seed_weight * LIBRARY_PLAYLIST_WEIGHT * (1.0 + (count as f64).ln());
+            let wf = w as f32;
+            *p.genre.entry(t.genre.clone()).or_insert(0.0) += wf;
+            *p.parent.entry(t.parent_genre.clone()).or_insert(0.0) += wf;
+            *p.artist.entry(t.artist_id).or_insert(0.0) += wf;
+            *p.label.entry(t.label.clone()).or_insert(0.0) += wf;
+            if t.year > 0 {
+                *p.era.entry((t.year / 10) * 10).or_insert(0.0) += wf;
+                *p.year_weights.entry(t.year).or_insert(0.0) += wf;
+            }
+            add_cluster(&t.genre, &t.label, t.year, w);
+            if !compiled.entity_tags.is_empty() {
+                let tags = compiled.merged_tags_for_track(track_id, t.album_id, t.artist_id);
+                absorb_tags(tags, wf, &mut p);
+            }
+            if !compiled.credits.is_empty() {
+                let creds = compiled.credits_for_track(track_id, t.album_id, t.artist_id);
+                absorb_credits(creds, cat.artist_name(t.artist_id), wf, &mut p);
+            }
         }
 
         p.skipped_artist = aversions(skip_artist);
@@ -1418,10 +1768,52 @@ impl TasteProfile {
         l2_normalise(&mut p.parent);
         l2_normalise(&mut p.label);
         l2_normalise_ids(&mut p.artist);
+        l2_normalise(&mut p.tags);
+        l2_normalise(&mut p.credits);
+        l1_normalise_years(&mut p.year_weights);
+
         let mut eras: HashMap<String, f32> =
             p.era.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         l2_normalise(&mut eras);
-        p.era = eras.into_iter().map(|(k, v)| (k.parse::<u16>().unwrap_or(0), v)).collect();
+        p.era = eras
+            .into_iter()
+            .map(|(k, v)| (k.parse::<u16>().unwrap_or(0), v))
+            .collect();
+
+        p.credit_info = credit_best
+            .into_iter()
+            .map(|(k, (_, display, via))| (k, (display, via)))
+            .collect();
+
+        // Build deterministic top taste clusters (up to MAX_TASTE_CLUSTERS).
+        let total_cluster_w: f64 = cluster_acc.values().map(|c| c.weight).sum();
+        if total_cluster_w > 0.0 {
+            let mut clusters: Vec<TasteCluster> = cluster_acc
+                .into_iter()
+                .map(|(genre, acc)| {
+                    let top_label = acc
+                        .labels
+                        .into_iter()
+                        .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                        .map(|(l, _)| l);
+                    let mean_year = if acc.year_w > 0.0 {
+                        (acc.year_sum / acc.year_w).round().clamp(0.0, u16::MAX as f64) as u16
+                    } else {
+                        0
+                    };
+                    TasteCluster {
+                        genre,
+                        label: top_label,
+                        mean_year,
+                        weight: (acc.weight / total_cluster_w) as f32,
+                    }
+                })
+                .collect();
+            clusters.sort_by(|a, b| b.weight.total_cmp(&a.weight).then_with(|| a.genre.cmp(&b.genre)));
+            clusters.truncate(MAX_TASTE_CLUSTERS);
+            p.clusters = clusters;
+        }
+
         p
     }
 
@@ -1455,6 +1847,45 @@ impl TasteProfile {
             .iter()
             .min_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)))
             .map(|(k, v)| (*k, *v))
+    }
+
+    /// Smooth Gaussian era affinity for `year` against the listener's year
+    /// distribution (`era_kernel`, σ = 8 years), in `[0, 1]`.
+    fn smooth_era_fit(&self, year: u16) -> f32 {
+        if year == 0 {
+            return 0.0;
+        }
+        if !self.year_weights.is_empty() {
+            let sum: f32 = self
+                .year_weights
+                .iter()
+                .map(|(&y, &w)| w * era_kernel(year, y))
+                .sum();
+            return sum.clamp(0.0, 1.0);
+        }
+        // Fallback when deserialized from an older profile that only carries decade `era`:
+        if self.era.is_empty() {
+            return 0.0;
+        }
+        let mut num = 0.0f32;
+        let mut den = 0.0f32;
+        for (&decade, &w) in &self.era {
+            if decade > 0 {
+                num += w * era_kernel(year, decade.saturating_add(5));
+                den += w;
+            }
+        }
+        if den > 0.0 {
+            (num / den).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// True when `artist_id` is already known to the listener (played, library
+    /// seeded, saved album, followed, or skipped).
+    fn is_known_artist(&self, artist_id: usize) -> bool {
+        self.artist.contains_key(&artist_id) || self.skipped_artist.contains_key(&artist_id)
     }
 }
 
@@ -1498,111 +1929,388 @@ pub enum ShelfEntry {
 }
 
 /// Inverse document frequency of each genre / label / artist in the catalogue,
-/// so a rare taste counts far more than a common one.
+/// indexing both tracks and unexpanded albums, with unseen keys defaulting to
+/// maximum rarity `ln(N + 1)` rather than `0.05`.
 pub struct Idf {
     genre: HashMap<String, f32>,
     parent: HashMap<String, f32>,
-    artist: HashMap<usize, f32>,
     label: HashMap<String, f32>,
+    max_idf: f32,
 }
 
 impl Idf {
     pub fn build(cat: &impl Catalogue) -> Idf {
         let tracks = cat.tracks();
-        let n = (tracks.len() as f64).max(1.0);
+        let albums = cat.albums();
+        let unexpanded: Vec<&crate::model::Album> =
+            albums.iter().filter(|a| a.track_ids.is_empty()).collect();
+        let n = ((tracks.len() + unexpanded.len()) as f64).max(1.0);
         let mut genre: HashMap<String, f64> = HashMap::new();
         let mut parent: HashMap<String, f64> = HashMap::new();
-        let mut artist: HashMap<usize, f64> = HashMap::new();
         let mut label: HashMap<String, f64> = HashMap::new();
         for t in tracks {
             *genre.entry(t.genre.clone()).or_insert(0.0) += 1.0;
             *parent.entry(t.parent_genre.clone()).or_insert(0.0) += 1.0;
-            *artist.entry(t.artist_id).or_insert(0.0) += 1.0;
             *label.entry(t.label.clone()).or_insert(0.0) += 1.0;
         }
-        let idf = |df: f64| ((n / (1.0 + df)).ln().max(0.05)) as f32;
+        for a in unexpanded {
+            *genre.entry(a.genre.clone()).or_insert(0.0) += 1.0;
+            *parent.entry(a.parent_genre.clone()).or_insert(0.0) += 1.0;
+            *label.entry(a.label.clone()).or_insert(0.0) += 1.0;
+        }
+        let max_idf = (n + 1.0).ln().max(0.05) as f32;
+        let idf = |df: f64| (((n + 1.0) / (1.0 + df)).ln().max(0.05)) as f32;
         Idf {
             genre: genre.into_iter().map(|(k, v)| (k, idf(v))).collect(),
             parent: parent.into_iter().map(|(k, v)| (k, idf(v))).collect(),
-            artist: artist.into_iter().map(|(k, v)| (k, idf(v))).collect(),
             label: label.into_iter().map(|(k, v)| (k, idf(v))).collect(),
+            max_idf,
         }
     }
 
-    fn artist_of(&self, cat: &impl Catalogue, t: usize) -> f32 {
-        *self.artist.get(&cat.tracks()[t].artist_id).unwrap_or(&0.05)
-    }
-    fn genre_of(&self, cat: &impl Catalogue, t: usize) -> f32 {
-        *self.genre.get(&cat.tracks()[t].genre).unwrap_or(&0.05)
-    }
-    fn parent_of(&self, cat: &impl Catalogue, t: usize) -> f32 {
-        *self.parent.get(&cat.tracks()[t].parent_genre).unwrap_or(&0.05)
-    }
-    fn label_of(&self, cat: &impl Catalogue, t: usize) -> f32 {
-        *self.label.get(&cat.tracks()[t].label).unwrap_or(&0.05)
-    }
-    /// The same rarity weights, looked up by the value itself, so a whole
-    /// release can be scored from its own metadata when its tracks are not in
-    /// the catalogue (a saved album that was never opened).
-    fn artist_key(&self, id: usize) -> f32 {
-        *self.artist.get(&id).unwrap_or(&0.05)
-    }
-    fn genre_key(&self, g: &str) -> f32 {
-        *self.genre.get(g).unwrap_or(&0.05)
-    }
-    fn parent_key(&self, g: &str) -> f32 {
-        *self.parent.get(g).unwrap_or(&0.05)
-    }
-    fn label_key(&self, l: &str) -> f32 {
-        *self.label.get(l).unwrap_or(&0.05)
-    }
-}
-
-#[derive(Default, Clone, Copy)]
-pub struct Vec5 {
-    genre: f32,
-    artist: f32,
-    label: f32,
-    parent: f32,
-    era: f32,
-}
-
-impl Vec5 {
-    fn cosine(&self, o: &Vec5) -> f32 {
-        let dot = self.genre * o.genre
-            + self.artist * o.artist
-            + self.label * o.label
-            + self.parent * o.parent
-            + self.era * o.era;
-        let na = (self.genre * self.genre
-            + self.artist * self.artist
-            + self.label * self.label
-            + self.parent * self.parent
-            + self.era * self.era)
-            .sqrt();
-        let nb = (o.genre * o.genre
-            + o.artist * o.artist
-            + o.label * o.label
-            + o.parent * o.parent
-            + o.era * o.era)
-            .sqrt();
-        if na == 0.0 || nb == 0.0 {
-            0.0
+    fn norm(&self, raw: f32) -> f32 {
+        if self.max_idf <= 0.0 {
+            1.0
         } else {
-            dot / (na * nb)
+            (raw / self.max_idf).clamp(0.15, 1.0)
         }
+    }
+
+    fn genre_norm(&self, g: &str) -> f32 {
+        self.norm(*self.genre.get(g).unwrap_or(&self.max_idf))
+    }
+    fn parent_norm(&self, g: &str) -> f32 {
+        self.norm(*self.parent.get(g).unwrap_or(&self.max_idf))
+    }
+    fn label_norm(&self, l: &str) -> f32 {
+        self.norm(*self.label.get(l).unwrap_or(&self.max_idf))
     }
 }
 
-fn track_vec(cat: &impl Catalogue, idf: &Idf, profile: &TasteProfile, t: usize) -> Vec5 {
-    let tr = &cat.tracks()[t];
-    let g = profile.genre.get(&tr.genre).copied().unwrap_or(0.0) * idf.genre_of(cat, t);
-    let a = profile.artist.get(&tr.artist_id).copied().unwrap_or(0.0) * idf.artist_of(cat, t);
-    let l = profile.label.get(&tr.label).copied().unwrap_or(0.0) * idf.label_of(cat, t);
-    let p = profile.parent.get(&tr.parent_genre).copied().unwrap_or(0.0) * idf.parent_of(cat, t);
-    let era_key = (tr.year / 10) * 10;
-    let e = profile.era.get(&era_key).copied().unwrap_or(0.0);
-    Vec5 { genre: g, artist: a, label: l, parent: p, era: e }
+/// Pre-extracted content metadata for entity-aware content-similarity MMR.
+#[derive(Clone, Debug)]
+struct MmrMeta {
+    artist_id: usize,
+    label_norm: String,
+    genre_norm: String,
+    parent_norm: String,
+    year: u16,
+    tags: HashMap<String, (String, f32)>,
+    channels: HashSet<(String, String)>,
+}
+
+impl MmrMeta {
+    fn for_track(track_id: usize, tr: &crate::model::Track, compiled: &CompiledSignals) -> Self {
+        let channels = compiled
+            .channels_for_track(track_id, tr.album_id, tr.artist_id)
+            .into_iter()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+            .collect();
+        MmrMeta {
+            artist_id: tr.artist_id,
+            label_norm: norm_key(&tr.label),
+            genre_norm: if valid_text(&tr.genre) {
+                norm_key(&tr.genre)
+            } else {
+                String::new()
+            },
+            parent_norm: if valid_text(&tr.parent_genre) {
+                norm_key(&tr.parent_genre)
+            } else {
+                String::new()
+            },
+            year: tr.year,
+            tags: compiled.merged_tags_for_track(track_id, tr.album_id, tr.artist_id),
+            channels,
+        }
+    }
+
+    fn for_album(album_id: usize, al: &crate::model::Album, compiled: &CompiledSignals) -> Self {
+        let channels = compiled
+            .channels_for_album(album_id, al.artist_id)
+            .into_iter()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+            .collect();
+        MmrMeta {
+            artist_id: al.artist_id,
+            label_norm: norm_key(&al.label),
+            genre_norm: if valid_text(&al.genre) {
+                norm_key(&al.genre)
+            } else {
+                String::new()
+            },
+            parent_norm: if valid_text(&al.parent_genre) {
+                norm_key(&al.parent_genre)
+            } else {
+                String::new()
+            },
+            year: al.year,
+            tags: compiled.merged_tags_for_album(album_id, al.artist_id),
+            channels,
+        }
+    }
+
+    fn similarity(&self, o: &MmrMeta) -> f32 {
+        let mut sim = 0.0f32;
+        if self.artist_id == o.artist_id {
+            sim += MMR_SIM_ARTIST;
+        }
+        if !self.label_norm.is_empty() && self.label_norm == o.label_norm {
+            sim += MMR_SIM_LABEL;
+        }
+        if !self.genre_norm.is_empty() && self.genre_norm == o.genre_norm {
+            sim += MMR_SIM_GENRE;
+        }
+        if !self.parent_norm.is_empty() && self.parent_norm == o.parent_norm {
+            sim += MMR_SIM_PARENT;
+        }
+        if !self.tags.is_empty() && !o.tags.is_empty() {
+            sim += MMR_SIM_TAGS * tag_jaccard(&self.tags, &o.tags);
+        }
+        if self.year > 0 && o.year > 0 {
+            sim += MMR_SIM_ERA * era_kernel(self.year, o.year);
+        }
+        if !self.channels.is_empty()
+            && !o.channels.is_empty()
+            && self.channels.iter().any(|c| o.channels.contains(c))
+        {
+            sim += MMR_SIM_SOURCE;
+        }
+        sim.clamp(0.0, 1.0)
+    }
+}
+
+/// Breakdown of bounded `[0, 1]` fit axes for one candidate (used for scoring
+/// and adjacent-bridge stretch selection).
+#[derive(Clone, Debug, Default)]
+struct AxisBreakdown {
+    genre_fit: f32,
+    parent_fit: f32,
+    niche_label_fit: f32,
+    label_specificity: f32,
+    tag_fit: f32,
+    co_listen_fit: f32,
+    credit_fit: f32,
+    era_fit: f32,
+    artist_familiarity: f32,
+    bridge_reasons: Vec<Reason>,
+}
+
+impl AxisBreakdown {
+    /// Strength of adjacent-bridge connections (niche label, band/collaborator
+    /// credits, co-listening graph, fine-grained tags, parent genre) for the
+    /// stretch pass.
+    fn bridge_strength(&self) -> f32 {
+        (self.niche_label_fit
+            + self.credit_fit
+            + self.co_listen_fit
+            + self.tag_fit
+            + 0.4 * self.parent_fit)
+            .clamp(0.0, 1.5)
+    }
+}
+
+/// Compute IDF-weighted tag cosine similarity between candidate tags and
+/// `profile.tags`, returning `(score, top_matching_tag_names)`.
+fn score_tags(
+    cand_tags: &HashMap<String, (String, f32)>,
+    profile: &TasteProfile,
+    compiled: &CompiledSignals,
+) -> (f32, Vec<String>) {
+    if cand_tags.is_empty() || profile.tags.is_empty() {
+        return (0.0, Vec::new());
+    }
+    let mut dot = 0.0f32;
+    let mut nc = 0.0f32;
+    let mut matched: Vec<(f32, String)> = Vec::new();
+    for (k, (display, wc)) in cand_tags {
+        let idf = compiled.tag_idf(k);
+        let c_val = *wc * idf;
+        nc += c_val * c_val;
+        if let Some(&wp) = profile.tags.get(k) {
+            let p_val = wp * idf;
+            let contrib = c_val * p_val;
+            dot += contrib;
+            matched.push((contrib, display.clone()));
+        }
+    }
+    if dot <= 0.0 || nc <= 0.0 {
+        return (0.0, Vec::new());
+    }
+    let np: f32 = profile
+        .tags
+        .iter()
+        .map(|(k, &wp)| {
+            let v = wp * compiled.tag_idf(k);
+            v * v
+        })
+        .sum();
+    if np <= 0.0 {
+        return (0.0, Vec::new());
+    }
+    let cos = (dot / (nc.sqrt() * np.sqrt())).clamp(0.0, 1.0);
+    matched.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let top: Vec<String> = matched.into_iter().take(3).map(|(_, name)| name).collect();
+    (cos, top)
+}
+
+/// Score incoming similarity edges with multi-seed triangulation and
+/// multi-provider corroboration.
+fn score_similarity_edges(
+    cat: &impl Catalogue,
+    edges: &[&crate::signals::CompiledEdge],
+    profile: &TasteProfile,
+    seen: &HashMap<usize, (u64, u32, u32)>,
+) -> (f32, Vec<String>, String) {
+    if edges.is_empty() {
+        return (0.0, Vec::new(), String::new());
+    }
+    let mut raw = 0.0f32;
+    let mut distinct_seeds: HashSet<EntityTarget> = HashSet::new();
+    let mut distinct_providers: HashSet<&str> = HashSet::new();
+    let mut provider_weight: HashMap<&str, f32> = HashMap::new();
+    let mut via_artist_weight: HashMap<String, f32> = HashMap::new();
+
+    for edge in edges {
+        let seed_aff = match edge.seed {
+            EntityTarget::Artist { id } => {
+                if profile.skipped_artist.get(&id).copied().unwrap_or(0.0) >= 0.5 {
+                    0.0
+                } else {
+                    profile.artist.get(&id).copied().unwrap_or(0.0)
+                }
+            }
+            EntityTarget::Album { id } => {
+                if let Some(al) = cat.albums().get(id) {
+                    if profile.skipped_artist.get(&al.artist_id).copied().unwrap_or(0.0) >= 0.5 {
+                        0.0
+                    } else {
+                        let a = profile.artist.get(&al.artist_id).copied().unwrap_or(0.0);
+                        if profile.saved_album_ids.contains(&id) {
+                            a.max(0.5)
+                        } else {
+                            a
+                        }
+                    }
+                } else {
+                    0.0
+                }
+            }
+            EntityTarget::Track { id } => {
+                if let Some(tr) = cat.tracks().get(id) {
+                    if profile.skipped_track.get(&id).copied().unwrap_or(0.0) >= 0.3
+                        || profile.skipped_artist.get(&tr.artist_id).copied().unwrap_or(0.0) >= 0.5
+                    {
+                        0.0
+                    } else {
+                        let a = profile.artist.get(&tr.artist_id).copied().unwrap_or(0.0);
+                        if seen.contains_key(&id) || tr.in_library {
+                            a.max(0.5)
+                        } else {
+                            a
+                        }
+                    }
+                } else {
+                    0.0
+                }
+            }
+        };
+        if seed_aff <= 0.0 {
+            continue;
+        }
+        let eff_aff = seed_aff.clamp(0.30, 1.0);
+        let contrib = edge.weight * eff_aff;
+        raw += contrib;
+        distinct_seeds.insert(edge.seed);
+        distinct_providers.insert(edge.provider.as_str());
+        *provider_weight.entry(edge.provider.as_str()).or_insert(0.0) += contrib;
+        if let Some(name) = CompiledSignals::seed_artist_name(cat, edge.seed) {
+            *via_artist_weight.entry(name).or_insert(0.0) += contrib;
+        }
+    }
+    if raw <= 0.0 {
+        return (0.0, Vec::new(), String::new());
+    }
+    let extra_seeds = (distinct_seeds.len().saturating_sub(1)).min(3) as f32;
+    let extra_providers = (distinct_providers.len().saturating_sub(1)).min(2) as f32;
+    let seed_mult = 1.0 + MULTI_SEED_BONUS_PER_SEED * extra_seeds;
+    let provider_mult = 1.0 + MULTI_PROVIDER_BONUS_PER_PROVIDER * extra_providers;
+    let fit = saturate(raw * seed_mult * provider_mult, 0.50);
+
+    let mut via: Vec<(String, f32)> = via_artist_weight.into_iter().collect();
+    via.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let via_artists: Vec<String> = via.into_iter().take(3).map(|(n, _)| n).collect();
+
+    let mut provs: Vec<(&str, f32)> = provider_weight.into_iter().collect();
+    provs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let provider = if distinct_providers.len() >= 2 {
+        provs
+            .iter()
+            .take(2)
+            .map(|(p, _)| *p)
+            .collect::<Vec<_>>()
+            .join(" + ")
+    } else {
+        provs.first().map(|(p, _)| (*p).to_string()).unwrap_or_default()
+    };
+
+    (fit, via_artists, provider)
+}
+
+/// Score shared credits (producers, engineers, composers, band members).
+fn score_credits(
+    credits: &[&crate::signals::CompiledCredit],
+    cand_artist_name: &str,
+    profile: &TasteProfile,
+) -> (f32, Option<Reason>) {
+    if credits.is_empty() || profile.credits.is_empty() {
+        return (0.0, None);
+    }
+    let mut raw = 0.0f32;
+    let mut best_contrib = 0.0f32;
+    let mut best_reason: Option<Reason> = None;
+    let mut seen_people: HashSet<&str> = HashSet::new();
+
+    for cr in credits {
+        if !seen_people.insert(cr.person_key.as_str()) {
+            continue;
+        }
+        let Some(&pw) = profile.credits.get(&cr.person_key) else {
+            continue;
+        };
+        let (display, via_artist) = profile
+            .credit_info
+            .get(&cr.person_key)
+            .cloned()
+            .unwrap_or_else(|| (cr.person_name.clone(), String::new()));
+        // Skip trivial self-credit when the candidate IS the exact same artist.
+        if !via_artist.is_empty() && via_artist.eq_ignore_ascii_case(cand_artist_name) {
+            continue;
+        }
+        let contrib = pw * cr.role.weight();
+        raw += contrib;
+        if contrib > best_contrib {
+            best_contrib = contrib;
+            let via = if via_artist.is_empty() {
+                cr.via_artist_name.clone().unwrap_or_default()
+            } else {
+                via_artist
+            };
+            best_reason = Some(if cr.role.is_band_relation() {
+                Reason::BandConnection {
+                    member: display,
+                    via_artist: via,
+                }
+            } else {
+                Reason::SharedCollaborator {
+                    name: display,
+                    role: cr.role.label().to_string(),
+                    via_artist: via,
+                }
+            });
+        }
+    }
+    (saturate(raw, 0.40), best_reason)
 }
 
 pub struct Recommender {
@@ -1614,10 +2322,16 @@ pub struct Recommender {
     /// sends its own.
     pub rating: RatingSettings,
     /// The variety seed of this batch (see `crate::variety`): each candidate's
-    /// score is nudged by `variety_jitter(seed, …)`, so two batches with other
-    /// seeds differ among candidates that fit about equally well. **0** (the
-    /// default of every constructor) is no nudge at all — the old, fixed order.
+    /// score is nudged by `variety_jitter(seed, …)` and gently spotlights a
+    /// taste cluster when non-zero. **0** (the default of every constructor)
+    /// disables variety nudges.
     pub seed: u64,
+    /// Provider-agnostic external/enrichment signals (labels, tags, credits,
+    /// similarity edges, provenance).
+    pub signals: SignalStore,
+    compiled: CompiledSignals,
+    /// Recently-shown impression history for impression fatigue.
+    pub impressions: Impressions,
 }
 
 impl Recommender {
@@ -1629,12 +2343,23 @@ impl Recommender {
             tuning: Tuning::default(),
             rating: RatingSettings::default(),
             seed: 0,
+            signals: SignalStore::default(),
+            compiled: CompiledSignals::default(),
+            impressions: Impressions::default(),
         }
     }
 
     /// The same engine, tuned to a person's own settings.
     pub fn with_tuning(cat: &impl Catalogue, tuning: Tuning) -> Recommender {
-        Recommender { idf: Idf::build(cat), tuning, rating: RatingSettings::default(), seed: 0 }
+        Recommender {
+            idf: Idf::build(cat),
+            tuning,
+            rating: RatingSettings::default(),
+            seed: 0,
+            signals: SignalStore::default(),
+            compiled: CompiledSignals::default(),
+            impressions: Impressions::default(),
+        }
     }
 
     /// The engine with both the tuning and the live item-rating settings.
@@ -1643,13 +2368,56 @@ impl Recommender {
         tuning: Tuning,
         rating: RatingSettings,
     ) -> Recommender {
-        Recommender { idf: Idf::build(cat), tuning, rating, seed: 0 }
+        Recommender {
+            idf: Idf::build(cat),
+            tuning,
+            rating,
+            seed: 0,
+            signals: SignalStore::default(),
+            compiled: CompiledSignals::default(),
+            impressions: Impressions::default(),
+        }
     }
 
     /// The same engine with a variety seed (see `Recommender::seed`).
     pub fn with_seed(mut self, seed: u64) -> Recommender {
         self.seed = seed;
         self
+    }
+
+    /// Attach provider-agnostic signals (labels, tags, credits, similarity edges, provenance).
+    pub fn with_signals(mut self, signals: SignalStore) -> Recommender {
+        self.compiled = signals.compile();
+        self.signals = signals;
+        self
+    }
+
+    /// Attach recently-shown impression history for impression fatigue.
+    pub fn with_impressions(mut self, impressions: Impressions) -> Recommender {
+        self.impressions = impressions.pruned();
+        self
+    }
+
+    /// Spotlighted taste cluster for the current `seed`, or `None` when `seed == 0`
+    /// or the profile has fewer than 2 clusters.
+    fn spotlight_cluster<'a>(&self, profile: &'a TasteProfile) -> Option<&'a TasteCluster> {
+        if self.seed == 0 || profile.clusters.len() < 2 {
+            return None;
+        }
+        let idx = (mix64_engine(self.seed ^ 0xC105_7E4B_A5E1_1234) as usize) % profile.clusters.len();
+        profile.clusters.get(idx)
+    }
+
+    fn matches_cluster(cluster: &TasteCluster, genre: &str, label: &str) -> bool {
+        if !genre.is_empty() && cluster.genre.eq_ignore_ascii_case(genre) {
+            return true;
+        }
+        if let Some(cl) = &cluster.label {
+            if !label.is_empty() && cl.eq_ignore_ascii_case(label) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Cold start: no history yet, so lead with what the catalogue itself likes.
@@ -1668,18 +2436,6 @@ impl Recommender {
 
     /// [`Recommender::cold_start`], hearing the skips of a profile that is
     /// otherwise empty.
-    ///
-    /// Review of 2026-12-14: skips are no positive evidence, so a history made
-    /// only of skips (a new account, or an empty library, whose first taste
-    /// picks were all skipped) leaves [`TasteProfile::is_empty`] true and lands
-    /// here. Ordered only by the catalogue's popularity, the very tracks just
-    /// skipped came straight back at the top of the next batch. So, ahead of the
-    /// cold start's own order: a track in `profile.skipped_track` goes last, and
-    /// a track whose artist is in `profile.skipped_artist` goes after every
-    /// track by an artist not skipped. Both are moved back rather than dropped,
-    /// so a small catalogue still hands over a full batch (the "never handed
-    /// over short" rule of the warm pass). With an empty profile this is exactly
-    /// the plain cold start.
     pub fn cold_start_avoiding(
         &self,
         cat: &impl Catalogue,
@@ -1699,9 +2455,6 @@ impl Recommender {
                     && !dismissed.contains(&tracks[t].album_id)
             })
             .collect();
-        // Music the account does not hold first (2026-12-14: the taste list is
-        // for discovery, not for the saved library), then the catalogue's own
-        // popularity. A stable sort, so equals keep the catalogue's order.
         ids.sort_by(|a, b| {
             skipped_track(*a)
                 .cmp(&skipped_track(*b))
@@ -1720,18 +2473,218 @@ impl Recommender {
             .collect()
     }
 
+    /// Score one track across all bounded `[0, 1]` taste axes and collect
+    /// structured reasons (most informative first).
+    fn score_track_candidate(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        seen: &HashMap<usize, (u64, u32, u32)>,
+        spotlight: Option<&TasteCluster>,
+        t: usize,
+    ) -> (Suggestion, AxisBreakdown) {
+        let tr = &cat.tracks()[t];
+        let mut axes = AxisBreakdown::default();
+
+        // 1. Genre & true parent genre (never double-counting when parent == genre).
+        if valid_text(&tr.genre) {
+            let raw_g = profile.genre.get(&tr.genre).copied().unwrap_or(0.0)
+                * self.idf.genre_norm(&tr.genre);
+            axes.genre_fit = saturate(raw_g, SCORE_SATURATION_K);
+        }
+        if valid_text(&tr.parent_genre) && !tr.parent_genre.eq_ignore_ascii_case(&tr.genre) {
+            let raw_p = profile.parent.get(&tr.parent_genre).copied().unwrap_or(0.0)
+                * self.idf.parent_norm(&tr.parent_genre);
+            axes.parent_fit = saturate(raw_p, SCORE_SATURATION_K);
+        }
+
+        // 2. Niche label fit with conglomerate dampening.
+        let label_aff = if !tr.label.trim().is_empty() {
+            let raw_l = profile.label.get(&tr.label).copied().unwrap_or(0.0)
+                * self.idf.label_norm(&tr.label);
+            saturate(raw_l, SCORE_SATURATION_K)
+        } else {
+            0.0
+        };
+        axes.label_specificity = self.compiled.label_specificity(&tr.label);
+        axes.niche_label_fit = (label_aff * (axes.label_specificity / 0.65).min(1.0)).clamp(0.0, 1.0);
+
+        // 3. Capped artist familiarity (≤ 0.12 so known artists never swamp discoveries).
+        let artist_raw = profile.artist.get(&tr.artist_id).copied().unwrap_or(0.0);
+        axes.artist_familiarity =
+            (saturate(artist_raw, SCORE_SATURATION_K) * ARTIST_FAMILIARITY_CAP)
+                .min(ARTIST_FAMILIARITY_CAP);
+
+        // 4. Smooth Gaussian era fit (σ = 8 years).
+        axes.era_fit = profile.smooth_era_fit(tr.year);
+
+        // 5. Fine-grained tags (IDF-weighted cosine).
+        let cand_tags = self
+            .compiled
+            .merged_tags_for_track(t, tr.album_id, tr.artist_id);
+        let (tag_fit, matched_tags) = score_tags(&cand_tags, profile, &self.compiled);
+        axes.tag_fit = tag_fit;
+
+        // 6. Similarity edges (co-listen / similar artist with triangulation & corroboration).
+        let edges = self.compiled.edges_for_track(t, tr.album_id, tr.artist_id);
+        let (co_fit, via_artists, co_provider) =
+            score_similarity_edges(cat, &edges, profile, seen);
+        axes.co_listen_fit = co_fit;
+
+        // 7. Collaborator / producer / band-member credits.
+        let credits = self.compiled.credits_for_track(t, tr.album_id, tr.artist_id);
+        let (credit_fit, credit_reason) =
+            score_credits(&credits, cat.artist_name(tr.artist_id), profile);
+        axes.credit_fit = credit_fit;
+
+        let mut score = WEIGHT_GENRE * axes.genre_fit
+            + WEIGHT_PARENT_GENRE * axes.parent_fit
+            + WEIGHT_NICHE_LABEL * axes.niche_label_fit
+            + WEIGHT_ERA * axes.era_fit
+            + WEIGHT_TAGS * axes.tag_fit
+            + WEIGHT_CO_LISTEN * axes.co_listen_fit
+            + WEIGHT_CREDITS * axes.credit_fit
+            + axes.artist_familiarity;
+
+        // Gentle taste-cluster spotlight when seeded.
+        if let Some(cluster) = spotlight {
+            if Self::matches_cluster(cluster, &tr.genre, &tr.label) {
+                score += CLUSTER_SPOTLIGHT_BONUS;
+            }
+        }
+
+        // Structured reasons (most interesting / concrete discovery bridges first).
+        let mut reasons: Vec<Reason> = Vec::new();
+        let is_cong = self.compiled.label_is_conglomerate(&tr.label);
+        let rel_count = self.compiled.label_releases_count(&tr.label);
+        let is_niche_label = label_aff > 0.0
+            && !is_cong
+            && (rel_count.is_some_and(|c| c <= 200) || axes.label_specificity >= 0.45);
+        if is_niche_label {
+            let r = Reason::NicheLabel {
+                label: tr.label.clone(),
+                releases_count: rel_count,
+            };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if let Some(cr_reason) = credit_reason {
+            axes.bridge_reasons.push(cr_reason.clone());
+            reasons.push(cr_reason);
+        }
+        if axes.co_listen_fit > 0.0 && !via_artists.is_empty() {
+            let r = Reason::CoListenedWith {
+                via_artists,
+                provider: co_provider,
+            };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if axes.tag_fit > 0.0 && !matched_tags.is_empty() {
+            let r = Reason::TagMatch { tags: matched_tags };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if let Some((shelf, prov)) = self
+            .compiled
+            .editorial_for_track(t, tr.album_id, tr.artist_id)
+        {
+            reasons.push(Reason::EditorialPick {
+                shelf: shelf.to_string(),
+                genre: tr.genre.clone(),
+                provider: prov.to_string(),
+            });
+        }
+
+        let upstream = !tr.in_library;
+        if upstream {
+            reasons.push(Reason::UpstreamTrack);
+        }
+        if !is_niche_label && profile.label.contains_key(&tr.label) {
+            reasons.push(Reason::LabelReturning {
+                label: tr.label.clone(),
+            });
+        }
+        if profile.artist.contains_key(&tr.artist_id) {
+            reasons.push(Reason::ArtistPlayed {
+                artist: cat.artist_name(tr.artist_id).to_string(),
+            });
+        }
+        if profile.era.contains_key(&((tr.year / 10) * 10)) {
+            reasons.push(Reason::Era {
+                decade: (tr.year / 10) * 10,
+            });
+        }
+        if axes.genre_fit > 0.0 {
+            if let Some(w) = profile.genre.get(&tr.genre) {
+                reasons.push(Reason::GenreAffinity {
+                    genre: tr.genre.clone(),
+                    affinity: *w,
+                });
+            }
+        }
+
+        // Play fatigue via the original's item rating.
+        let familiarity = match seen.get(&t) {
+            Some((age, launches, plays)) => {
+                (item_rating(self.rating, *age, *launches, *plays) / RATING_CEILING).clamp(0.0, 1.0)
+            }
+            None => 0.0,
+        };
+        if familiarity > 0.0 {
+            score -= self.tuning.already_played_penalty * familiarity;
+        }
+
+        // Skip aversions (unchanged exact linear subtraction).
+        score -= SKIPPED_TRACK_PENALTY * profile.skipped_track.get(&t).copied().unwrap_or(0.0)
+            + SKIPPED_ARTIST_PENALTY
+                * profile.skipped_artist.get(&tr.artist_id).copied().unwrap_or(0.0)
+            + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&tr.genre).copied().unwrap_or(0.0);
+
+        // Decoupled novelty: depends strictly on artist/track unfamiliarity, never
+        // collapsed by dominant genre fit.
+        let novelty = if !profile.artist.contains_key(&tr.artist_id) {
+            NOVELTY_UNHEARD_ARTIST
+        } else if familiarity <= 0.0 {
+            if upstream {
+                NOVELTY_KNOWN_ARTIST_UNPLAYED
+            } else {
+                NOVELTY_LIBRARY_KNOWN_ARTIST_UNPLAYED
+            }
+        } else {
+            0.0
+        };
+        score += self.tuning.novelty_weight * novelty;
+
+        if upstream {
+            score += self.tuning.upstream_track_bonus;
+        }
+
+        // Impression fatigue (5-day decay).
+        if !self.impressions.is_empty() {
+            score -= self.impressions.track_penalty(t, tr.album_id, tr.artist_id);
+        }
+
+        // Variety jitter (0 when seed == 0).
+        score += crate::variety::variety_jitter(self.seed, t as u64);
+
+        let suggestion = Suggestion {
+            track_id: t,
+            score,
+            reasons: if reasons.is_empty() {
+                vec![Reason::OutsideUsual]
+            } else {
+                reasons
+            },
+            exploratory: !tr.in_library
+                && !seen.contains_key(&t)
+                && artist_outside_the_listening(profile, tr.artist_id),
+        };
+        (suggestion, axes)
+    }
+
     /// The suggestion engine, with the tracks the caller must not offer back and
     /// the releases the person waved away.
-    ///
-    /// This is the original's own filter, `Lfr4;->a` (see
-    /// [`EXCLUDE_QUEUED_TRACKS`]): a track that is already in the play queue, or
-    /// playing, is dropped before anything is scored rather than ranked down, so
-    /// the batch is filled with other records instead of with silence. A track
-    /// of a dismissed release is dropped for the same reason — the gesture is the
-    /// person saying no to that record.
-    ///
-    /// The exploration share is read from `self.tuning` (clamped to 0..1), so
-    /// there is no separate argument for it.
     pub fn suggest_skipping(
         &self,
         cat: &impl Catalogue,
@@ -1741,709 +2694,682 @@ impl Recommender {
         skip: &HashSet<usize>,
         dismissed: &HashSet<usize>,
     ) -> Vec<Suggestion> {
-        if profile.is_empty() {
-            return self.cold_start_avoiding(cat, profile, n, skip, dismissed);
-        }
-        let tracks = cat.tracks();
-        if !dismissed.is_empty() && tracks.iter().all(|t| dismissed.contains(&t.album_id)) {
-            return Vec::new();
-        }
-        let weights = taste_weights();
-        // `Lw27;->a` reads two *different* counts through two *differently paged*
-        // queries: the launch rows (250 at a time) and the play rows (24 at a
-        // time). One row of the history below is one launch, and a finished one
-        // is also a play. Both pages are the original's own, applied by
-        // launch_and_play_counts().
-        let seen: HashMap<usize, (u64, u32, u32)> = launch_and_play_counts(history);
-
-        let mut scored: Vec<Suggestion> = Vec::new();
-        for t in 0..tracks.len() {
-            // The original's own rule, before any scoring: a track it was told
-            // the person has listened to (here: one that is already queued or
-            // playing) never comes back (`Lfr4;->a`). A dismissed release hides
-            // its tracks as well.
-            if EXCLUDE_QUEUED_TRACKS && skip.contains(&t) {
-                continue;
-            }
-            if dismissed.contains(&tracks[t].album_id) {
-                continue;
-            }
-            let v = track_vec(cat, &self.idf, profile, t);
-            let mut score = weights[0].1 * v.genre
-                + weights[1].1 * v.artist
-                + weights[2].1 * v.label
-                + weights[3].1 * v.parent
-                + weights[4].1 * v.era;
-
-            let mut reasons: Vec<Reason> = Vec::new();
-            let tr = &tracks[t];
-            // A record pulled in from an upstream Qobuz source is not in the
-            // account's library at all: it is music the person does not hold,
-            // which is the whole point of the list. It gets a flat bonus and
-            // the first explanation, so the "why" on the card names the most
-            // interesting reason rather than repeating "you listen to rock".
-            let upstream = !tr.in_library;
-            if upstream {
-                reasons.push(Reason::UpstreamTrack);
-            }
-            if profile.label.contains_key(&tr.label) {
-                reasons.push(Reason::LabelReturning { label: tr.label.clone() });
-            }
-            if profile.artist.contains_key(&tr.artist_id) {
-                reasons.push(Reason::ArtistPlayed {
-                    artist: cat.artist_name(tr.artist_id).to_string(),
-                });
-            }
-            if profile.era.contains_key(&((tr.year / 10) * 10)) {
-                reasons.push(Reason::Era { decade: (tr.year / 10) * 10 });
-            }
-            if v.genre > 0.0 {
-                if let Some(w) = profile.genre.get(&tr.genre) {
-                    reasons.push(Reason::GenreAffinity { genre: tr.genre.clone(), affinity: *w });
-                }
-            }
-
-            // Fatigue uses the original's own item rating: a track launched 5
-            // times and played 30 times just now scores 900/900 and takes the
-            // full penalty; one played once a week ago scores 148/900.
-            let familiarity = match seen.get(&t) {
-                Some((age, launches, plays)) => {
-                    (item_rating(self.rating, *age, *launches, *plays) / RATING_CEILING)
-                        .clamp(0.0, 1.0)
-                }
-                None => 0.0,
-            };
-            if familiarity > 0.0 {
-                score -= self.tuning.already_played_penalty * familiarity;
-            }
-            // What the person skipped (2026-12-14): the track itself, its artist
-            // and its genre drop by their learned aversions — a skip is the
-            // person saying no, exactly as a sleeve waved off the wheel is.
-            score -= SKIPPED_TRACK_PENALTY * profile.skipped_track.get(&t).copied().unwrap_or(0.0)
-                + SKIPPED_ARTIST_PENALTY
-                    * profile.skipped_artist.get(&tr.artist_id).copied().unwrap_or(0.0)
-                + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&tr.genre).copied().unwrap_or(0.0);
-            let novelty = (1.0 - v.artist.max(v.genre)).clamp(0.0, 1.0);
-            score += self.tuning.novelty_weight * novelty;
-
-            if upstream {
-                score += self.tuning.upstream_track_bonus;
-            }
-            // Variety (2026-12-20): a seeded nudge, 0 without a seed.
-            score += crate::variety::variety_jitter(self.seed, t as u64);
-
-            scored.push(Suggestion {
-                track_id: t,
-                score,
-                reasons: if reasons.is_empty() {
-                    vec![Reason::OutsideUsual]
-                } else {
-                    reasons
-                },
-                // "A deliberate stretch" is a claim about the person's own
-                // listening, never about the score: it is made only for music
-                // their history has not touched at all (the same rule the
-                // stretch pass below applies when it picks the slice).
-                // Never a record the account holds (report of 2026-12-20:
-                // saved tracks were badged "stretch" — "Stretch my ass").
-                exploratory: !tr.in_library
-                    && !seen.contains_key(&t)
-                    && artist_outside_the_listening(profile, tr.artist_id),
-            });
-        }
-
-        scored.sort_by(|a, b| b.score.total_cmp(&a.score));
-
-        // Exploration: a slice of the batch is taken from the *far* end of the
-        // ranking instead of the near end, so the list is not the same 40 records.
-        let explore_n = ((n as f32) * self.tuning.exploration()).round() as usize;
-        let keep_n = n.saturating_sub(explore_n);
-        // The library share (2026-12-14): at most this many of the batch may be
-        // tracks the account already holds, in every pass but the last.
-        let max_library = self.tuning.max_library(n);
-
-        let mut chosen: Vec<Suggestion> = Vec::new();
-        let mut chosen_vecs: Vec<Vec5> = Vec::new();
-
-        // greedy maximal-marginal-relevance pass over the head of the ranking
-        self.mmr_tracks(cat, profile, &scored, &mut chosen, &mut chosen_vecs, keep_n, Some(max_library));
-
-        // The stretch slice: the share of the batch (up to the whole list at the
-        // slider's ceiling) drawn from *outside* the profile.
-        //
-        // "Outside" is a claim about the person's own listening, not about the
-        // score: a stretch is a track they have **never launched**, by an artist
-        // their history has **never played**. This is the fix for the report of
-        // 2026-11-13 — *"I'm getting suggestions as 'stretch' that are from
-        // albums that I played the most of almost all so not sure what is
-        // happening there"*. The pass used to rank the whole catalogue by
-        // distance from the profile and take the far end; whenever that distance
-        // tied, the order fell back to the score order, whose head is the
-        // engine's own favourites.
-        //
-        // Since 2026-12-14 a stretch is also never a track the account already
-        // holds: the stretch is discovery, and the report of that day was that
-        // the list leaned on the person's saved records.
-        let mut stretch_ids: HashSet<usize> = HashSet::new();
-        if explore_n > 0 {
-            let mut stretch: Vec<(f32, Suggestion)> = Vec::new();
-            for s in scored.iter() {
-                if chosen.iter().any(|c| c.track_id == s.track_id) {
-                    continue;
-                }
-                if tracks[s.track_id].in_library {
-                    continue;
-                }
-                if seen.contains_key(&s.track_id)
-                    || !artist_outside_the_listening(profile, tracks[s.track_id].artist_id)
-                {
-                    continue;
-                }
-                let v = track_vec(cat, &self.idf, profile, s.track_id);
-                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
-                let key = (1.0 - near)
-                    + self.tuning.upstream_track_bonus
-                    + crate::variety::variety_jitter(self.seed, s.track_id as u64);
-                stretch.push((key, s.clone()));
-            }
-            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut stretch_artists: Vec<usize> = Vec::new();
-            for (_, mut s) in stretch {
-                if chosen.len() >= n {
-                    break;
-                }
-                let artist = tracks[s.track_id].artist_id;
-                if stretch_artists.contains(&artist) {
-                    continue;
-                }
-                stretch_artists.push(artist);
-                s.exploratory = true;
-                s.reasons = vec![if tracks[s.track_id].in_library {
-                    Reason::StretchOutside
-                } else {
-                    Reason::StretchFromQobuzTrack
-                }];
-                stretch_ids.insert(s.track_id);
-                chosen.push(s);
-            }
-        }
-
-        // Whatever the stretch pool could not fill is filled from the near list,
-        // in the near order, and is left unmarked: the batch is never handed over
-        // short (the rule `Lfr4;->a` follows for a filtered reply — the ones that
-        // may not be offered are replaced rather than dropped), and a record the
-        // person plays is never dressed up with the word "stretch". The library
-        // share still holds here.
-        if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(tracks[c.track_id].artist_id).or_insert(0) += 1;
-            }
-            let mut library = chosen.iter().filter(|c| tracks[c.track_id].in_library).count();
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if chosen.iter().any(|c| c.track_id == s.track_id) {
-                    continue;
-                }
-                let artist = tracks[s.track_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0) >= self.tuning.max_per_artist {
-                    continue;
-                }
-                let in_library = tracks[s.track_id].in_library;
-                if in_library && library >= max_library {
-                    continue;
-                }
-                if in_library {
-                    library += 1;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
-        }
-
-        // Qobuz before the library (report of 2026-12-20: "de suggesties komen
-        // nog steeds voor 80% uit m'n bestaande library"). A Qobuz pull brings
-        // few artists with many tracks each (artist radio), so the per-artist
-        // ceiling used to leave most of it unused and the library filled the
-        // rest. Before the library share is lifted, music the account does not
-        // hold may take up to `UPSTREAM_OVERFLOW_PER_ARTIST` times the ceiling.
-        if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(tracks[c.track_id].artist_id).or_insert(0) += 1;
-            }
-            let cap = self.tuning.max_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if tracks[s.track_id].in_library || chosen.iter().any(|c| c.track_id == s.track_id) {
-                    continue;
-                }
-                let artist = tracks[s.track_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0) >= cap {
-                    continue;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
-        }
-
-        // The last pass: the catalogue holds too little the account does not
-        // already own, so the library share is lifted for the remainder rather
-        // than hand over a short batch — through the same diversity pass, so a
-        // library-only catalogue still gets a varied list.
-        if chosen.len() < n {
-            self.mmr_tracks(cat, profile, &scored, &mut chosen, &mut chosen_vecs, n, None);
-        }
-
-        chosen.truncate(n);
-
-        // Flow (2026-12-14): the stretch picks are spread through the batch
-        // rather than left as a block at its end, then the whole batch is put in
-        // a listening order that continues from the track played last.
-        let chosen = spread_stretch(chosen, &stretch_ids);
-        let anchor = flow_anchor(history, tracks.len());
-        sequence_for_flow(cat, chosen, anchor, self.tuning.flow())
+        self.suggest_excluding(cat, profile, history, n, skip, dismissed, &HashSet::new())
     }
 
-    /// The track shelf's maximal-marginal-relevance pass: add picks from the
-    /// head of `scored` (the first 600 not yet chosen) until `chosen` holds
-    /// `target`, each time taking the candidate whose score, less its
-    /// redundancy with what is already chosen and the artist-repeat penalty, is
-    /// highest. `max_per_artist` is a hard ceiling; `library_cap`, when given,
-    /// is one too for tracks the account already holds.
-    #[allow(clippy::too_many_arguments)]
-    fn mmr_tracks(
-        &self,
-        cat: &impl Catalogue,
-        profile: &TasteProfile,
-        scored: &[Suggestion],
-        chosen: &mut Vec<Suggestion>,
-        chosen_vecs: &mut Vec<Vec5>,
-        target: usize,
-        library_cap: Option<usize>,
-    ) {
-        let tracks = cat.tracks();
-        let mut pool: Vec<Suggestion> = scored
-            .iter()
-            .filter(|s| !chosen.iter().any(|c| c.track_id == s.track_id))
-            .take(600)
-            .cloned()
-            .collect();
-        let mut library = chosen.iter().filter(|c| tracks[c.track_id].in_library).count();
-        while chosen.len() < target && !pool.is_empty() {
-            let mut best_i = 0usize;
-            let mut best = f32::MIN;
-            let mut picked = None;
-            for (i, s) in pool.iter().enumerate() {
-                if let Some(cap) = library_cap {
-                    if tracks[s.track_id].in_library && library >= cap {
-                        continue;
-                    }
-                }
-                let same_artist = chosen
-                    .iter()
-                    .filter(|c| tracks[c.track_id].artist_id == tracks[s.track_id].artist_id)
-                    .count();
-                if same_artist >= self.tuning.max_per_artist {
-                    continue;
-                }
-                let v = track_vec(cat, &self.idf, profile, s.track_id);
-                let redundancy = chosen_vecs
-                    .iter()
-                    .map(|c| c.cosine(&v))
-                    .fold(0.0f32, f32::max);
-                let mmr = s.score
-                    - self.tuning.diversity_weight * redundancy
-                    - ARTIST_REPEAT_PENALTY * same_artist.min(2) as f32;
-                if mmr > best {
-                    best = mmr;
-                    best_i = i;
-                    picked = Some(());
-                }
-            }
-            if picked.is_none() {
-                break;
-            }
-            let mut s = pool.remove(best_i);
-            if tracks[s.track_id].in_library {
-                library += 1;
-            }
-            let v = track_vec(cat, &self.idf, profile, s.track_id);
-            s.score = best;
-            chosen.push(s);
-            chosen_vecs.push(v);
-        }
-    }
-
-    /// The album suggester: the same profile, the same rarity weighting and the
-    /// same exploration/diversity passes as `suggest`, but scored over *whole
-    /// releases* instead of single tracks. Every album the catalogue holds is
-    /// scored — the account's own saved albums and the releases `album/suggest`
-    /// pulled in — and the shelf is ordered so a release the person does not
-    /// hold can outrank one they do.
+    /// Track suggestions with prior-batch exclusions (`exclude_tracks`).
     ///
-    /// The exploration share comes from `self.tuning`; `dismissed` is by album
-    /// id.
-    pub fn suggest_albums(
+    /// Tracks in `skip` (`Lfr4;->a`) and `dismissed` are strictly forbidden.
+    /// Tracks in `exclude_tracks` (e.g. from the previous "Refresh all" batch)
+    /// are excluded for 0% overlap while the remaining pool can fill `n`, and
+    /// gracefully backfilled (least-recently-shown first) only if the pool is
+    /// exhausted.
+    #[allow(clippy::too_many_arguments)]
+    pub fn suggest_excluding(
         &self,
         cat: &impl Catalogue,
         profile: &TasteProfile,
         history: &[PlayEvent],
         n: usize,
+        skip: &HashSet<usize>,
         dismissed: &HashSet<usize>,
-    ) -> Vec<AlbumSuggestion> {
-        let albums = cat.albums();
-        if albums.is_empty() {
+        exclude_tracks: &HashSet<usize>,
+    ) -> Vec<Suggestion> {
+        self.suggest_excluding_inner(
+            cat,
+            profile,
+            history,
+            n,
+            skip,
+            dismissed,
+            exclude_tracks,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn suggest_excluding_inner(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        history: &[PlayEvent],
+        n: usize,
+        skip: &HashSet<usize>,
+        dismissed: &HashSet<usize>,
+        exclude_tracks: &HashSet<usize>,
+        collapse_upstream_albums: bool,
+    ) -> Vec<Suggestion> {
+        if n == 0 {
             return Vec::new();
         }
-        // What was waved away, counted by the artist and the genre the gesture
-        // was aimed at, so the learning reaches releases the sleeve did not name.
-        let mut waved_artists: HashMap<usize, i32> = HashMap::new();
-        let mut waved_genres: HashMap<String, i32> = HashMap::new();
-        if !dismissed.is_empty() {
-            for (a, al) in albums.iter().enumerate() {
-                if !dismissed.contains(&a) {
-                    continue;
-                }
-                *waved_artists.entry(al.artist_id).or_insert(0) += 1;
-                if !al.genre.is_empty() {
-                    *waved_genres.entry(al.genre.clone()).or_insert(0) += 1;
-                }
-            }
-        }
-        // Qobuz calls a one-track release a "release" too, so an album shelf
-        // built over every release fills up with singles. This shelf is the
-        // *album* shelf: what may be offered is decided by Qobuz's own
-        // description of the release — its `release_type` and its
-        // `product_type` — and never by counting the tracks this app happens to
-        // have loaded (see `model::Album::offers_on_album_shelf`). **EPs** join
-        // the shelf only when the person asks for them.
-        let include_eps = self.tuning.include_eps_in_albums;
-        let releases: Vec<usize> = (0..albums.len())
-            .filter(|&a| !dismissed.contains(&a) && albums[a].offers_on_album_shelf(include_eps))
-            .collect();
-        if releases.is_empty() {
-            return Vec::new();
-        }
-        // Cold start: no history yet, so lead with the releases the catalogue
-        // itself carries — its `popularity` column (the original's own album
-        // ranking column, classes3.dex @0x7f965e) — and put releases the
-        // account does not hold first, because that is what the shelf is for.
-        // The release's own size breaks a tie: a bigger record is the better
-        // first thing to listen to.
         if profile.is_empty() {
-            let mut ids: Vec<usize> = releases;
-            ids.sort_by(|a, b| {
-                let ua = album_is_upstream(cat, *a);
-                let ub = album_is_upstream(cat, *b);
-                ub.cmp(&ua)
-                    .then_with(|| albums[*b].popularity.total_cmp(&albums[*a].popularity))
-                    .then_with(|| albums[*b].size().cmp(&albums[*a].size()))
-                    .then_with(|| a.cmp(b))
-            });
-            ids.truncate(n);
-            return ids
-                .into_iter()
-                .map(|a| AlbumSuggestion {
-                    album_id: a,
-                    score: 0.0,
-                    reasons: vec![Reason::CatalogueRelease],
-                    exploratory: false,
-                })
-                .collect();
-        }
-
-        let weights = taste_weights();
-        // What the person has listened to, ever, for this shelf: one row per
-        // launched track. The stretch pass below reads it so a release they have
-        // played is never offered back to them as a stretch.
-        let seen = launch_and_play_counts(history);
-
-        let mut scored: Vec<AlbumSuggestion> = Vec::with_capacity(releases.len());
-        for &a in &releases {
-            let al = &albums[a];
-            let v = album_vec(cat, &self.idf, profile, a);
-            let mut score = weights[0].1 * v.genre
-                + weights[1].1 * v.artist
-                + weights[2].1 * v.label
-                + weights[3].1 * v.parent
-                + weights[4].1 * v.era;
-
-            let upstream = album_is_upstream(cat, a);
-            let mut reasons: Vec<Reason> = Vec::new();
-            if upstream {
-                reasons.push(Reason::UpstreamRelease);
-            }
-            if profile.label.contains_key(&al.label) {
-                reasons.push(Reason::ReleaseLabelReturning { label: al.label.clone() });
-            }
-            if profile.artist.contains_key(&al.artist_id) {
-                reasons.push(Reason::ReleaseArtistPlayed {
-                    artist: cat.artist_name(al.artist_id).to_string(),
-                });
-            }
-            if profile.era.contains_key(&((al.year / 10) * 10)) {
-                reasons.push(Reason::ReleaseEra { decade: (al.year / 10) * 10 });
-            }
-            if v.genre > 0.0 {
-                if let Some(w) = profile.genre.get(&al.genre) {
-                    reasons.push(Reason::ReleaseGenreAffinity {
-                        genre: al.genre.clone(),
-                        affinity: *w,
-                    });
+            let dedup_cold = |mut list: Vec<Suggestion>| -> Vec<Suggestion> {
+                if !collapse_upstream_albums {
+                    list.truncate(n);
+                    return list;
                 }
+                let tracks = cat.tracks();
+                let mut seen_albums: HashSet<usize> = HashSet::new();
+                let mut out = Vec::with_capacity(n);
+                for s in list {
+                    if out.len() >= n {
+                        break;
+                    }
+                    if let Some(tr) = tracks.get(s.track_id) {
+                        if !tr.in_library
+                            && track_offered_as_release(cat, &self.tuning, s.track_id)
+                            && !seen_albums.insert(tr.album_id)
+                        {
+                            continue;
+                        }
+                    }
+                    out.push(s);
+                }
+                out
+            };
+            let fetch_n = if collapse_upstream_albums {
+                cat.tracks().len()
+            } else {
+                n
+            };
+            // Honour prior-batch exclusion in cold start too when possible.
+            if exclude_tracks.is_empty() {
+                return dedup_cold(self.cold_start_avoiding(cat, profile, fetch_n, skip, dismissed));
             }
-            if al.size() > 1 {
-                reasons.push(Reason::ReleaseTracksToExplore { count: al.size() });
+            let mut combined_skip = skip.clone();
+            combined_skip.extend(exclude_tracks.iter().copied());
+            let mut out = dedup_cold(self.cold_start_avoiding(
+                cat,
+                profile,
+                fetch_n,
+                &combined_skip,
+                dismissed,
+            ));
+            if out.len() < n {
+                let have: HashSet<usize> = out.iter().map(|s| s.track_id).collect();
+                let mut rest =
+                    self.cold_start_avoiding(cat, profile, cat.tracks().len(), skip, dismissed);
+                rest.retain(|s| !have.contains(&s.track_id));
+                out.extend(rest);
+                out = dedup_cold(out);
             }
+            return out;
+        }
+        let tracks = cat.tracks();
+        if !dismissed.is_empty() && tracks.iter().all(|t| dismissed.contains(&t.album_id)) {
+            return Vec::new();
+        }
+        let seen: HashMap<usize, (u64, u32, u32)> = launch_and_play_counts(history);
+        let spotlight = self.spotlight_cluster(profile);
 
-            // The familiarity of a release is the familiarity of its most
-            // played-through track, on the original's own item rating.
-            let familiarity = album_familiarity(cat, &seen, a, self.rating);
-            if familiarity > 0.0 {
-                score -= self.tuning.album_already_played_penalty * familiarity;
+        let mut primary_scored: Vec<(Suggestion, AxisBreakdown)> = Vec::new();
+        let mut excluded_scored: Vec<(Suggestion, AxisBreakdown)> = Vec::new();
+        for (t, tr) in tracks.iter().enumerate() {
+            if EXCLUDE_QUEUED_TRACKS && skip.contains(&t) {
+                continue;
             }
-            let novelty = (1.0 - v.artist.max(v.genre)).clamp(0.0, 1.0);
-            score += self.tuning.novelty_weight * novelty;
-            if upstream {
-                score += self.tuning.album_upstream_bonus;
+            if dismissed.contains(&tr.album_id) {
+                continue;
             }
-            // What the person waved away: a sleeve pushed off the wheel is the
-            // person saying no. The record itself is never offered again, and
-            // its artist and genre drop with it — the gesture teaches the shelf.
-            let waved_artist = waved_artists.get(&al.artist_id).copied().unwrap_or(0);
-            let waved_genre = waved_genres.get(&al.genre).copied().unwrap_or(0);
-            if waved_artist > 0 {
-                score -= WAVED_AWAY_ARTIST_PENALTY * waved_artist as f32;
-                reasons.push(Reason::LessLikeWavedAway);
+            let entry = self.score_track_candidate(cat, profile, &seen, spotlight, t);
+            if exclude_tracks.contains(&t) {
+                excluded_scored.push(entry);
+            } else {
+                primary_scored.push(entry);
             }
-            if waved_genre > 0 {
-                score -= WAVED_AWAY_GENRE_PENALTY * waved_genre as f32;
-            }
-            // A release whose tracks are not in the catalogue cannot be played
-            // from here, so it is pushed down: the shelf is for listening to.
-            if al.track_ids.is_empty() {
-                score -= ALBUM_UNPLAYABLE_PENALTY;
-            }
-            // What the person skipped (2026-12-14): the release's artist and
-            // genre drop by their learned aversions, and the release carries
-            // the strongest aversion of its own tracks at a reduced share — one
-            // skipped song does not condemn a whole record.
-            let worst_track = al
-                .track_ids
-                .iter()
-                .filter_map(|t| profile.skipped_track.get(t).copied())
-                .fold(0.0f32, f32::max);
-            score -= ALBUM_SKIPPED_TRACK_SHARE * SKIPPED_TRACK_PENALTY * worst_track
-                + SKIPPED_ARTIST_PENALTY
-                    * profile.skipped_artist.get(&al.artist_id).copied().unwrap_or(0.0)
-                + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&al.genre).copied().unwrap_or(0.0);
-
-            // Variety (2026-12-20): a seeded nudge, 0 without a seed; the
-            // release index is kept apart from the track indices.
-            score += crate::variety::variety_jitter(self.seed, (a as u64) | (1 << 62));
-
-            scored.push(AlbumSuggestion {
-                album_id: a,
-                score,
-                reasons: if reasons.is_empty() {
-                    vec![Reason::OutsideUsual]
-                } else {
-                    reasons
-                },
-                // The same rule as the track shelf: "a deliberate stretch" is
-                // said only of a release the person's history has not touched —
-                // not of a release Qobuz happened to bring in from one of the
-                // albums they play most.
-                // Never a release the account holds (report of 2026-12-20).
-                exploratory: upstream
-                    && album_familiarity(cat, &seen, a, self.rating) <= 0.0
-                    && artist_outside_the_listening(profile, al.artist_id),
-            });
         }
 
-        scored.sort_by(|a, b| b.score.total_cmp(&a.score));
+        primary_scored.sort_by(|a, b| b.0.score.total_cmp(&a.0.score));
+        // Graceful degradation order for prior-batch excluded tracks: least-recently-shown first, then score.
+        excluded_scored.sort_by(|a, b| {
+            self.impressions
+                .track_age_or_max(b.0.track_id)
+                .cmp(&self.impressions.track_age_or_max(a.0.track_id))
+                .then_with(|| b.0.score.total_cmp(&a.0.score))
+        });
+
+        let primary_sugg: Vec<Suggestion> = primary_scored.iter().map(|(s, _)| s.clone()).collect();
+        let excluded_sugg: Vec<Suggestion> =
+            excluded_scored.iter().map(|(s, _)| s.clone()).collect();
+
+        // Precompute MmrMeta once per track id for fast content-similarity MMR.
+        let mut meta_by_track: HashMap<usize, MmrMeta> = HashMap::new();
+        for (s, _) in primary_scored.iter().chain(excluded_scored.iter()) {
+            meta_by_track.insert(
+                s.track_id,
+                MmrMeta::for_track(s.track_id, &tracks[s.track_id], &self.compiled),
+            );
+        }
 
         let explore_n = ((n as f32) * self.tuning.exploration()).round() as usize;
         let keep_n = n.saturating_sub(explore_n);
-        // The library share (2026-12-14), over releases: a release the account
-        // already holds (any that is not `album_is_upstream`) counts against it.
         let max_library = self.tuning.max_library(n);
+        let max_known = self.tuning.max_known_artists(n);
+        let max_per_label = ((n as f32) * MAX_LABEL_SHARE).ceil().max(3.0) as usize;
 
-        let mut chosen: Vec<AlbumSuggestion> = Vec::new();
-        let mut chosen_vecs: Vec<Vec5> = Vec::new();
-        self.mmr_albums(cat, profile, &scored, &mut chosen, &mut chosen_vecs, keep_n, Some(max_library));
+        let mut chosen: Vec<Suggestion> = Vec::new();
+        let mut chosen_metas: Vec<MmrMeta> = Vec::new();
 
-        // The stretch slice, as on the track side: the share of the batch drawn
-        // from *outside* the person's own listening — a release they have never
-        // played a track of, by an artist their history has never played. The
-        // library share holds here too.
-        if explore_n > 0 {
-            let mut stretch: Vec<(f32, AlbumSuggestion)> = Vec::new();
-            for s in scored.iter() {
-                if chosen.iter().any(|c| c.album_id == s.album_id) {
+        // Pass 1: Primary content-MMR over head of ranking (all caps enforced).
+        self.mmr_select_tracks(
+            cat,
+            profile,
+            &primary_sugg,
+            &meta_by_track,
+            &mut chosen,
+            &mut chosen_metas,
+            keep_n,
+            self.tuning.max_per_artist,
+            Some(max_per_label),
+            Some(max_library),
+            Some(max_known),
+            false,
+            collapse_upstream_albums,
+        );
+
+        // Pass 2: Adjacent-bridge stretch slice (unheard upstream artists connected
+        // via niche label, band/collaborator credits, co-listen, tags, or parent genre).
+        let mut stretch_ids: HashSet<usize> = HashSet::new();
+        if explore_n > 0 && chosen.len() < n && self.tuning.max_per_artist > 0 {
+            let chosen_set: HashSet<usize> = chosen.iter().map(|c| c.track_id).collect();
+            let mut chosen_per_artist: HashMap<usize, usize> = HashMap::new();
+            let mut chosen_upstream_albums: HashSet<usize> = HashSet::new();
+            for c in &chosen {
+                let tr = &tracks[c.track_id];
+                *chosen_per_artist.entry(tr.artist_id).or_insert(0) += 1;
+                if collapse_upstream_albums
+                    && !tr.in_library
+                    && track_offered_as_release(cat, &self.tuning, c.track_id)
+                {
+                    chosen_upstream_albums.insert(tr.album_id);
+                }
+            }
+            let mut stretch_pool: Vec<(f32, Suggestion, AxisBreakdown)> = Vec::new();
+            let mut any_bridge = false;
+            for (s, ax) in &primary_scored {
+                if chosen_set.contains(&s.track_id) {
                     continue;
                 }
-                // A stretch is discovery: never a release the account already
-                // holds (report of 2026-12-20, as on the track side since
-                // 2026-12-14).
-                if !album_is_upstream(cat, s.album_id)
-                    || album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
-                    || !artist_outside_the_listening(profile, albums[s.album_id].artist_id)
+                let tr = &tracks[s.track_id];
+                if tr.in_library
+                    || seen.contains_key(&s.track_id)
+                    || !artist_outside_the_listening(profile, tr.artist_id)
                 {
                     continue;
                 }
-                let v = album_vec(cat, &self.idf, profile, s.album_id);
-                let near = v.artist.max(v.genre).max(v.label).max(v.parent);
-                let outside = if album_is_upstream(cat, s.album_id) { 1.0 } else { 0.0 };
-                let key = (1.0 - near)
-                    + self.tuning.album_upstream_bonus * outside
-                    + crate::variety::variety_jitter(self.seed, (s.album_id as u64) | (1 << 62));
-                stretch.push((key, s.clone()));
+                if chosen_per_artist.get(&tr.artist_id).copied().unwrap_or(0)
+                    >= self.tuning.max_per_artist
+                {
+                    continue;
+                }
+                if collapse_upstream_albums
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                    && chosen_upstream_albums.contains(&tr.album_id)
+                {
+                    continue;
+                }
+                let bridge = ax.bridge_strength();
+                if bridge > 0.05 {
+                    any_bridge = true;
+                }
+                stretch_pool.push((bridge, s.clone(), ax.clone()));
             }
-            stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let mut stretch_artists: Vec<usize> = Vec::new();
-            let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
-            for (_, mut s) in stretch {
-                if chosen.len() >= n {
+            let mut ranked_stretch: Vec<(f32, Suggestion, AxisBreakdown)> = stretch_pool
+                .into_iter()
+                .map(|(bridge, s, ax)| {
+                    let meta = &meta_by_track[&s.track_id];
+                    let redundancy = chosen_metas
+                        .iter()
+                        .map(|cm| cm.similarity(meta))
+                        .fold(0.0f32, f32::max);
+                    let imp_pen = if self.impressions.is_empty() {
+                        0.0
+                    } else {
+                        let tr = &tracks[s.track_id];
+                        self.impressions.track_penalty(s.track_id, tr.album_id, tr.artist_id)
+                    };
+                    let key = if any_bridge {
+                        // Reward adjacent bridges over totally disconnected tracks.
+                        0.55 * bridge
+                            + 0.20 * (1.0 - ax.genre_fit)
+                            + 0.15 * ax.label_specificity
+                            + self.tuning.upstream_track_bonus
+                            - 0.35 * self.tuning.diversity_weight * redundancy
+                            - imp_pen
+                            + crate::variety::variety_jitter(self.seed, s.track_id as u64)
+                    } else {
+                        let near = ax.genre_fit.max(ax.niche_label_fit).max(ax.parent_fit);
+                        (1.0 - near)
+                            + self.tuning.upstream_track_bonus
+                            - 0.35 * self.tuning.diversity_weight * redundancy
+                            - imp_pen
+                            + crate::variety::variety_jitter(self.seed, s.track_id as u64)
+                    };
+                    (key, s, ax)
+                })
+                .collect();
+            ranked_stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+            let mut stretch_artists: HashSet<usize> = HashSet::new();
+            let mut per_label: HashMap<String, usize> = HashMap::new();
+            for c in &chosen {
+                let lk = norm_key(&tracks[c.track_id].label);
+                if !lk.is_empty() {
+                    *per_label.entry(lk).or_insert(0) += 1;
+                }
+            }
+            let stretch_target = chosen.len().saturating_add(explore_n).min(n);
+            let mut deferred: Vec<(Suggestion, AxisBreakdown)> = Vec::new();
+            for (_, mut s, ax) in ranked_stretch {
+                if chosen.len() >= stretch_target {
                     break;
                 }
-                let artist = albums[s.album_id].artist_id;
-                if stretch_artists.contains(&artist) {
+                let tr = &tracks[s.track_id];
+                if stretch_artists.contains(&tr.artist_id)
+                    || chosen_per_artist.get(&tr.artist_id).copied().unwrap_or(0)
+                        >= self.tuning.max_per_artist
+                {
                     continue;
                 }
-                let held = !album_is_upstream(cat, s.album_id);
-                if held && library >= max_library {
+                if collapse_upstream_albums
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                    && chosen_upstream_albums.contains(&tr.album_id)
+                {
                     continue;
                 }
-                if held {
-                    library += 1;
+                let lk = norm_key(&tr.label);
+                if !lk.is_empty() && per_label.get(&lk).copied().unwrap_or(0) >= max_per_label {
+                    deferred.push((s, ax));
+                    continue;
                 }
-                stretch_artists.push(artist);
+                stretch_artists.insert(tr.artist_id);
+                *chosen_per_artist.entry(tr.artist_id).or_insert(0) += 1;
+                if collapse_upstream_albums
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                {
+                    chosen_upstream_albums.insert(tr.album_id);
+                }
+                if !lk.is_empty() {
+                    *per_label.entry(lk).or_insert(0) += 1;
+                }
                 s.exploratory = true;
-                s.reasons = vec![if album_is_upstream(cat, s.album_id) {
-                    Reason::StretchFromQobuzRelease
-                } else {
+                let mut r = Vec::new();
+                if let Some(br) = ax.bridge_reasons.first() {
+                    r.push(br.clone());
+                }
+                r.push(if tr.in_library {
                     Reason::StretchOutside
-                }];
+                } else {
+                    Reason::StretchFromQobuzTrack
+                });
+                s.reasons = r;
+                stretch_ids.insert(s.track_id);
+                chosen_metas.push(meta_by_track[&s.track_id].clone());
+                chosen.push(s);
+            }
+            // If label cap left the stretch slice short (e.g. a small-label pool),
+            // relax the label cap for the remaining stretch slots.
+            for (mut s, ax) in deferred {
+                if chosen.len() >= stretch_target {
+                    break;
+                }
+                let tr = &tracks[s.track_id];
+                if chosen_per_artist.get(&tr.artist_id).copied().unwrap_or(0)
+                    >= self.tuning.max_per_artist
+                {
+                    continue;
+                }
+                if collapse_upstream_albums
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                    && chosen_upstream_albums.contains(&tr.album_id)
+                {
+                    continue;
+                }
+                if !stretch_artists.insert(tr.artist_id) {
+                    continue;
+                }
+                *chosen_per_artist.entry(tr.artist_id).or_insert(0) += 1;
+                if collapse_upstream_albums
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                {
+                    chosen_upstream_albums.insert(tr.album_id);
+                }
+                s.exploratory = true;
+                let mut r = Vec::new();
+                if let Some(br) = ax.bridge_reasons.first() {
+                    r.push(br.clone());
+                }
+                r.push(if tr.in_library {
+                    Reason::StretchOutside
+                } else {
+                    Reason::StretchFromQobuzTrack
+                });
+                s.reasons = r;
+                stretch_ids.insert(s.track_id);
+                chosen_metas.push(meta_by_track[&s.track_id].clone());
                 chosen.push(s);
             }
         }
 
-        // The rest of the shelf comes from the near list and is left unmarked,
-        // exactly as on the track side, under the same library share.
+        // Pass 3: Strict MMR backfill (all caps enforced — NO raw-order bypass).
         if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
-            }
-            let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if chosen.iter().any(|c| c.album_id == s.album_id) {
-                    continue;
-                }
-                let artist = albums[s.album_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0)
-                    >= self.tuning.max_albums_per_artist
-                {
-                    continue;
-                }
-                let held = !album_is_upstream(cat, s.album_id);
-                if held && library >= max_library {
-                    continue;
-                }
-                if held {
-                    library += 1;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_per_artist,
+                Some(max_per_label),
+                Some(max_library),
+                Some(max_known),
+                false,
+                collapse_upstream_albums,
+            );
         }
 
-        // Qobuz before the library, as on the track side (2026-12-20): a
-        // release the account does not hold may take up to
-        // `UPSTREAM_OVERFLOW_PER_ARTIST` times the per-artist ceiling before
-        // the library share is lifted.
+        // Pass 4a: Relax label cap first while KEEPING known_artist_cap & library_cap
+        // (e.g. a small-label discovery pool with plenty of brand-new artists).
         if chosen.len() < n {
-            let mut per_artist: HashMap<usize, usize> = HashMap::new();
-            for c in chosen.iter() {
-                *per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
-            }
-            let cap = self.tuning.max_albums_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
-            for s in scored.iter() {
-                if chosen.len() >= n {
-                    break;
-                }
-                if !album_is_upstream(cat, s.album_id) || chosen.iter().any(|c| c.album_id == s.album_id) {
-                    continue;
-                }
-                let artist = albums[s.album_id].artist_id;
-                if per_artist.get(&artist).copied().unwrap_or(0) >= cap {
-                    continue;
-                }
-                *per_artist.entry(artist).or_insert(0) += 1;
-                chosen.push(s.clone());
-            }
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_per_artist,
+                None,
+                Some(max_library),
+                Some(max_known),
+                false,
+                collapse_upstream_albums,
+            );
         }
 
-        // Never short: with too few releases the account does not hold, the
-        // library share is lifted for the remainder.
+        // Pass 4b: Relax known-artist cap (keep max_per_artist & max_library) only
+        // when the pool has too few brand-new artists left.
         if chosen.len() < n {
-            self.mmr_albums(cat, profile, &scored, &mut chosen, &mut chosen_vecs, n, None);
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_per_artist,
+                None,
+                Some(max_library),
+                None,
+                false,
+                collapse_upstream_albums,
+            );
+        }
+
+        // Pass 5: Upstream overflow (only when unique upstream artists under max_per_artist ran out),
+        // STILL routed through content-MMR with artist repeat penalty!
+        if chosen.len() < n {
+            let overflow_cap = self.tuning.max_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                overflow_cap,
+                None,
+                Some(max_library),
+                None,
+                true,
+                collapse_upstream_albums,
+            );
+        }
+
+        // Pass 6: Lift library share (keeping max_per_artist) via content-MMR so a
+        // library-only catalogue still gets a full, varied batch.
+        if chosen.len() < n {
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_per_artist,
+                None,
+                None,
+                None,
+                false,
+                collapse_upstream_albums,
+            );
+        }
+
+        // Pass 7: Graceful degradation ONLY if non-excluded pool could not fill `n`.
+        if chosen.len() < n && !excluded_sugg.is_empty() {
+            self.mmr_select_tracks(
+                cat,
+                profile,
+                &excluded_sugg,
+                &meta_by_track,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_per_artist,
+                None,
+                None,
+                None,
+                false,
+                collapse_upstream_albums,
+            );
+            if chosen.len() < n {
+                let overflow_cap = self.tuning.max_per_artist.max(1) * UPSTREAM_OVERFLOW_PER_ARTIST;
+                self.mmr_select_tracks(
+                    cat,
+                    profile,
+                    &excluded_sugg,
+                    &meta_by_track,
+                    &mut chosen,
+                    &mut chosen_metas,
+                    n,
+                    overflow_cap,
+                    None,
+                    None,
+                    None,
+                    false,
+                    collapse_upstream_albums,
+                );
+            }
         }
 
         chosen.truncate(n);
-        chosen
+
+        // Flow: spread stretch picks evenly through the batch, then sequence for smooth transitions.
+        let chosen = spread_stretch(chosen, &stretch_ids);
+        let anchor = flow_anchor(history, tracks.len());
+        sequence_for_flow(cat, chosen, anchor, self.tuning.flow())
     }
 
-    /// The album shelf's diversity pass — the same as [`Recommender::mmr_tracks`]
-    /// over releases, with `max_albums_per_artist` as the per-artist ceiling and
-    /// `library_cap` (when given) over releases the account already holds.
+    /// Unified content-similarity MMR pass for tracks.
+    ///
+    /// Pre-caps the candidate pool per artist and per capped category (library,
+    /// known artists, labels) so prolific or capped candidates cannot starve
+    /// diverse brand-new-artist candidates out of the 600-item MMR window.
     #[allow(clippy::too_many_arguments)]
-    fn mmr_albums(
+    fn mmr_select_tracks(
         &self,
         cat: &impl Catalogue,
         profile: &TasteProfile,
-        scored: &[AlbumSuggestion],
-        chosen: &mut Vec<AlbumSuggestion>,
-        chosen_vecs: &mut Vec<Vec5>,
+        candidates: &[Suggestion],
+        meta_by_track: &HashMap<usize, MmrMeta>,
+        chosen: &mut Vec<Suggestion>,
+        chosen_metas: &mut Vec<MmrMeta>,
         target: usize,
+        artist_cap: usize,
+        label_cap: Option<usize>,
         library_cap: Option<usize>,
+        known_artist_cap: Option<usize>,
+        upstream_only: bool,
+        collapse_upstream_albums: bool,
     ) {
-        let albums = cat.albums();
-        let mut pool: Vec<AlbumSuggestion> = scored
-            .iter()
-            .filter(|s| !chosen.iter().any(|c| c.album_id == s.album_id))
-            .take(400)
-            .cloned()
-            .collect();
-        let mut library = chosen.iter().filter(|c| !album_is_upstream(cat, c.album_id)).count();
+        if chosen.len() >= target || artist_cap == 0 {
+            return;
+        }
+        let tracks = cat.tracks();
+        let mut chosen_ids: HashSet<usize> = chosen.iter().map(|c| c.track_id).collect();
+        let mut chosen_per_artist: HashMap<usize, usize> = HashMap::new();
+        let mut chosen_per_label: HashMap<String, usize> = HashMap::new();
+        let mut chosen_upstream_albums: HashSet<usize> = HashSet::new();
+        let mut library = 0usize;
+        let mut known_artists = 0usize;
+        for c in chosen.iter() {
+            let tr = &tracks[c.track_id];
+            *chosen_per_artist.entry(tr.artist_id).or_insert(0) += 1;
+            let lk = norm_key(&tr.label);
+            if !lk.is_empty() {
+                *chosen_per_label.entry(lk).or_insert(0) += 1;
+            }
+            if tr.in_library {
+                library += 1;
+            } else if collapse_upstream_albums
+                && track_offered_as_release(cat, &self.tuning, c.track_id)
+            {
+                chosen_upstream_albums.insert(tr.album_id);
+            }
+            if profile.is_known_artist(tr.artist_id) {
+                known_artists += 1;
+            }
+        }
+
+        // Pre-cap pool per artist and per capped category (up to 600 candidates total)
+        // so high-scoring library / known-artist / single-label items never starve
+        // brand-new-artist candidates beyond index 600.
+        let lib_pool_limit = library_cap.map(|cap| {
+            let rem = cap.saturating_sub(library);
+            if rem == 0 { 0 } else { (rem * 8).max(16) }
+        });
+        let known_pool_limit = known_artist_cap.map(|cap| {
+            let rem = cap.saturating_sub(known_artists);
+            if rem == 0 { 0 } else { (rem * 8).max(16) }
+        });
+
+        let mut pool: Vec<Suggestion> = Vec::new();
+        let mut pool_per_artist: HashMap<usize, usize> = HashMap::new();
+        let mut pool_per_label: HashMap<String, usize> = HashMap::new();
+        let mut pool_upstream_albums: HashSet<usize> = HashSet::new();
+        let mut pool_library = 0usize;
+        let mut pool_known = 0usize;
+        for s in candidates {
+            if chosen_ids.contains(&s.track_id) {
+                continue;
+            }
+            let tr = &tracks[s.track_id];
+            if upstream_only && tr.in_library {
+                continue;
+            }
+            if let Some(lim) = lib_pool_limit {
+                if tr.in_library && pool_library >= lim {
+                    continue;
+                }
+            }
+            let is_known = profile.is_known_artist(tr.artist_id);
+            if let Some(lim) = known_pool_limit {
+                if is_known && pool_known >= lim {
+                    continue;
+                }
+            }
+            let already = chosen_per_artist.get(&tr.artist_id).copied().unwrap_or(0);
+            if already >= artist_cap {
+                continue;
+            }
+            let is_release = collapse_upstream_albums
+                && !tr.in_library
+                && track_offered_as_release(cat, &self.tuning, s.track_id);
+            if is_release
+                && (chosen_upstream_albums.contains(&tr.album_id)
+                    || pool_upstream_albums.contains(&tr.album_id))
+            {
+                continue;
+            }
+            let lk = norm_key(&tr.label);
+            if let Some(cap) = label_cap {
+                if !lk.is_empty() {
+                    let already_l = chosen_per_label.get(&lk).copied().unwrap_or(0);
+                    let rem_l = cap.saturating_sub(already_l);
+                    let lim_l = if rem_l == 0 { 0 } else { (rem_l * 6).max(12) };
+                    if pool_per_label.get(&lk).copied().unwrap_or(0) >= lim_l {
+                        continue;
+                    }
+                }
+            }
+            let room = artist_cap - already;
+            let count = pool_per_artist.entry(tr.artist_id).or_insert(0);
+            if *count >= room {
+                continue;
+            }
+            *count += 1;
+            if tr.in_library {
+                pool_library += 1;
+            }
+            if is_known {
+                pool_known += 1;
+            }
+            if !lk.is_empty() {
+                *pool_per_label.entry(lk).or_insert(0) += 1;
+            }
+            if is_release {
+                pool_upstream_albums.insert(tr.album_id);
+            }
+            pool.push(s.clone());
+            if pool.len() >= 600 {
+                break;
+            }
+        }
+
         while chosen.len() < target && !pool.is_empty() {
             let mut best_i = 0usize;
             let mut best = f32::MIN;
             let mut picked = false;
             for (i, s) in pool.iter().enumerate() {
+                let tr = &tracks[s.track_id];
                 if let Some(cap) = library_cap {
-                    if library >= cap && !album_is_upstream(cat, s.album_id) {
+                    if tr.in_library && library >= cap {
                         continue;
                     }
                 }
-                let same_artist = chosen
-                    .iter()
-                    .filter(|c| albums[c.album_id].artist_id == albums[s.album_id].artist_id)
-                    .count();
-                if same_artist >= self.tuning.max_albums_per_artist {
+                if let Some(cap) = known_artist_cap {
+                    if profile.is_known_artist(tr.artist_id) && known_artists >= cap {
+                        continue;
+                    }
+                }
+                let same_artist = chosen_per_artist.get(&tr.artist_id).copied().unwrap_or(0);
+                if same_artist >= artist_cap {
                     continue;
                 }
-                let v = album_vec(cat, &self.idf, profile, s.album_id);
-                let redundancy = chosen_vecs.iter().map(|c| c.cosine(&v)).fold(0.0f32, f32::max);
+                if collapse_upstream_albums
+                    && !tr.in_library
+                    && track_offered_as_release(cat, &self.tuning, s.track_id)
+                    && chosen_upstream_albums.contains(&tr.album_id)
+                {
+                    continue;
+                }
+                if let Some(cap) = label_cap {
+                    let lk = norm_key(&tr.label);
+                    if !lk.is_empty() && chosen_per_label.get(&lk).copied().unwrap_or(0) >= cap {
+                        continue;
+                    }
+                }
+                let meta = &meta_by_track[&s.track_id];
+                let redundancy = chosen_metas
+                    .iter()
+                    .map(|cm| cm.similarity(meta))
+                    .fold(0.0f32, f32::max);
                 let mmr = s.score
                     - self.tuning.diversity_weight * redundancy
                     - ARTIST_REPEAT_PENALTY * same_artist.min(2) as f32;
@@ -2457,25 +3383,898 @@ impl Recommender {
                 break;
             }
             let mut s = pool.remove(best_i);
-            if !album_is_upstream(cat, s.album_id) {
+            let tr = &tracks[s.track_id];
+            chosen_ids.insert(s.track_id);
+            *chosen_per_artist.entry(tr.artist_id).or_insert(0) += 1;
+            let lk = norm_key(&tr.label);
+            if !lk.is_empty() {
+                *chosen_per_label.entry(lk).or_insert(0) += 1;
+            }
+            if tr.in_library {
+                library += 1;
+            } else if collapse_upstream_albums
+                && track_offered_as_release(cat, &self.tuning, s.track_id)
+            {
+                chosen_upstream_albums.insert(tr.album_id);
+            }
+            if profile.is_known_artist(tr.artist_id) {
+                known_artists += 1;
+            }
+            s.score = best;
+            chosen_metas.push(meta_by_track[&s.track_id].clone());
+            chosen.push(s);
+        }
+    }
+
+    /// Score one whole release across all bounded `[0, 1]` axes.
+    #[allow(clippy::too_many_arguments)]
+    fn score_album_candidate(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        seen: &HashMap<usize, (u64, u32, u32)>,
+        waved_artists: &HashMap<usize, i32>,
+        waved_genres: &HashMap<String, i32>,
+        spotlight: Option<&TasteCluster>,
+        a: usize,
+    ) -> (AlbumSuggestion, AxisBreakdown) {
+        let al = &cat.albums()[a];
+        let tracks = cat.tracks();
+        let mut axes = AxisBreakdown::default();
+
+        // Strongest track per dimension, else the release's own metadata (`ALBUM_FIT_AGGREGATE`).
+        let eval_genre = |g: &str| {
+            if valid_text(g) {
+                saturate(
+                    profile.genre.get(g).copied().unwrap_or(0.0) * self.idf.genre_norm(g),
+                    SCORE_SATURATION_K,
+                )
+            } else {
+                0.0
+            }
+        };
+        let eval_parent = |p: &str, g: &str| {
+            if valid_text(p) && !p.eq_ignore_ascii_case(g) {
+                saturate(
+                    profile.parent.get(p).copied().unwrap_or(0.0) * self.idf.parent_norm(p),
+                    SCORE_SATURATION_K,
+                )
+            } else {
+                0.0
+            }
+        };
+        let eval_label_aff = |l: &str| {
+            if !l.trim().is_empty() {
+                saturate(
+                    profile.label.get(l).copied().unwrap_or(0.0) * self.idf.label_norm(l),
+                    SCORE_SATURATION_K,
+                )
+            } else {
+                0.0
+            }
+        };
+
+        axes.genre_fit = eval_genre(&al.genre);
+        axes.parent_fit = eval_parent(&al.parent_genre, &al.genre);
+        let mut best_label_aff = eval_label_aff(&al.label);
+        let mut best_label: &str = &al.label;
+        axes.era_fit = profile.smooth_era_fit(al.year);
+        let mut best_artist_raw = profile.artist.get(&al.artist_id).copied().unwrap_or(0.0);
+
+        for &t in &al.track_ids {
+            if let Some(tr) = tracks.get(t) {
+                axes.genre_fit = axes.genre_fit.max(eval_genre(&tr.genre));
+                axes.parent_fit = axes.parent_fit.max(eval_parent(&tr.parent_genre, &tr.genre));
+                let la = eval_label_aff(&tr.label);
+                if la > best_label_aff || (best_label.trim().is_empty() && !tr.label.trim().is_empty()) {
+                    best_label_aff = la;
+                    best_label = &tr.label;
+                }
+                axes.era_fit = axes.era_fit.max(profile.smooth_era_fit(tr.year));
+                best_artist_raw = best_artist_raw
+                    .max(profile.artist.get(&tr.artist_id).copied().unwrap_or(0.0));
+            }
+        }
+
+        axes.label_specificity = self.compiled.label_specificity(best_label);
+        axes.niche_label_fit =
+            (best_label_aff * (axes.label_specificity / 0.65).min(1.0)).clamp(0.0, 1.0);
+        axes.artist_familiarity =
+            (saturate(best_artist_raw, SCORE_SATURATION_K) * ARTIST_FAMILIARITY_CAP)
+                .min(ARTIST_FAMILIARITY_CAP);
+
+        let cand_tags = self.compiled.merged_tags_for_album(a, al.artist_id);
+        let (tag_fit, matched_tags) = score_tags(&cand_tags, profile, &self.compiled);
+        axes.tag_fit = tag_fit;
+
+        let edges = self.compiled.edges_for_album(a, al.artist_id);
+        let (co_fit, via_artists, co_provider) =
+            score_similarity_edges(cat, &edges, profile, seen);
+        axes.co_listen_fit = co_fit;
+
+        let credits = self.compiled.credits_for_album(a, al.artist_id);
+        let (credit_fit, credit_reason) =
+            score_credits(&credits, cat.artist_name(al.artist_id), profile);
+        axes.credit_fit = credit_fit;
+
+        let mut score = WEIGHT_GENRE * axes.genre_fit
+            + WEIGHT_PARENT_GENRE * axes.parent_fit
+            + WEIGHT_NICHE_LABEL * axes.niche_label_fit
+            + WEIGHT_ERA * axes.era_fit
+            + WEIGHT_TAGS * axes.tag_fit
+            + WEIGHT_CO_LISTEN * axes.co_listen_fit
+            + WEIGHT_CREDITS * axes.credit_fit
+            + axes.artist_familiarity;
+
+        if let Some(cluster) = spotlight {
+            if Self::matches_cluster(cluster, &al.genre, best_label) {
+                score += CLUSTER_SPOTLIGHT_BONUS;
+            }
+        }
+
+        let upstream = self.album_is_upstream(cat, profile, a);
+        let mut reasons: Vec<Reason> = Vec::new();
+        let is_cong = self.compiled.label_is_conglomerate(best_label);
+        let rel_count = self.compiled.label_releases_count(best_label);
+        let is_niche_label = best_label_aff > 0.0
+            && !is_cong
+            && (rel_count.is_some_and(|c| c <= 200) || axes.label_specificity >= 0.45);
+        if is_niche_label {
+            let r = Reason::NicheLabel {
+                label: best_label.to_string(),
+                releases_count: rel_count,
+            };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if let Some(cr_reason) = credit_reason {
+            axes.bridge_reasons.push(cr_reason.clone());
+            reasons.push(cr_reason);
+        }
+        if axes.co_listen_fit > 0.0 && !via_artists.is_empty() {
+            let r = Reason::CoListenedWith {
+                via_artists,
+                provider: co_provider,
+            };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if axes.tag_fit > 0.0 && !matched_tags.is_empty() {
+            let r = Reason::TagMatch { tags: matched_tags };
+            axes.bridge_reasons.push(r.clone());
+            reasons.push(r);
+        }
+        if let Some((shelf, prov)) = self.compiled.editorial_for_album(a, al.artist_id) {
+            reasons.push(Reason::EditorialPick {
+                shelf: shelf.to_string(),
+                genre: al.genre.clone(),
+                provider: prov.to_string(),
+            });
+        }
+        if upstream {
+            reasons.push(Reason::UpstreamRelease);
+        }
+        if !is_niche_label && profile.label.contains_key(best_label) {
+            reasons.push(Reason::ReleaseLabelReturning {
+                label: best_label.to_string(),
+            });
+        }
+        if profile.artist.contains_key(&al.artist_id) {
+            reasons.push(Reason::ReleaseArtistPlayed {
+                artist: cat.artist_name(al.artist_id).to_string(),
+            });
+        }
+        if profile.era.contains_key(&((al.year / 10) * 10)) {
+            reasons.push(Reason::ReleaseEra {
+                decade: (al.year / 10) * 10,
+            });
+        }
+        if axes.genre_fit > 0.0 {
+            if let Some(w) = profile.genre.get(&al.genre) {
+                reasons.push(Reason::ReleaseGenreAffinity {
+                    genre: al.genre.clone(),
+                    affinity: *w,
+                });
+            }
+        }
+        if al.size() > 1 {
+            reasons.push(Reason::ReleaseTracksToExplore { count: al.size() });
+        }
+
+        let familiarity = album_familiarity(cat, seen, a, self.rating);
+        if familiarity > 0.0 {
+            score -= self.tuning.album_already_played_penalty * familiarity;
+        }
+        let novelty = if !profile.artist.contains_key(&al.artist_id) {
+            NOVELTY_UNHEARD_ARTIST
+        } else if familiarity <= 0.0 {
+            if upstream {
+                NOVELTY_KNOWN_ARTIST_UNPLAYED
+            } else {
+                NOVELTY_LIBRARY_KNOWN_ARTIST_UNPLAYED
+            }
+        } else {
+            0.0
+        };
+        score += self.tuning.novelty_weight * novelty;
+        if upstream {
+            score += self.tuning.album_upstream_bonus;
+        }
+
+        let waved_artist = waved_artists.get(&al.artist_id).copied().unwrap_or(0);
+        let waved_genre = waved_genres.get(&al.genre).copied().unwrap_or(0);
+        if waved_artist > 0 {
+            score -= WAVED_AWAY_ARTIST_PENALTY * waved_artist as f32;
+            reasons.push(Reason::LessLikeWavedAway);
+        }
+        if waved_genre > 0 {
+            score -= WAVED_AWAY_GENRE_PENALTY * waved_genre as f32;
+        }
+        if al.track_ids.is_empty() {
+            score -= ALBUM_UNPLAYABLE_PENALTY;
+        }
+
+        let worst_track = al
+            .track_ids
+            .iter()
+            .filter_map(|t| profile.skipped_track.get(t).copied())
+            .fold(0.0f32, f32::max);
+        score -= ALBUM_SKIPPED_TRACK_SHARE * SKIPPED_TRACK_PENALTY * worst_track
+            + SKIPPED_ARTIST_PENALTY
+                * profile.skipped_artist.get(&al.artist_id).copied().unwrap_or(0.0)
+            + SKIPPED_GENRE_PENALTY * profile.skipped_genre.get(&al.genre).copied().unwrap_or(0.0);
+
+        if !self.impressions.is_empty() {
+            score -= self.impressions.album_penalty(a, al.artist_id);
+        }
+        score += crate::variety::variety_jitter(self.seed, (a as u64) | (1 << 62));
+
+        let suggestion = AlbumSuggestion {
+            album_id: a,
+            score,
+            reasons: if reasons.is_empty() {
+                vec![Reason::OutsideUsual]
+            } else {
+                reasons
+            },
+            exploratory: upstream
+                && familiarity <= 0.0
+                && artist_outside_the_listening(profile, al.artist_id),
+        };
+        (suggestion, axes)
+    }
+
+    fn album_is_upstream(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        album_id: usize,
+    ) -> bool {
+        let al = &cat.albums()[album_id];
+        if !al.track_ids.is_empty() {
+            let tracks = cat.tracks();
+            return al
+                .track_ids
+                .iter()
+                .all(|&t| tracks.get(t).map(|tr| !tr.in_library).unwrap_or(true));
+        }
+        // Unexpanded release: upstream only when tagged with provider provenance
+        // and not listed as a saved library album.
+        !profile.saved_album_ids.contains(&album_id)
+            && self
+                .compiled
+                .provenance
+                .contains_key(&EntityTarget::Album { id: album_id })
+    }
+
+    /// The album suggester: scored over whole releases.
+    pub fn suggest_albums(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        history: &[PlayEvent],
+        n: usize,
+        dismissed: &HashSet<usize>,
+    ) -> Vec<AlbumSuggestion> {
+        self.suggest_albums_excluding(cat, profile, history, n, dismissed, &HashSet::new())
+    }
+
+    /// Album suggestions with prior-batch exclusions (`exclude_albums`).
+    pub fn suggest_albums_excluding(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        history: &[PlayEvent],
+        n: usize,
+        dismissed: &HashSet<usize>,
+        exclude_albums: &HashSet<usize>,
+    ) -> Vec<AlbumSuggestion> {
+        let albums = cat.albums();
+        if albums.is_empty() || n == 0 {
+            return Vec::new();
+        }
+        let mut waved_artists: HashMap<usize, i32> = HashMap::new();
+        let mut waved_genres: HashMap<String, i32> = HashMap::new();
+        if !dismissed.is_empty() {
+            for (a, al) in albums.iter().enumerate() {
+                if !dismissed.contains(&a) {
+                    continue;
+                }
+                *waved_artists.entry(al.artist_id).or_insert(0) += 1;
+                if !al.genre.is_empty() {
+                    *waved_genres.entry(al.genre.clone()).or_insert(0) += 1;
+                }
+            }
+        }
+        let include_eps = self.tuning.include_eps_in_albums;
+        let releases: Vec<usize> = (0..albums.len())
+            .filter(|&a| !dismissed.contains(&a) && albums[a].offers_on_album_shelf(include_eps))
+            .collect();
+        if releases.is_empty() {
+            return Vec::new();
+        }
+        if profile.is_empty() {
+            let mut primary: Vec<usize> = releases
+                .iter()
+                .copied()
+                .filter(|a| !exclude_albums.contains(a))
+                .collect();
+            let mut fallback: Vec<usize> = releases
+                .into_iter()
+                .filter(|a| exclude_albums.contains(a))
+                .collect();
+            let cmp = |a: &usize, b: &usize| {
+                let ua = self.album_is_upstream(cat, profile, *a);
+                let ub = self.album_is_upstream(cat, profile, *b);
+                ub.cmp(&ua)
+                    .then_with(|| albums[*b].popularity.total_cmp(&albums[*a].popularity))
+                    .then_with(|| albums[*b].size().cmp(&albums[*a].size()))
+                    .then_with(|| a.cmp(b))
+            };
+            primary.sort_by(cmp);
+            fallback.sort_by(cmp);
+            primary.extend(fallback);
+            primary.truncate(n);
+            return primary
+                .into_iter()
+                .map(|a| AlbumSuggestion {
+                    album_id: a,
+                    score: 0.0,
+                    reasons: vec![Reason::CatalogueRelease],
+                    exploratory: false,
+                })
+                .collect();
+        }
+
+        let seen = launch_and_play_counts(history);
+        let spotlight = self.spotlight_cluster(profile);
+        let mut primary_scored: Vec<(AlbumSuggestion, AxisBreakdown)> = Vec::new();
+        let mut excluded_scored: Vec<(AlbumSuggestion, AxisBreakdown)> = Vec::new();
+        for &a in &releases {
+            let entry = self.score_album_candidate(
+                cat,
+                profile,
+                &seen,
+                &waved_artists,
+                &waved_genres,
+                spotlight,
+                a,
+            );
+            if exclude_albums.contains(&a) {
+                excluded_scored.push(entry);
+            } else {
+                primary_scored.push(entry);
+            }
+        }
+        primary_scored.sort_by(|a, b| b.0.score.total_cmp(&a.0.score));
+        excluded_scored.sort_by(|a, b| {
+            self.impressions
+                .album_age_or_max(b.0.album_id)
+                .cmp(&self.impressions.album_age_or_max(a.0.album_id))
+                .then_with(|| b.0.score.total_cmp(&a.0.score))
+        });
+
+        let primary_sugg: Vec<AlbumSuggestion> =
+            primary_scored.iter().map(|(s, _)| s.clone()).collect();
+        let excluded_sugg: Vec<AlbumSuggestion> =
+            excluded_scored.iter().map(|(s, _)| s.clone()).collect();
+
+        let mut meta_by_album: HashMap<usize, MmrMeta> = HashMap::new();
+        for (s, _) in primary_scored.iter().chain(excluded_scored.iter()) {
+            meta_by_album.insert(
+                s.album_id,
+                MmrMeta::for_album(s.album_id, &albums[s.album_id], &self.compiled),
+            );
+        }
+
+        let explore_n = ((n as f32) * self.tuning.exploration()).round() as usize;
+        let keep_n = n.saturating_sub(explore_n);
+        let max_library = self.tuning.max_library(n);
+        let max_known = self.tuning.max_known_artists(n);
+        let max_per_label = ((n as f32) * MAX_LABEL_SHARE).ceil().max(2.0) as usize;
+
+        let mut chosen: Vec<AlbumSuggestion> = Vec::new();
+        let mut chosen_metas: Vec<MmrMeta> = Vec::new();
+
+        // Pass 1: Primary content-MMR.
+        self.mmr_select_albums(
+            cat,
+            profile,
+            &primary_sugg,
+            &meta_by_album,
+            &mut chosen,
+            &mut chosen_metas,
+            keep_n,
+            self.tuning.max_albums_per_artist,
+            Some(max_per_label),
+            Some(max_library),
+            Some(max_known),
+            false,
+        );
+
+        // Pass 2: Adjacent-bridge stretch slice.
+        if explore_n > 0 && chosen.len() < n && self.tuning.max_albums_per_artist > 0 {
+            let chosen_set: HashSet<usize> = chosen.iter().map(|c| c.album_id).collect();
+            let mut chosen_per_artist: HashMap<usize, usize> = HashMap::new();
+            for c in &chosen {
+                *chosen_per_artist.entry(albums[c.album_id].artist_id).or_insert(0) += 1;
+            }
+            let mut stretch_pool: Vec<(f32, AlbumSuggestion, AxisBreakdown)> = Vec::new();
+            let mut any_bridge = false;
+            for (s, ax) in &primary_scored {
+                if chosen_set.contains(&s.album_id) {
+                    continue;
+                }
+                let artist_id = albums[s.album_id].artist_id;
+                if !self.album_is_upstream(cat, profile, s.album_id)
+                    || album_familiarity(cat, &seen, s.album_id, self.rating) > 0.0
+                    || !artist_outside_the_listening(profile, artist_id)
+                {
+                    continue;
+                }
+                if chosen_per_artist.get(&artist_id).copied().unwrap_or(0)
+                    >= self.tuning.max_albums_per_artist
+                {
+                    continue;
+                }
+                let bridge = ax.bridge_strength();
+                if bridge > 0.05 {
+                    any_bridge = true;
+                }
+                stretch_pool.push((bridge, s.clone(), ax.clone()));
+            }
+            let mut ranked_stretch: Vec<(f32, AlbumSuggestion, AxisBreakdown)> = stretch_pool
+                .into_iter()
+                .map(|(bridge, s, ax)| {
+                    let meta = &meta_by_album[&s.album_id];
+                    let redundancy = chosen_metas
+                        .iter()
+                        .map(|cm| cm.similarity(meta))
+                        .fold(0.0f32, f32::max);
+                    let imp_pen = if self.impressions.is_empty() {
+                        0.0
+                    } else {
+                        self.impressions
+                            .album_penalty(s.album_id, albums[s.album_id].artist_id)
+                    };
+                    let key = if any_bridge {
+                        0.55 * bridge
+                            + 0.20 * (1.0 - ax.genre_fit)
+                            + 0.15 * ax.label_specificity
+                            + self.tuning.album_upstream_bonus
+                            - 0.35 * self.tuning.diversity_weight * redundancy
+                            - imp_pen
+                            + crate::variety::variety_jitter(
+                                self.seed,
+                                (s.album_id as u64) | (1 << 62),
+                            )
+                    } else {
+                        let near = ax.genre_fit.max(ax.niche_label_fit).max(ax.parent_fit);
+                        (1.0 - near)
+                            + self.tuning.album_upstream_bonus
+                            - 0.35 * self.tuning.diversity_weight * redundancy
+                            - imp_pen
+                            + crate::variety::variety_jitter(
+                                self.seed,
+                                (s.album_id as u64) | (1 << 62),
+                            )
+                    };
+                    (key, s, ax)
+                })
+                .collect();
+            ranked_stretch.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+            let mut stretch_artists: HashSet<usize> = HashSet::new();
+            let mut per_label: HashMap<String, usize> = HashMap::new();
+            for c in &chosen {
+                let lk = norm_key(&albums[c.album_id].label);
+                if !lk.is_empty() {
+                    *per_label.entry(lk).or_insert(0) += 1;
+                }
+            }
+            let stretch_target = chosen.len().saturating_add(explore_n).min(n);
+            let mut deferred: Vec<(AlbumSuggestion, AxisBreakdown)> = Vec::new();
+            for (_, mut s, ax) in ranked_stretch {
+                if chosen.len() >= stretch_target {
+                    break;
+                }
+                let al = &albums[s.album_id];
+                if stretch_artists.contains(&al.artist_id)
+                    || chosen_per_artist.get(&al.artist_id).copied().unwrap_or(0)
+                        >= self.tuning.max_albums_per_artist
+                {
+                    continue;
+                }
+                let lk = norm_key(&al.label);
+                if !lk.is_empty() && per_label.get(&lk).copied().unwrap_or(0) >= max_per_label {
+                    deferred.push((s, ax));
+                    continue;
+                }
+                stretch_artists.insert(al.artist_id);
+                *chosen_per_artist.entry(al.artist_id).or_insert(0) += 1;
+                if !lk.is_empty() {
+                    *per_label.entry(lk).or_insert(0) += 1;
+                }
+                s.exploratory = true;
+                let mut r = Vec::new();
+                if let Some(br) = ax.bridge_reasons.first() {
+                    r.push(br.clone());
+                }
+                r.push(if self.album_is_upstream(cat, profile, s.album_id) {
+                    Reason::StretchFromQobuzRelease
+                } else {
+                    Reason::StretchOutside
+                });
+                s.reasons = r;
+                chosen_metas.push(meta_by_album[&s.album_id].clone());
+                chosen.push(s);
+            }
+            for (mut s, ax) in deferred {
+                if chosen.len() >= stretch_target {
+                    break;
+                }
+                let al = &albums[s.album_id];
+                if chosen_per_artist.get(&al.artist_id).copied().unwrap_or(0)
+                    >= self.tuning.max_albums_per_artist
+                {
+                    continue;
+                }
+                if !stretch_artists.insert(al.artist_id) {
+                    continue;
+                }
+                *chosen_per_artist.entry(al.artist_id).or_insert(0) += 1;
+                s.exploratory = true;
+                let mut r = Vec::new();
+                if let Some(br) = ax.bridge_reasons.first() {
+                    r.push(br.clone());
+                }
+                r.push(if self.album_is_upstream(cat, profile, s.album_id) {
+                    Reason::StretchFromQobuzRelease
+                } else {
+                    Reason::StretchOutside
+                });
+                s.reasons = r;
+                chosen_metas.push(meta_by_album[&s.album_id].clone());
+                chosen.push(s);
+            }
+        }
+
+        // Pass 3: Strict MMR backfill.
+        if chosen.len() < n {
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_albums_per_artist,
+                Some(max_per_label),
+                Some(max_library),
+                Some(max_known),
+                false,
+            );
+        }
+
+        // Pass 4a: Relax label cap first while KEEPING known_artist_cap & library_cap.
+        if chosen.len() < n {
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_albums_per_artist,
+                None,
+                Some(max_library),
+                Some(max_known),
+                false,
+            );
+        }
+
+        // Pass 4b: Relax known-artist cap (keep max_albums_per_artist & max_library)
+        // only when the pool has too few brand-new artists left.
+        if chosen.len() < n {
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_albums_per_artist,
+                None,
+                Some(max_library),
+                None,
+                false,
+            );
+        }
+
+        // Pass 5: Upstream overflow through content-MMR.
+        if chosen.len() < n {
+            let overflow_cap = self.tuning.max_albums_per_artist * UPSTREAM_OVERFLOW_PER_ARTIST;
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                overflow_cap,
+                None,
+                Some(max_library),
+                None,
+                true,
+            );
+        }
+
+        // Pass 6: Lift library share (keeping max_albums_per_artist) through content-MMR.
+        if chosen.len() < n {
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &primary_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_albums_per_artist,
+                None,
+                None,
+                None,
+                false,
+            );
+        }
+
+        // Pass 7: Graceful degradation ONLY if non-excluded pool could not fill `n`.
+        if chosen.len() < n && !excluded_sugg.is_empty() {
+            self.mmr_select_albums(
+                cat,
+                profile,
+                &excluded_sugg,
+                &meta_by_album,
+                &mut chosen,
+                &mut chosen_metas,
+                n,
+                self.tuning.max_albums_per_artist,
+                None,
+                None,
+                None,
+                false,
+            );
+            if chosen.len() < n {
+                let overflow_cap =
+                    self.tuning.max_albums_per_artist.max(1) * UPSTREAM_OVERFLOW_PER_ARTIST;
+                self.mmr_select_albums(
+                    cat,
+                    profile,
+                    &excluded_sugg,
+                    &meta_by_album,
+                    &mut chosen,
+                    &mut chosen_metas,
+                    n,
+                    overflow_cap,
+                    None,
+                    None,
+                    None,
+                    false,
+                );
+            }
+        }
+
+        chosen.truncate(n);
+        chosen
+    }
+
+    /// Unified content-similarity MMR pass for whole releases.
+    #[allow(clippy::too_many_arguments)]
+    fn mmr_select_albums(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        candidates: &[AlbumSuggestion],
+        meta_by_album: &HashMap<usize, MmrMeta>,
+        chosen: &mut Vec<AlbumSuggestion>,
+        chosen_metas: &mut Vec<MmrMeta>,
+        target: usize,
+        artist_cap: usize,
+        label_cap: Option<usize>,
+        library_cap: Option<usize>,
+        known_artist_cap: Option<usize>,
+        upstream_only: bool,
+    ) {
+        if chosen.len() >= target || artist_cap == 0 {
+            return;
+        }
+        let albums = cat.albums();
+        let mut chosen_ids: HashSet<usize> = chosen.iter().map(|c| c.album_id).collect();
+        let mut chosen_per_artist: HashMap<usize, usize> = HashMap::new();
+        let mut chosen_per_label: HashMap<String, usize> = HashMap::new();
+        let mut library = 0usize;
+        let mut known_artists = 0usize;
+        for c in chosen.iter() {
+            let al = &albums[c.album_id];
+            *chosen_per_artist.entry(al.artist_id).or_insert(0) += 1;
+            let lk = norm_key(&al.label);
+            if !lk.is_empty() {
+                *chosen_per_label.entry(lk).or_insert(0) += 1;
+            }
+            if !self.album_is_upstream(cat, profile, c.album_id) {
                 library += 1;
             }
-            let v = album_vec(cat, &self.idf, profile, s.album_id);
+            if profile.is_known_artist(al.artist_id) {
+                known_artists += 1;
+            }
+        }
+
+        // Pre-cap pool per artist and per capped category (up to 400 releases)
+        // so high-scoring library / known-artist / single-label releases never
+        // starve brand-new-artist candidates beyond index 400.
+        let lib_pool_limit = library_cap.map(|cap| {
+            let rem = cap.saturating_sub(library);
+            if rem == 0 { 0 } else { (rem * 8).max(16) }
+        });
+        let known_pool_limit = known_artist_cap.map(|cap| {
+            let rem = cap.saturating_sub(known_artists);
+            if rem == 0 { 0 } else { (rem * 8).max(16) }
+        });
+
+        let mut pool: Vec<AlbumSuggestion> = Vec::new();
+        let mut pool_per_artist: HashMap<usize, usize> = HashMap::new();
+        let mut pool_per_label: HashMap<String, usize> = HashMap::new();
+        let mut pool_library = 0usize;
+        let mut pool_known = 0usize;
+        for s in candidates {
+            if chosen_ids.contains(&s.album_id) {
+                continue;
+            }
+            let al = &albums[s.album_id];
+            let upstream = self.album_is_upstream(cat, profile, s.album_id);
+            if upstream_only && !upstream {
+                continue;
+            }
+            if let Some(lim) = lib_pool_limit {
+                if !upstream && pool_library >= lim {
+                    continue;
+                }
+            }
+            let is_known = profile.is_known_artist(al.artist_id);
+            if let Some(lim) = known_pool_limit {
+                if is_known && pool_known >= lim {
+                    continue;
+                }
+            }
+            let already = chosen_per_artist.get(&al.artist_id).copied().unwrap_or(0);
+            if already >= artist_cap {
+                continue;
+            }
+            let lk = norm_key(&al.label);
+            if let Some(cap) = label_cap {
+                if !lk.is_empty() {
+                    let already_l = chosen_per_label.get(&lk).copied().unwrap_or(0);
+                    let rem_l = cap.saturating_sub(already_l);
+                    let lim_l = if rem_l == 0 { 0 } else { (rem_l * 6).max(12) };
+                    if pool_per_label.get(&lk).copied().unwrap_or(0) >= lim_l {
+                        continue;
+                    }
+                }
+            }
+            let room = artist_cap - already;
+            let count = pool_per_artist.entry(al.artist_id).or_insert(0);
+            if *count >= room {
+                continue;
+            }
+            *count += 1;
+            if !upstream {
+                pool_library += 1;
+            }
+            if is_known {
+                pool_known += 1;
+            }
+            if !lk.is_empty() {
+                *pool_per_label.entry(lk).or_insert(0) += 1;
+            }
+            pool.push(s.clone());
+            if pool.len() >= 400 {
+                break;
+            }
+        }
+
+        while chosen.len() < target && !pool.is_empty() {
+            let mut best_i = 0usize;
+            let mut best = f32::MIN;
+            let mut picked = false;
+            for (i, s) in pool.iter().enumerate() {
+                let al = &albums[s.album_id];
+                let upstream = self.album_is_upstream(cat, profile, s.album_id);
+                if let Some(cap) = library_cap {
+                    if !upstream && library >= cap {
+                        continue;
+                    }
+                }
+                if let Some(cap) = known_artist_cap {
+                    if profile.is_known_artist(al.artist_id) && known_artists >= cap {
+                        continue;
+                    }
+                }
+                let same_artist = chosen_per_artist.get(&al.artist_id).copied().unwrap_or(0);
+                if same_artist >= artist_cap {
+                    continue;
+                }
+                if let Some(cap) = label_cap {
+                    let lk = norm_key(&al.label);
+                    if !lk.is_empty() && chosen_per_label.get(&lk).copied().unwrap_or(0) >= cap {
+                        continue;
+                    }
+                }
+                let meta = &meta_by_album[&s.album_id];
+                let redundancy = chosen_metas
+                    .iter()
+                    .map(|cm| cm.similarity(meta))
+                    .fold(0.0f32, f32::max);
+                let mmr = s.score
+                    - self.tuning.diversity_weight * redundancy
+                    - ARTIST_REPEAT_PENALTY * same_artist.min(2) as f32;
+                if mmr > best {
+                    best = mmr;
+                    best_i = i;
+                    picked = true;
+                }
+            }
+            if !picked {
+                break;
+            }
+            let mut s = pool.remove(best_i);
+            let al = &albums[s.album_id];
+            chosen_ids.insert(s.album_id);
+            *chosen_per_artist.entry(al.artist_id).or_insert(0) += 1;
+            let lk = norm_key(&al.label);
+            if !lk.is_empty() {
+                *chosen_per_label.entry(lk).or_insert(0) += 1;
+            }
+            if !self.album_is_upstream(cat, profile, s.album_id) {
+                library += 1;
+            }
+            if profile.is_known_artist(al.artist_id) {
+                known_artists += 1;
+            }
             s.score = best;
+            chosen_metas.push(meta_by_album[&s.album_id].clone());
             chosen.push(s);
-            chosen_vecs.push(v);
         }
     }
 
     /// The *track* shelf as the phone shows it: each pick of a batch, with a
     /// new-discovery pick (a record the account does not hold) offered as the
     /// whole release it came from when `tuning.album_level_new_discoveries` is
-    /// on — so one suggestion is something to listen to for an hour rather than
-    /// one song. A track the account **does** hold stays a track.
-    ///
-    /// Two picks from the same release collapse into one entry (the first, i.e.
-    /// the higher-ranked of the two), so the shelf never offers the same record
-    /// twice. This is the Kotlin build's rule, carried into the shared core.
+    /// on. Preserves the underlying pick's primary [`Reason`] and `exploratory`
+    /// flag, collapses duplicate picks from the same release, and backfills
+    /// collapsed slots so the shelf stays full.
     pub fn shelf_entries(
         &self,
         cat: &impl Catalogue,
@@ -2485,84 +4284,111 @@ impl Recommender {
         skip: &HashSet<usize>,
         dismissed: &HashSet<usize>,
     ) -> Vec<ShelfEntry> {
-        let picks = self.suggest_skipping(cat, profile, history, n, skip, dismissed);
+        self.shelf_entries_excluding(
+            cat,
+            profile,
+            history,
+            n,
+            skip,
+            dismissed,
+            &HashSet::new(),
+            &HashSet::new(),
+        )
+    }
+
+    /// Collapsing shelf entries with prior-batch track & album exclusions.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shelf_entries_excluding(
+        &self,
+        cat: &impl Catalogue,
+        profile: &TasteProfile,
+        history: &[PlayEvent],
+        n: usize,
+        skip: &HashSet<usize>,
+        dismissed: &HashSet<usize>,
+        exclude_tracks: &HashSet<usize>,
+        exclude_albums: &HashSet<usize>,
+    ) -> Vec<ShelfEntry> {
+        if n == 0 {
+            return Vec::new();
+        }
         let tracks = cat.tracks();
         let albums = cat.albums();
         if !self.tuning.album_level_new_discoveries {
-            return picks
+            return self
+                .suggest_excluding(cat, profile, history, n, skip, dismissed, exclude_tracks)
                 .into_iter()
                 .filter(|s| s.track_id < tracks.len())
-                .map(|s| ShelfEntry::Track { track_id: s.track_id, suggestion: s })
+                .map(|s| ShelfEntry::Track {
+                    track_id: s.track_id,
+                    suggestion: s,
+                })
                 .collect();
         }
-        let mut out = Vec::with_capacity(picks.len());
+
+        // Deduplicate upstream releases directly inside track selection for exact
+        // `n` so library_share, known_artist_share, max_per_label, stretch, flow,
+        // and prior-batch exclusions are never distorted by an inflated headroom.
+        let mut combined_exclude_tracks = exclude_tracks.clone();
+        if !exclude_albums.is_empty() {
+            for (tid, tr) in tracks.iter().enumerate() {
+                if !tr.in_library && exclude_albums.contains(&tr.album_id) {
+                    combined_exclude_tracks.insert(tid);
+                }
+            }
+        }
+        let picks = self.suggest_excluding_inner(
+            cat,
+            profile,
+            history,
+            n,
+            skip,
+            dismissed,
+            &combined_exclude_tracks,
+            true,
+        );
+
+        let mut out = Vec::with_capacity(n);
         let mut seen_releases: HashSet<usize> = HashSet::new();
         for s in picks {
+            if out.len() >= n {
+                break;
+            }
             let Some(song) = tracks.get(s.track_id) else {
                 continue;
             };
             if song.in_library || !track_offered_as_release(cat, &self.tuning, s.track_id) {
-                out.push(ShelfEntry::Track { track_id: s.track_id, suggestion: s });
+                out.push(ShelfEntry::Track {
+                    track_id: s.track_id,
+                    suggestion: s,
+                });
                 continue;
             }
             let album_id = song.album_id;
             let Some(group) = albums.get(album_id) else {
-                out.push(ShelfEntry::Track { track_id: s.track_id, suggestion: s });
+                out.push(ShelfEntry::Track {
+                    track_id: s.track_id,
+                    suggestion: s,
+                });
                 continue;
             };
             if !seen_releases.insert(group.id) {
                 continue;
             }
+            let reason = s
+                .reasons
+                .first()
+                .cloned()
+                .unwrap_or(Reason::WholeReleaseOfTrack);
             out.push(ShelfEntry::Release {
                 album_id,
                 track_ids: group.track_ids.clone(),
                 first_track_id: s.track_id,
-                reason: Reason::WholeReleaseOfTrack,
-                exploratory: true,
+                reason,
+                exploratory: s.exploratory,
             });
         }
         out
-    }
-}
-
-/// The five taste dimensions of a whole release. When the release's tracks are
-/// in the catalogue its fit is the **strongest** of them per dimension — a
-/// record is worth offering when its best-fitting track fits, not when its
-/// average filler does (`ALBUM_FIT_AGGREGATE`). With no tracks expanded the
-/// album's own genre, artist, label and year are used instead, so a saved album
-/// that was never opened still scores.
-fn album_vec(cat: &impl Catalogue, idf: &Idf, profile: &TasteProfile, album_id: usize) -> Vec5 {
-    let al = &cat.albums()[album_id];
-    let meta = Vec5 {
-        genre: profile.genre.get(&al.genre).copied().unwrap_or(0.0) * idf.genre_key(&al.genre),
-        artist: profile.artist.get(&al.artist_id).copied().unwrap_or(0.0) * idf.artist_key(al.artist_id),
-        label: profile.label.get(&al.label).copied().unwrap_or(0.0) * idf.label_key(&al.label),
-        parent: profile.parent.get(&al.parent_genre).copied().unwrap_or(0.0)
-            * idf.parent_key(&al.parent_genre),
-        era: profile.era.get(&((al.year / 10) * 10)).copied().unwrap_or(0.0),
-    };
-    if al.track_ids.is_empty() {
-        return meta;
-    }
-    let tracks = cat.tracks();
-    let mut best = Vec5::default();
-    for &t in &al.track_ids {
-        if t >= tracks.len() {
-            continue;
-        }
-        let v = track_vec(cat, idf, profile, t);
-        best.genre = best.genre.max(v.genre);
-        best.artist = best.artist.max(v.artist);
-        best.label = best.label.max(v.label);
-        best.parent = best.parent.max(v.parent);
-        best.era = best.era.max(v.era);
-    }
-    Vec5 {
-        genre: best.genre.max(meta.genre),
-        artist: best.artist.max(meta.artist),
-        label: best.label.max(meta.label),
-        parent: best.parent.max(meta.parent),
-        era: best.era.max(meta.era),
     }
 }
 
@@ -2630,34 +4456,8 @@ fn spread_stretch(chosen: Vec<Suggestion>, stretch: &HashSet<usize>) -> Vec<Sugg
 /// Has the person's own listening ever touched this artist? The one rule the
 /// word **stretch** rests on: neither shelf calls a record a stretch, and neither
 /// stretch slice offers one, by an artist their history has already played.
-///
-/// This is the fix for the report of 2026-11-13 — *"I'm getting suggestions as
-/// 'stretch' that are from albums that I played the most of almost all"*. The
-/// distance from the profile used to be measured with the search index's
-/// **rarity** weight (`Idf`'s `ln(n / (1 + df))`), and rarity is counted over
-/// the catalogue: an artist whose records all sit in it has the largest `df` and
-/// therefore the smallest possible weight (`max(0.05)`), so the records of the
-/// artist somebody plays most scored as the *most unusual* music in the
-/// catalogue. Familiarity is the person's own, so it is asked of the person's own
-/// history and never of a rarity count.
-///
-/// A **skipped** artist is not outside the listening either (2026-12-14): a
-/// skip adds nothing to `profile.artist` any more, so without this an artist
-/// the person keeps skipping would read as never heard and be offered straight
-/// back as a "stretch". The person has heard them and moved on.
 pub fn artist_outside_the_listening(profile: &TasteProfile, artist_id: usize) -> bool {
     !profile.artist.contains_key(&artist_id) && !profile.skipped_artist.contains_key(&artist_id)
-}
-
-/// A release is "upstream" (not in the account's library at all) when it has
-/// tracks and none of them came from the library. A release with no expanded
-/// tracks is treated as the account's own — a saved album the app has not
-/// opened — so it does not get the new-to-you bonus by accident.
-fn album_is_upstream(cat: &impl Catalogue, album_id: usize) -> bool {
-    let tracks = cat.tracks();
-    let al = &cat.albums()[album_id];
-    !al.track_ids.is_empty()
-        && al.track_ids.iter().all(|&t| tracks.get(t).map(|tr| !tr.in_library).unwrap_or(true))
 }
 
 /// On the *track* shelf, should this suggestion be offered as the whole release

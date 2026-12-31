@@ -4,6 +4,7 @@ import com.resonance.music.model.Catalog
 import com.resonance.music.model.PlayEvent
 import com.resonance.music.model.PlaySource
 import com.resonance.music.taste.FLOW_WEIGHT
+import com.resonance.music.taste.KNOWN_ARTIST_SHARE
 import com.resonance.music.taste.LIBRARY_SHARE
 import com.resonance.music.taste.Recommender
 import com.resonance.music.taste.TasteProfile
@@ -105,7 +106,8 @@ class TasteGoldenTest {
             // optional in the fixture (the Rust `Tuning` is `#[serde(default)]`):
             // absent means the engine's own defaults, as on the Rust side
             libraryShare = t.optDouble("library_share", LIBRARY_SHARE.toDouble()).toFloat(),
-            flow = t.optDouble("flow", FLOW_WEIGHT.toDouble()).toFloat()
+            flow = t.optDouble("flow", FLOW_WEIGHT.toDouble()).toFloat(),
+            knownArtistShare = t.optDouble("known_artist_share", KNOWN_ARTIST_SHARE.toDouble()).toFloat()
         )
     }
 

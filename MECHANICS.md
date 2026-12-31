@@ -8134,3 +8134,90 @@ it adds, `SEEK_STEP_MS` in `android/.../play/PlaybackService.kt`, row
   false so Media3 runs them itself (a callback that jumps without asking the
   player fails it). Not yet tried on a real headset, steering wheel or head
   unit.
+
+## 74. Multi-axis discovery, content-similarity MMR and the provider-agnostic signal contract (Phase 1, 2026-12-31)
+
+The person's report: the taste engine felt stale and repeatedly suggested the
+same already-known artists across refreshes, ignoring niche labels, fine-grained
+metadata, unexpanded saved albums and followed artists. Crucially, external
+metadata sources (Qobuz, MusicBrainz, ListenBrainz, or a downstream `:taste`
+AAR consumer's own backend) must stay completely modular and decoupled from
+`resonance-taste`.
+
+All numbers below are **this rebuild's own choices, estimated** (the original
+APK's ranking is server-side `dynamic/suggest`), recorded in `mechanics.json`
+under group `recommendations`.
+
+* **Provider-agnostic `SignalContribution` contract (`taste/src/signals.rs`)**:
+  `resonance-taste` holds zero vendor or IO logic. Any source registers a
+  `SignalContribution` under an opaque `provider: String` (`Engine::set_signals`,
+  `remove_signals`, `clear_signals`): `LabelMetadata` (`total_releases`,
+  `parent_group`, `is_conglomerate`), `EntityTags` (`WeightedTag`), `CreditLink`
+  (`Producer`, `Engineer`, `Composer`, `BandMember`, `Founder`, `Collaborator`,
+  `Other`), `SimilarityEdge` (`CoListen`, `SimilarArtist`, `RelatedGraph`,
+  `Custom`), and `CandidateProvenance` (`channel`, `editorial_shelf`). Multiple
+  providers merge deterministically in `SignalStore` (`BTreeMap`), corroborate
+  shared candidates (`+0.35` per extra independent seed up to 3 via
+  `MULTI_SEED_BONUS_PER_SEED`, `+0.30` per extra independent provider up to 2 via
+  `MULTI_PROVIDER_BONUS_PER_PROVIDER`), and retract cleanly on `remove_signals`.
+* **Bounded `[0, 1]` multi-axis scoring (`taste/src/engine.rs`)**:
+  * `Idf::build` indexes both tracks and unexpanded albums, defaulting unseen
+    keys to `ln(N + 1)` instead of `0.05`.
+  * Each dimension saturates via `x / (x + SCORE_SATURATION_K)` (`0.25`) so
+    weights govern influence: `WEIGHT_NICHE_LABEL = 0.26`, `WEIGHT_CO_LISTEN =
+    0.22`, `WEIGHT_GENRE = 0.20`, `WEIGHT_TAGS = 0.20`, `WEIGHT_CREDITS = 0.18`,
+    `WEIGHT_ERA = 0.10`, `WEIGHT_PARENT_GENRE = 0.08` (applied only when
+    `parent_genre != genre` so `genre` is never double-counted).
+  * **Conglomerate-dampened niche labels**:
+    `specificity(L) = conglomerate_factor(L) / (1 + ln(1 + albums_count(L) / 30))`
+    (`LABEL_SPECIFICITY_PIVOT = 30.0`, `CONGLOMERATE_DAMPING = 0.25` for major
+    conglomerates/regional imprints/bulk distributors or provider-reported major
+    parent groups, `1.0` for independent labels; priors `DEFAULT_LABEL_RELEASES
+    = 150`, `DEFAULT_CONGLOMERATE_RELEASES = 5000`).
+  * **Smooth Gaussian era kernel**: `era_kernel(y1, y2) = exp(-Δy² / (2·8²))`
+    (`ERA_SIGMA_YEARS = 8.0`), replacing hard decade boundaries.
+  * **Decoupled novelty & known-artist cap**: `novelty` depends strictly on
+    artist/track unfamiliarity (`NOVELTY_UNHEARD_ARTIST = 1.0`,
+    `NOVELTY_KNOWN_ARTIST_UNPLAYED = 0.40` on upstream discovery,
+    `NOVELTY_LIBRARY_KNOWN_ARTIST_UNPLAYED = 0.85` inside the listener's own
+    library), never collapsed by dominant genre fit. Already-known artist
+    familiarity is capped at `ARTIST_FAMILIARITY_CAP = 0.12`, and
+    `Tuning::known_artist_share` (`KNOWN_ARTIST_SHARE = 0.25`, tunable) caps
+    already-known artists at ≤25% (≥75% brand-new artists) while candidates exist.
+* **Entity-aware content-similarity MMR & unified backfill**:
+  * Replaces `Vec5::cosine` with pairwise content similarity summing to 1.0:
+    `MMR_SIM_ARTIST = 0.35`, `MMR_SIM_LABEL = 0.20`, `MMR_SIM_GENRE = 0.15`,
+    `MMR_SIM_TAGS = 0.15`, `MMR_SIM_PARENT = 0.05`, `MMR_SIM_ERA = 0.05`,
+    `MMR_SIM_SOURCE = 0.05`.
+  * Pre-caps the MMR candidate pool per artist and routes every selection and
+    backfill pass (including upstream overflow and library fallback) through
+    content-MMR with `MAX_LABEL_SHARE = 0.25` soft/hard label diversity.
+  * Stretch pass prefers **adjacent bridges** (niche label, shared collaborator,
+    band connection, co-listen, or fine-grained tag matches) over disconnected
+    candidates.
+* **Full-library ingestion, flat `LibrarySeed`, impression fatigue, prior-batch
+  exclusion & stratified seeds**:
+  * `TasteProfile::build_with_signals` ingests `LibrarySignals` (unexpanded
+    saved albums at `1.0 × seed_weight`, expanded saved albums at
+    `LIBRARY_EXPANDED_ALBUM_BOOST = 0.35`, followed artists at `1.0`, playlist
+    membership at `LIBRARY_PLAYLIST_WEIGHT = 0.25`).
+  * `PlaySource::LibrarySeed` no longer decays with `recency(age_s)`, is
+    excluded from `seed_track_ids` and `rating_history`, and is generated flat on
+    Desktop (`age_s = 0`) and dynamically on Android (`Repository.loadHistory`)
+    instead of persisting rotting wall-clock timestamps.
+  * `Impressions` applies `SHOWN_RECENTLY_PENALTY = 0.45` (`SHOWN_ARTIST_PENALTY_SHARE
+    = 0.45`) with `IMPRESSION_DECAY_DAYS = 5` e-folding decay, bounded by
+    `IMPRESSIONS_MAX_AGE_S = 14 days` and `IMPRESSIONS_CAP = 2000`.
+  * `suggest_excluding`, `suggest_albums_excluding`, and
+    `shelf_entries_excluding` guarantee 0% overlap against prior-batch exclusions
+    while the pool allows and gracefully backfill least-recently-shown candidates
+    if exhausted.
+  * Taste clusters (`MAX_TASTE_CLUSTERS = 5`, `CLUSTER_SPOTLIGHT_BONUS = 0.12`
+    when seeded) and `stratified_seed_order` (`RECENTLY_SEEDED_DAMPING = 0.10`)
+    rotate focus across eclectic libraries.
+  * `shelf_entries` preserves underlying `Reason`s and `exploratory` flags when
+    collapsing upstream tracks into `ShelfEntry::Release` and backfills collapsed
+    duplicate-album slots.
+  * Desktop `variety_seed` uses `plays::local_day` (aligned with `local_hour`);
+    Android `Taste.kt:buildEngineCatalog` now forwards all noted 0-track albums
+    into `FfiCatalogData.albums`.

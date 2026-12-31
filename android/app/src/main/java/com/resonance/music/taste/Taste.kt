@@ -208,6 +208,11 @@ const val ARTISTS_TO_UNLOCK = 3
  *  it; the cap is lifted only when the catalogue has too little else. */
 const val LIBRARY_SHARE = 0.25f
 
+/** Maximum share of already-known artists on discovery shelves (ensuring ≥75%
+ *  brand-new artists when candidates exist). `Tuning.knownArtistShare` carries
+ *  it; the cap is lifted only when the pool has too few new artists. */
+const val KNOWN_ARTIST_SHARE = 0.25f
+
 /** How much a batch's order follows smooth transitions (same genre, era,
  *  label, length) against the raw score rank. `Tuning.flow` carries it. */
 const val FLOW_WEIGHT = 0.6f
@@ -297,7 +302,8 @@ private fun Tuning.toFfi(): FfiTuning = FfiTuning(
     includeEpsInAlbums = includeEpsInAlbums,
     albumLevelNewDiscoveries = albumLevelNewDiscoveries,
     libraryShare = libraryShare,
-    flow = flow
+    flow = flow,
+    knownArtistShare = knownArtistShare
 )
 
 /** What one play turned out to be — completed, partial or skipped — from how
@@ -460,26 +466,76 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
         )
     }
 
-    val ffiAlbums = albumSongs.mapIndexed { id, songs ->
+    val ffiAlbums = ArrayList<FfiAlbum>(albumSongs.size)
+    albumSongs.forEachIndexed { id, songs ->
         val first = songs.first()
         val key = albumKeyOf.getValue(id)
-        FfiAlbum(
-            id = id,
-            qobuzId = first.albumQid,
-            title = cat.albumTitle(key),
-            artistId = ffiArtistOf[first.artistKey] ?: 0,
-            genre = first.genre,
-            parentGenre = first.parent,
-            label = first.label,
-            year = first.year,
-            hires = songs.any { it.hires },
-            trackIds = songs.map { it.id },
-            plays = cat.albumTracksCount(key),
-            popularity = cat.albumTracksCount(key).toDouble(),
-            cover = songs.firstNotNullOfOrNull { it.cover?.takeIf { c -> c.isNotBlank() } },
-            tracksCount = cat.albumReleaseTracks(key),
-            releaseType = cat.albumReleaseType(key),
-            productType = cat.albumProductType(key)
+        ffiAlbums.add(
+            FfiAlbum(
+                id = id,
+                qobuzId = first.albumQid,
+                title = cat.albumTitle(key),
+                artistId = ffiArtistOf[first.artistKey] ?: 0,
+                genre = first.genre,
+                parentGenre = first.parent,
+                label = first.label,
+                year = first.year,
+                hires = songs.any { it.hires },
+                trackIds = songs.map { it.id },
+                plays = cat.albumTracksCount(key),
+                popularity = cat.albumTracksCount(key).toDouble(),
+                cover = songs.firstNotNullOfOrNull { it.cover?.takeIf { c -> c.isNotBlank() } },
+                tracksCount = cat.albumReleaseTracks(key),
+                releaseType = cat.albumReleaseType(key),
+                productType = cat.albumProductType(key)
+            )
+        )
+    }
+
+    // Include every noted album with 0 loaded tracks (unexpanded saved albums
+    // and unexpanded album/suggest candidates) instead of silently dropping them.
+    for ((key, title) in cat.albumTitles.withIndex()) {
+        if (key in ffiAlbumOf) continue
+        val qid = cat.albumQobuzId(key)
+        val releaseTracks = cat.albumReleaseTracks(key)
+        val releaseType = cat.albumReleaseType(key)
+        val productType = cat.albumProductType(key)
+        if (qid.isBlank() && releaseTracks == 0 && releaseType.isBlank() && productType.isBlank()) {
+            continue
+        }
+        val placeholderArtistId = ffiArtists.size
+        ffiArtists.add(
+            FfiArtist(
+                id = placeholderArtistId,
+                qobuzId = "",
+                name = "",
+                mainGenre = "",
+                plays = 0,
+                cover = null
+            )
+        )
+        val id = ffiAlbums.size
+        albumKeyOf[id] = key
+        ffiAlbumOf[key] = id
+        ffiAlbums.add(
+            FfiAlbum(
+                id = id,
+                qobuzId = qid,
+                title = title,
+                artistId = placeholderArtistId,
+                genre = "",
+                parentGenre = "",
+                label = "",
+                year = 0,
+                hires = false,
+                trackIds = emptyList(),
+                plays = releaseTracks,
+                popularity = releaseTracks.toDouble(),
+                cover = null,
+                tracksCount = releaseTracks,
+                releaseType = releaseType,
+                productType = productType
+            )
         )
     }
 
@@ -677,6 +733,30 @@ internal fun reasonText(reason: FfiReason): String = when (reason) {
     FfiReason.StretchFromQobuzRelease ->
         "new to you — a whole release picked from a Qobuz record like the ones you play"
     FfiReason.WholeReleaseOfTrack -> "new to you — the whole release this track came from"
+    is FfiReason.NicheLabel -> reason.releasesCount?.let {
+        "small label ${reason.label} ($it releases) matching your taste"
+    } ?: "independent label ${reason.label} matching your taste"
+    is FfiReason.SharedCollaborator -> if (reason.viaArtist.isBlank()) {
+        "${reason.role} ${reason.name}"
+    } else {
+        "${reason.role} ${reason.name} (from ${reason.viaArtist})"
+    }
+    is FfiReason.BandConnection -> if (reason.viaArtist.isBlank()) {
+        "band connection via ${reason.member}"
+    } else {
+        "${reason.member} (from ${reason.viaArtist})"
+    }
+    is FfiReason.CoListenedWith -> {
+        val names = reason.viaArtists.joinToString(", ")
+        if (reason.provider.isBlank()) "co-listened with $names"
+        else "co-listened with $names (${reason.provider})"
+    }
+    is FfiReason.TagMatch -> "matching tags: ${reason.tags.joinToString(", ")}"
+    is FfiReason.EditorialPick -> {
+        val g = if (reason.genre.isBlank()) "" else " (${reason.genre})"
+        if (reason.provider.isBlank()) "${reason.shelf}$g"
+        else "${reason.shelf}$g · ${reason.provider}"
+    }
 }
 
 fun artistOutsideListening(profile: TasteProfile, artistId: Int): Boolean =
@@ -742,21 +822,38 @@ class Recommender(
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
         return engine.suggestAlbums(history.map { it.toFfi() }, n, dismissedIds).mapNotNull { a ->
             val key = map.albumKeyOf[a.albumId] ?: return@mapNotNull null
-            val g = groups[key] ?: return@mapNotNull null
-            AlbumSuggestion(
-                albumKey = g.key,
-                title = g.title,
-                artist = g.artist,
-                cover = g.cover,
-                genre = g.genre,
-                label = g.label,
-                year = g.year,
-                trackCount = g.trackCount,
-                inLibrary = g.inLibrary,
-                score = a.score,
-                reasons = a.reasons.map { reasonText(it) },
-                exploratory = a.exploratory
-            )
+            val g = groups[key]
+            if (g != null) {
+                AlbumSuggestion(
+                    albumKey = g.key,
+                    title = g.title,
+                    artist = g.artist,
+                    cover = g.cover,
+                    genre = g.genre,
+                    label = g.label,
+                    year = g.year,
+                    trackCount = g.trackCount,
+                    inLibrary = g.inLibrary,
+                    score = a.score,
+                    reasons = a.reasons.map { reasonText(it) },
+                    exploratory = a.exploratory
+                )
+            } else {
+                AlbumSuggestion(
+                    albumKey = key,
+                    title = cat.albumTitle(key),
+                    artist = "",
+                    cover = null,
+                    genre = "",
+                    label = "",
+                    year = 0,
+                    trackCount = cat.albumTracksCount(key).takeIf { it > 0 } ?: cat.albumReleaseTracks(key),
+                    inLibrary = true,
+                    score = a.score,
+                    reasons = a.reasons.map { reasonText(it) },
+                    exploratory = a.exploratory
+                )
+            }
         }
     }
 

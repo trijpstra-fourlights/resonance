@@ -338,6 +338,7 @@ pub fn report(settings: &Settings) -> String {
     // the album shelf) is music the account already holds, and how strongly a
     // batch is put in a listening order (`resonance_taste::sequence_for_flow`).
     out.push_str(&format!("  library share                     {:.0}%\n", (t.library_share() * 100.0).round()));
+    out.push_str(&format!("  known-artist share                {:.0}%\n", (t.known_artist_share() * 100.0).round()));
     out.push_str(&format!("  flow                              {:.2}\n", t.flow()));
     out.push_str(&format!("  max tracks per artist             {}\n", t.max_per_artist));
     out.push_str(&format!("  max albums per artist             {}\n", t.max_albums_per_artist));

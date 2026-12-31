@@ -1,8 +1,15 @@
 package com.resonance.music.taste.qobuz
 
 import com.resonance.music.taste.ffi.Engine
+import com.resonance.music.taste.ffi.EntityTags
+import com.resonance.music.taste.ffi.EntityTarget
+import com.resonance.music.taste.ffi.LabelMetadata
 import com.resonance.music.taste.ffi.PlaySource
 import com.resonance.music.taste.ffi.Reason
+import com.resonance.music.taste.ffi.SignalContribution
+import com.resonance.music.taste.ffi.SimilarityEdge
+import com.resonance.music.taste.ffi.SimilarityKind
+import com.resonance.music.taste.ffi.WeightedTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,6 +86,30 @@ fun reasonText(reason: Reason): String = when (reason) {
     Reason.LessLikeWavedAway -> "less like the release you waved away"
     Reason.StretchFromQobuzRelease -> "new to you — a whole release picked from a Qobuz record like the ones you play"
     Reason.WholeReleaseOfTrack -> "new to you — the whole release this track came from"
+    is Reason.NicheLabel -> reason.releasesCount?.let {
+        "small label ${reason.label} ($it releases) matching your taste"
+    } ?: "independent label ${reason.label} matching your taste"
+    is Reason.SharedCollaborator -> if (reason.viaArtist.isBlank()) {
+        "${reason.role} ${reason.name}"
+    } else {
+        "${reason.role} ${reason.name} (from ${reason.viaArtist})"
+    }
+    is Reason.BandConnection -> if (reason.viaArtist.isBlank()) {
+        "band connection via ${reason.member}"
+    } else {
+        "${reason.member} (from ${reason.viaArtist})"
+    }
+    is Reason.CoListenedWith -> {
+        val names = reason.viaArtists.joinToString(", ")
+        if (reason.provider.isBlank()) "co-listened with $names"
+        else "co-listened with $names (${reason.provider})"
+    }
+    is Reason.TagMatch -> "matching tags: ${reason.tags.joinToString(", ")}"
+    is Reason.EditorialPick -> {
+        val g = if (reason.genre.isBlank()) "" else " (${reason.genre})"
+        if (reason.provider.isBlank()) "${reason.shelf}$g"
+        else "${reason.shelf}$g · ${reason.provider}"
+    }
 }
 
 // ── the check ────────────────────────────────────────────────────────────────
@@ -124,5 +155,51 @@ class QuickStartTest {
             "you listen to Jazz (affinity ${"%.2f".format(0.5f)})",
             reasonText(Reason.ReleaseGenreAffinity("Jazz", 0.5f))
         )
+    }
+
+    @Test
+    fun pluggableProviderSignalsMergeAndRetractOverFfi() {
+        val library = listOf(t("l1", "a0", "r0", "Rock", true))
+        val candidates = listOf(
+            t("c1", "u1", "s1", "Rock", false),
+            t("c2", "u2", "s2", "Rock", false)
+        )
+        val catalog = QobuzCatalogBuilder()
+            .addTracks(library)
+            .addTracks(candidates)
+            .build()
+        val now = 1_900_000_000_000L
+        val history = catalog.history(listOf(PlayRecord("l1", now - 600_000L, true, PlaySource.LIBRARY)), now)
+        val tuning = defaultTuning().copy(explorationShare = 0f, flow = 0f, diversityWeight = 0f)
+        val a0 = catalog.data.tracks[0].artistId
+        val u2 = catalog.data.tracks[2].artistId
+
+        Engine(catalog.data, tuning, defaultRatingSettings()).use { engine ->
+            engine.setSignals(
+                "custom-provider",
+                SignalContribution(
+                    provider = "custom-provider",
+                    labels = listOf(LabelMetadata(labelKey = "LRock", totalReleases = 25)),
+                    entityTags = listOf(
+                        EntityTags(EntityTarget.Artist(a0), listOf(WeightedTag("krautrock", 1f))),
+                        EntityTags(EntityTarget.Artist(u2), listOf(WeightedTag("krautrock", 1f)))
+                    ),
+                    similarityEdges = listOf(
+                        SimilarityEdge(
+                            seed = EntityTarget.Artist(a0),
+                            candidate = EntityTarget.Artist(u2),
+                            weight = 0.9f,
+                            kind = SimilarityKind.CoListen
+                        )
+                    )
+                )
+            )
+            val withSig = engine.suggest(history, 2, listOf(0), emptyList())
+            assertEquals("c2", withSig.first().toQobuz(catalog).trackQobuzId)
+            val excluded = engine.suggestExcluding(history, 1, listOf(0), emptyList(), listOf(2))
+            assertEquals("c1", excluded.single().toQobuz(catalog).trackQobuzId)
+            engine.removeSignals("custom-provider")
+            engine.clearSignals()
+        }
     }
 }

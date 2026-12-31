@@ -141,6 +141,12 @@ pub struct Tuning {
     /// `library_share`.
     #[uniffi(default = 0.6)]
     pub flow: f32,
+    /// Maximum share of a discovery batch that may come from already-known
+    /// artists (`KNOWN_ARTIST_SHARE` = 0.25 by default, ensuring ≥75% brand-new
+    /// artists when candidates exist). Defaulted so every existing Kotlin
+    /// `Tuning(...)` call keeps compiling.
+    #[uniffi(default = 0.25)]
+    pub known_artist_share: f32,
 }
 
 /// What one play turned out to be: the engine's `ListenOutcome`, decided by
@@ -177,6 +183,155 @@ pub enum Reason {
     LessLikeWavedAway,
     StretchFromQobuzRelease,
     WholeReleaseOfTrack,
+    NicheLabel {
+        label: String,
+        releases_count: Option<i32>,
+    },
+    SharedCollaborator {
+        name: String,
+        role: String,
+        via_artist: String,
+    },
+    BandConnection {
+        member: String,
+        via_artist: String,
+    },
+    CoListenedWith {
+        via_artists: Vec<String>,
+        provider: String,
+    },
+    TagMatch {
+        tags: Vec<String>,
+    },
+    EditorialPick {
+        shelf: String,
+        genre: String,
+        provider: String,
+    },
+}
+
+// ── provider-agnostic signal contract ───────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, uniffi::Enum)]
+pub enum EntityTarget {
+    Track { id: i32 },
+    Album { id: i32 },
+    Artist { id: i32 },
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LabelMetadata {
+    pub label_key: String,
+    #[uniffi(default = None)]
+    pub total_releases: Option<i32>,
+    #[uniffi(default = None)]
+    pub parent_group: Option<String>,
+    #[uniffi(default = None)]
+    pub is_conglomerate: Option<bool>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct WeightedTag {
+    pub name: String,
+    pub weight: f32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct EntityTags {
+    pub target: EntityTarget,
+    pub tags: Vec<WeightedTag>,
+}
+
+#[derive(Clone, Debug, uniffi::Enum)]
+pub enum CreditRole {
+    Producer,
+    Engineer,
+    Composer,
+    BandMember,
+    Founder,
+    Collaborator,
+    Other { role: String },
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CreditLink {
+    pub target: EntityTarget,
+    pub person_name: String,
+    pub role: CreditRole,
+    #[uniffi(default = None)]
+    pub via_artist_name: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Enum)]
+pub enum SimilarityKind {
+    CoListen,
+    SimilarArtist,
+    RelatedGraph,
+    Custom { name: String },
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SimilarityEdge {
+    pub seed: EntityTarget,
+    pub candidate: EntityTarget,
+    pub weight: f32,
+    pub kind: SimilarityKind,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CandidateProvenance {
+    pub target: EntityTarget,
+    pub channel: String,
+    #[uniffi(default = None)]
+    pub editorial_shelf: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SignalContribution {
+    #[uniffi(default = "")]
+    pub provider: String,
+    #[uniffi(default = [])]
+    pub labels: Vec<LabelMetadata>,
+    #[uniffi(default = [])]
+    pub entity_tags: Vec<EntityTags>,
+    #[uniffi(default = [])]
+    pub credits: Vec<CreditLink>,
+    #[uniffi(default = [])]
+    pub similarity_edges: Vec<SimilarityEdge>,
+    #[uniffi(default = [])]
+    pub provenance: Vec<CandidateProvenance>,
+}
+
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct PlaylistTrackCount {
+    pub track_id: i32,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LibrarySignals {
+    #[uniffi(default = [])]
+    pub saved_album_ids: Vec<i32>,
+    #[uniffi(default = [])]
+    pub followed_artist_ids: Vec<i32>,
+    #[uniffi(default = [])]
+    pub playlist_track_counts: Vec<PlaylistTrackCount>,
+}
+
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct ImpressionEntry {
+    pub id: i32,
+    pub age_s: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Impressions {
+    #[uniffi(default = [])]
+    pub tracks: Vec<ImpressionEntry>,
+    #[uniffi(default = [])]
+    pub albums: Vec<ImpressionEntry>,
+    #[uniffi(default = [])]
+    pub artists: Vec<ImpressionEntry>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -320,6 +475,7 @@ pub struct Constants {
     pub completed_fraction: f32,
     pub completed_tail_s: i32,
     pub unknown_duration_completed_s: i32,
+    pub known_artist_share: f32,
 }
 
 // ── conversions into the engine model ───────────────────────────────────────
@@ -438,6 +594,141 @@ fn to_tuning(t: Tuning) -> rt::Tuning {
         album_level_new_discoveries: t.album_level_new_discoveries,
         library_share: t.library_share,
         flow: t.flow,
+        known_artist_share: t.known_artist_share,
+    }
+}
+
+fn to_target(t: EntityTarget) -> Option<rt::EntityTarget> {
+    match t {
+        EntityTarget::Track { id } if id >= 0 => Some(rt::EntityTarget::Track { id: id as usize }),
+        EntityTarget::Album { id } if id >= 0 => Some(rt::EntityTarget::Album { id: id as usize }),
+        EntityTarget::Artist { id } if id >= 0 => {
+            Some(rt::EntityTarget::Artist { id: id as usize })
+        }
+        _ => None,
+    }
+}
+
+fn to_credit_role(r: CreditRole) -> rt::CreditRole {
+    match r {
+        CreditRole::Producer => rt::CreditRole::Producer,
+        CreditRole::Engineer => rt::CreditRole::Engineer,
+        CreditRole::Composer => rt::CreditRole::Composer,
+        CreditRole::BandMember => rt::CreditRole::BandMember,
+        CreditRole::Founder => rt::CreditRole::Founder,
+        CreditRole::Collaborator => rt::CreditRole::Collaborator,
+        CreditRole::Other { role } => rt::CreditRole::Other { role },
+    }
+}
+
+fn to_similarity_kind(k: SimilarityKind) -> rt::SimilarityKind {
+    match k {
+        SimilarityKind::CoListen => rt::SimilarityKind::CoListen,
+        SimilarityKind::SimilarArtist => rt::SimilarityKind::SimilarArtist,
+        SimilarityKind::RelatedGraph => rt::SimilarityKind::RelatedGraph,
+        SimilarityKind::Custom { name } => rt::SimilarityKind::Custom { name },
+    }
+}
+
+fn to_signal_contribution(s: SignalContribution) -> rt::SignalContribution {
+    rt::SignalContribution {
+        provider: s.provider,
+        labels: s
+            .labels
+            .into_iter()
+            .map(|l| rt::LabelMetadata {
+                label_key: l.label_key,
+                total_releases: l.total_releases.filter(|v| *v >= 0).map(|v| v as u32),
+                parent_group: l.parent_group,
+                is_conglomerate: l.is_conglomerate,
+            })
+            .collect(),
+        entity_tags: s
+            .entity_tags
+            .into_iter()
+            .filter_map(|et| {
+                Some(rt::EntityTags {
+                    target: to_target(et.target)?,
+                    tags: et
+                        .tags
+                        .into_iter()
+                        .map(|wt| rt::WeightedTag {
+                            name: wt.name,
+                            weight: wt.weight,
+                        })
+                        .collect(),
+                })
+            })
+            .collect(),
+        credits: s
+            .credits
+            .into_iter()
+            .filter_map(|c| {
+                Some(rt::CreditLink {
+                    target: to_target(c.target)?,
+                    person_name: c.person_name,
+                    role: to_credit_role(c.role),
+                    via_artist_name: c.via_artist_name,
+                })
+            })
+            .collect(),
+        similarity_edges: s
+            .similarity_edges
+            .into_iter()
+            .filter_map(|e| {
+                Some(rt::SimilarityEdge {
+                    seed: to_target(e.seed)?,
+                    candidate: to_target(e.candidate)?,
+                    weight: e.weight,
+                    kind: to_similarity_kind(e.kind),
+                })
+            })
+            .collect(),
+        provenance: s
+            .provenance
+            .into_iter()
+            .filter_map(|p| {
+                Some(rt::CandidateProvenance {
+                    target: to_target(p.target)?,
+                    channel: p.channel,
+                    editorial_shelf: p.editorial_shelf,
+                })
+            })
+            .collect(),
+    }
+}
+
+fn to_library_signals(s: LibrarySignals) -> rt::LibrarySignals {
+    rt::LibrarySignals {
+        saved_album_ids: id_list(&s.saved_album_ids),
+        followed_artist_ids: id_list(&s.followed_artist_ids),
+        playlist_track_counts: s
+            .playlist_track_counts
+            .into_iter()
+            .filter(|p| p.track_id >= 0 && p.count > 0)
+            .map(|p| (p.track_id as usize, p.count as u32))
+            .collect(),
+    }
+}
+
+fn to_impressions(i: Impressions) -> rt::Impressions {
+    let conv = |entries: Vec<ImpressionEntry>| {
+        let mut out: std::collections::HashMap<usize, u64> = std::collections::HashMap::new();
+        for e in entries {
+            if e.id < 0 {
+                continue;
+            }
+            let age = e.age_s.max(0) as u64;
+            out.entry(e.id as usize)
+                .and_modify(|prev| *prev = (*prev).min(age))
+                .or_insert(age);
+        }
+        out
+    };
+    rt::Impressions {
+        track_last_shown_age_s: conv(i.tracks),
+        album_last_shown_age_s: conv(i.albums),
+        artist_last_shown_age_s: conv(i.artists),
     }
 }
 
@@ -498,6 +789,43 @@ fn from_reason(r: &rt::Reason) -> Reason {
         rt::Reason::LessLikeWavedAway => Reason::LessLikeWavedAway,
         rt::Reason::StretchFromQobuzRelease => Reason::StretchFromQobuzRelease,
         rt::Reason::WholeReleaseOfTrack => Reason::WholeReleaseOfTrack,
+        rt::Reason::NicheLabel {
+            label,
+            releases_count,
+        } => Reason::NicheLabel {
+            label: label.clone(),
+            releases_count: releases_count.map(|c| c as i32),
+        },
+        rt::Reason::SharedCollaborator {
+            name,
+            role,
+            via_artist,
+        } => Reason::SharedCollaborator {
+            name: name.clone(),
+            role: role.clone(),
+            via_artist: via_artist.clone(),
+        },
+        rt::Reason::BandConnection { member, via_artist } => Reason::BandConnection {
+            member: member.clone(),
+            via_artist: via_artist.clone(),
+        },
+        rt::Reason::CoListenedWith {
+            via_artists,
+            provider,
+        } => Reason::CoListenedWith {
+            via_artists: via_artists.clone(),
+            provider: provider.clone(),
+        },
+        rt::Reason::TagMatch { tags } => Reason::TagMatch { tags: tags.clone() },
+        rt::Reason::EditorialPick {
+            shelf,
+            genre,
+            provider,
+        } => Reason::EditorialPick {
+            shelf: shelf.clone(),
+            genre: genre.clone(),
+            provider: provider.clone(),
+        },
     }
 }
 
@@ -600,13 +928,38 @@ struct State {
     rating: rt::RatingSettings,
     /// The phone's current local hour (0..=23), set with
     /// [`Engine::set_now_hour`]; `None` until set. Every profile the engine
-    /// builds passes it to `TasteProfile::build_for`, so the engine stays
-    /// without a clock of its own.
+    /// builds passes it to `TasteProfile::build_with_signals`, so the engine
+    /// stays without a clock of its own.
     now_hour: Option<u8>,
     /// The variety seed of the next batches (see `resonance_taste::variety`),
     /// set with [`Engine::set_variety_seed`]; 0 until set, which is the old,
     /// fixed ranking.
     seed: u64,
+    /// Pluggable provider-agnostic signal contributions keyed by provider id.
+    signals: rt::SignalStore,
+    /// Saved albums (including unexpanded), followed artists, playlist counts.
+    library_signals: rt::LibrarySignals,
+    /// Recently-shown impression ages for impression fatigue.
+    impressions: rt::Impressions,
+}
+
+impl State {
+    fn build_profile(&self, history: &[rt::PlayEvent]) -> rt::TasteProfile {
+        rt::TasteProfile::build_with_signals(
+            &self.catalog,
+            history,
+            self.now_hour,
+            &self.library_signals,
+            &self.signals,
+        )
+    }
+
+    fn build_recommender(&self) -> rt::Recommender {
+        rt::Recommender::with_settings(&self.catalog, self.tuning, self.rating)
+            .with_seed(self.seed)
+            .with_signals(self.signals.clone())
+            .with_impressions(self.impressions.clone())
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -625,6 +978,9 @@ impl Engine {
                 rating: to_rating(rating),
                 now_hour: None,
                 seed: 0,
+                signals: rt::SignalStore::new(),
+                library_signals: rt::LibrarySignals::default(),
+                impressions: rt::Impressions::default(),
             }),
         })
     }
@@ -661,14 +1017,46 @@ impl Engine {
         self.state.lock().expect("engine lock").seed = seed as u64;
     }
 
+    /// Register or replace one provider's [`SignalContribution`] (labels,
+    /// tags, credits, similarity edges, candidate provenance). Keyed by an
+    /// opaque provider string (e.g. `"qobuz"`, `"musicbrainz"`, `"custom"`).
+    pub fn set_signals(&self, provider: String, signals: SignalContribution) {
+        self.state
+            .lock()
+            .expect("engine lock")
+            .signals
+            .set_provider(provider, to_signal_contribution(signals));
+    }
+
+    /// Remove all signals previously supplied by `provider`.
+    pub fn remove_signals(&self, provider: String) {
+        self.state
+            .lock()
+            .expect("engine lock")
+            .signals
+            .remove_provider(&provider);
+    }
+
+    /// Clear all provider signal contributions.
+    pub fn clear_signals(&self) {
+        self.state.lock().expect("engine lock").signals.clear();
+    }
+
+    /// Provide library-level signals beyond loaded tracks (unexpanded saved
+    /// albums, followed artists, playlist membership counts).
+    pub fn set_library_signals(&self, signals: LibrarySignals) {
+        self.state.lock().expect("engine lock").library_signals = to_library_signals(signals);
+    }
+
+    /// Provide recently-shown impression ages (in seconds) for impression fatigue.
+    pub fn set_impressions(&self, impressions: Impressions) {
+        self.state.lock().expect("engine lock").impressions = to_impressions(impressions).pruned();
+    }
+
     pub fn profile(&self, history: Vec<PlayEvent>) -> Profile {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        from_profile(rt::TasteProfile::build_for(
-            &state.catalog,
-            &history,
-            state.now_hour,
-        ))
+        from_profile(state.build_profile(&history))
     }
 
     pub fn suggest(
@@ -678,18 +1066,30 @@ impl Engine {
         skip: Vec<i32>,
         dismissed: Vec<i32>,
     ) -> Vec<Suggestion> {
+        self.suggest_excluding(history, n, skip, dismissed, Vec::new())
+    }
+
+    /// Track suggestions with prior-batch exclusions (`exclude_tracks`).
+    pub fn suggest_excluding(
+        &self,
+        history: Vec<PlayEvent>,
+        n: i32,
+        skip: Vec<i32>,
+        dismissed: Vec<i32>,
+        exclude_tracks: Vec<i32>,
+    ) -> Vec<Suggestion> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
-            .with_seed(state.seed);
-        rec.suggest_skipping(
+        let profile = state.build_profile(&history);
+        let rec = state.build_recommender();
+        rec.suggest_excluding(
             &state.catalog,
             &profile,
             &history,
             n.max(0) as usize,
             &id_set(&skip),
             &id_set(&dismissed),
+            &id_set(&exclude_tracks),
         )
         .into_iter()
         .map(from_suggestion)
@@ -702,17 +1102,28 @@ impl Engine {
         n: i32,
         dismissed: Vec<i32>,
     ) -> Vec<AlbumSuggestion> {
+        self.suggest_albums_excluding(history, n, dismissed, Vec::new())
+    }
+
+    /// Album suggestions with prior-batch exclusions (`exclude_albums`).
+    pub fn suggest_albums_excluding(
+        &self,
+        history: Vec<PlayEvent>,
+        n: i32,
+        dismissed: Vec<i32>,
+        exclude_albums: Vec<i32>,
+    ) -> Vec<AlbumSuggestion> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
-            .with_seed(state.seed);
-        rec.suggest_albums(
+        let profile = state.build_profile(&history);
+        let rec = state.build_recommender();
+        rec.suggest_albums_excluding(
             &state.catalog,
             &profile,
             &history,
             n.max(0) as usize,
             &id_set(&dismissed),
+            &id_set(&exclude_albums),
         )
         .into_iter()
         .map(from_album_suggestion)
@@ -721,8 +1132,7 @@ impl Engine {
 
     pub fn cold_start(&self, n: i32, skip: Vec<i32>, dismissed: Vec<i32>) -> Vec<Suggestion> {
         let state = self.state.lock().expect("engine lock");
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
-            .with_seed(state.seed);
+        let rec = state.build_recommender();
         rec.cold_start(
             &state.catalog,
             n.max(0) as usize,
@@ -737,8 +1147,7 @@ impl Engine {
     pub fn cold_start_albums(&self, n: i32, dismissed: Vec<i32>) -> Vec<AlbumSuggestion> {
         let state = self.state.lock().expect("engine lock");
         let profile = rt::TasteProfile::build_for(&state.catalog, &[], state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
-            .with_seed(state.seed);
+        let rec = state.build_recommender();
         rec.suggest_albums(
             &state.catalog,
             &profile,
@@ -792,21 +1201,58 @@ impl Engine {
         skip: Vec<i32>,
         dismissed: Vec<i32>,
     ) -> Vec<ShelfEntry> {
+        self.shelf_entries_excluding(history, n, skip, dismissed, Vec::new(), Vec::new())
+    }
+
+    /// Collapsing shelf entries with prior-batch track and album exclusions.
+    pub fn shelf_entries_excluding(
+        &self,
+        history: Vec<PlayEvent>,
+        n: i32,
+        skip: Vec<i32>,
+        dismissed: Vec<i32>,
+        exclude_tracks: Vec<i32>,
+        exclude_albums: Vec<i32>,
+    ) -> Vec<ShelfEntry> {
         let state = self.state.lock().expect("engine lock");
         let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
-        let profile = rt::TasteProfile::build_for(&state.catalog, &history, state.now_hour);
-        let rec = rt::Recommender::with_settings(&state.catalog, state.tuning, state.rating)
-            .with_seed(state.seed);
-        rec.shelf_entries(
+        let profile = state.build_profile(&history);
+        let rec = state.build_recommender();
+        rec.shelf_entries_excluding(
             &state.catalog,
             &profile,
             &history,
             n.max(0) as usize,
             &id_set(&skip),
             &id_set(&dismissed),
+            &id_set(&exclude_tracks),
+            &id_set(&exclude_albums),
         )
         .into_iter()
         .map(from_shelf)
+        .collect()
+    }
+
+    /// Stratified upstream seed track indices across taste clusters,
+    /// incorporating `library_signals` and demoting `recently_seeded`.
+    pub fn stratified_seeds(
+        &self,
+        history: Vec<PlayEvent>,
+        recently_seeded: Vec<i32>,
+        seed: i64,
+    ) -> Vec<i32> {
+        let state = self.state.lock().expect("engine lock");
+        let history: Vec<rt::PlayEvent> = history.into_iter().map(to_event).collect();
+        rt::stratified_seed_order(
+            &state.catalog,
+            &history,
+            &state.library_signals,
+            &id_set(&recently_seeded),
+            state.now_hour,
+            seed as u64,
+        )
+        .into_iter()
+        .map(|t| t as i32)
         .collect()
     }
 }
@@ -970,6 +1416,7 @@ pub fn constants() -> Constants {
         completed_fraction: rt::COMPLETED_FRACTION,
         completed_tail_s: rt::COMPLETED_TAIL_S as i32,
         unknown_duration_completed_s: rt::UNKNOWN_DURATION_COMPLETED_S as i32,
+        known_artist_share: rt::KNOWN_ARTIST_SHARE,
     }
 }
 
@@ -1442,6 +1889,7 @@ mod tests {
             album_level_new_discoveries: false,
             library_share: 0.4,
             flow: 0.1,
+            known_artist_share: rt::KNOWN_ARTIST_SHARE,
         }
     }
 
@@ -1620,6 +2068,158 @@ mod tests {
         assert_eq!(
             c.unknown_duration_completed_s,
             rt::UNKNOWN_DURATION_COMPLETED_S as i32
+        );
+        assert_eq!(c.known_artist_share, rt::KNOWN_ARTIST_SHARE);
+    }
+
+    #[test]
+    fn engine_accepts_merges_and_retracts_pluggable_provider_signals() {
+        let mut t0 = track(0, 0, "Rock");
+        t0.in_library = true;
+        let mut t1 = track(1, 1, "Rock");
+        t1.in_library = false;
+        let mut t2 = track(2, 2, "Rock");
+        t2.in_library = false;
+        let catalog = CatalogData {
+            tracks: vec![t0, t1, t2],
+            albums: vec![],
+            artists: vec![artist(0), artist(1), artist(2)],
+        };
+        let mut tune = tuning();
+        tune.exploration_share = 0.0;
+        tune.flow = 0.0;
+        tune.diversity_weight = 0.0;
+        let engine = Engine::new(catalog, tune, rating());
+        let history = vec![event(0, false, None)];
+
+        engine.set_signals(
+            "custom-graph".into(),
+            SignalContribution {
+                provider: "custom-graph".into(),
+                labels: vec![],
+                entity_tags: vec![
+                    EntityTags {
+                        target: EntityTarget::Artist { id: 0 },
+                        tags: vec![WeightedTag {
+                            name: "krautrock".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                    EntityTags {
+                        target: EntityTarget::Artist { id: 2 },
+                        tags: vec![WeightedTag {
+                            name: "krautrock".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                ],
+                credits: vec![],
+                similarity_edges: vec![SimilarityEdge {
+                    seed: EntityTarget::Artist { id: 0 },
+                    candidate: EntityTarget::Artist { id: 2 },
+                    weight: 0.9,
+                    kind: SimilarityKind::CoListen,
+                }],
+                provenance: vec![],
+            },
+        );
+        let with_sig = engine.suggest(history.clone(), 3, vec![0], vec![]);
+        assert_eq!(with_sig[0].track_id, 2);
+
+        // Prior-batch exclusion drops track 2 when another candidate exists.
+        let excl = engine.suggest_excluding(history.clone(), 1, vec![0], vec![], vec![2]);
+        assert_eq!(excl.len(), 1);
+        assert_eq!(excl[0].track_id, 1);
+
+        // Retracting signals restores baseline scoring.
+        engine.remove_signals("custom-graph".into());
+        let after = engine.suggest(history, 3, vec![0], vec![]);
+        let s2_before = with_sig.iter().find(|s| s.track_id == 2).unwrap().score;
+        let s2_after = after.iter().find(|s| s.track_id == 2).unwrap().score;
+        assert!(s2_before > s2_after + 0.15);
+        engine.clear_signals();
+    }
+
+    #[test]
+    fn negative_entity_targets_are_ignored_and_duplicate_impressions_keep_youngest() {
+        let mut t0 = track(0, 0, "Rock");
+        t0.in_library = true;
+        let mut t1 = track(1, 1, "Rock");
+        t1.in_library = false;
+        let mut t2 = track(2, 2, "Rock");
+        t2.in_library = false;
+        let catalog = CatalogData {
+            tracks: vec![t0, t1, t2],
+            albums: vec![],
+            artists: vec![artist(0), artist(1), artist(2)],
+        };
+        let mut tune = tuning();
+        tune.exploration_share = 0.0;
+        tune.flow = 0.0;
+        tune.diversity_weight = 0.0;
+        let engine = Engine::new(catalog, tune, rating());
+        let history = vec![event(0, false, None)];
+
+        // Negative seed id (-1) must NOT alias onto Artist 0 and boost Artist 2!
+        engine.set_signals(
+            "noisy".into(),
+            SignalContribution {
+                provider: "noisy".into(),
+                labels: vec![],
+                entity_tags: vec![
+                    EntityTags {
+                        target: EntityTarget::Artist { id: -1 },
+                        tags: vec![WeightedTag {
+                            name: "shoegaze".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                    EntityTags {
+                        target: EntityTarget::Artist { id: 2 },
+                        tags: vec![WeightedTag {
+                            name: "shoegaze".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                ],
+                credits: vec![],
+                similarity_edges: vec![SimilarityEdge {
+                    seed: EntityTarget::Artist { id: -1 },
+                    candidate: EntityTarget::Artist { id: 2 },
+                    weight: 1.0,
+                    kind: SimilarityKind::CoListen,
+                }],
+                provenance: vec![],
+            },
+        );
+        let out = engine.suggest(history.clone(), 2, vec![0], vec![]);
+        let s1 = out.iter().find(|s| s.track_id == 1).unwrap().score;
+        let s2 = out.iter().find(|s| s.track_id == 2).unwrap().score;
+        assert!(
+            (s1 - s2).abs() < 1e-4,
+            "negative entity id (-1) must not alias onto artist 0: s1={s1}, s2={s2}"
+        );
+        engine.clear_signals();
+
+        // Duplicate impression entries for track 2: young (10s) followed by old (1_000_000s)
+        // must keep the youngest (10s) so impression fatigue still applies.
+        engine.set_impressions(Impressions {
+            tracks: vec![
+                ImpressionEntry { id: 2, age_s: 10 },
+                ImpressionEntry {
+                    id: 2,
+                    age_s: 1_000_000,
+                },
+            ],
+            albums: vec![],
+            artists: vec![],
+        });
+        let with_imp = engine.suggest(history, 2, vec![0], vec![]);
+        let i1 = with_imp.iter().find(|s| s.track_id == 1).unwrap().score;
+        let i2 = with_imp.iter().find(|s| s.track_id == 2).unwrap().score;
+        assert!(
+            i1 > i2 + 0.30,
+            "duplicate impressions must retain minimum age (10s): i1={i1}, i2={i2}"
         );
     }
 }

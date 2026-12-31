@@ -6,6 +6,7 @@ import com.resonance.music.taste.COMPLETED_FRACTION
 import com.resonance.music.taste.COMPLETED_TAIL_S
 import com.resonance.music.taste.FLOW_WEIGHT
 import com.resonance.music.taste.FLOW_WINDOW
+import com.resonance.music.taste.KNOWN_ARTIST_SHARE
 import com.resonance.music.taste.LIBRARY_SEED_WEIGHT
 import com.resonance.music.taste.LIBRARY_SHARE
 import com.resonance.music.taste.PARTIAL_PLAY_WEIGHT
@@ -116,5 +117,6 @@ class TasteConstantsTest {
         assertEquals(COMPLETED_FRACTION, c.completedFraction, 0.0f)
         assertEquals(COMPLETED_TAIL_S, c.completedTailS)
         assertEquals(UNKNOWN_DURATION_COMPLETED_S, c.unknownDurationCompletedS)
+        assertEquals(KNOWN_ARTIST_SHARE, c.knownArtistShare, 0.0f)
     }
 }

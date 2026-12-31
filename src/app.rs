@@ -1288,7 +1288,11 @@ impl ResonanceApp {
             return 0;
         }
         let now = crate::plays::now_unix();
-        resonance_taste::variety_seed(self.variety_salt, now / 86_400, self.now_hour.unwrap_or(0))
+        resonance_taste::variety_seed(
+            self.variety_salt,
+            crate::plays::local_day(now),
+            self.now_hour.unwrap_or(0),
+        )
     }
 
     /// "new batch": a new salt, so the same taste gives other records, filed as
@@ -5190,17 +5194,15 @@ impl ResonanceApp {
     /// Real plays are added on top as they happen.
     fn seed_history_from_library(&self) -> Vec<PlayEvent> {
         // Only what the account holds: the upstream records merged back in by
-        // `apply_library` are candidates, never seeds.
+        // `apply_library` are candidates, never seeds. Library seeds carry a
+        // flat age (0) — saved library ownership does not rot with catalog index.
         self.cat
             .tracks
             .iter()
             .filter(|t| t.in_library)
-            .enumerate()
-            .map(|(i, t)| PlayEvent {
+            .map(|t| PlayEvent {
                 track_id: t.id,
-                // spread over the last fortnight, so a later record is a
-                // slightly stronger signal than an older one
-                age_s: 3_600 + (i as u64) * 13_000,
+                age_s: 0,
                 completed: false,
                 source: PlaySource::LibrarySeed,
                 skipped: false,

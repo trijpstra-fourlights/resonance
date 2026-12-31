@@ -463,40 +463,19 @@ class Repository private constructor(private val ctx: Context) {
     }
 
     /**
-     * A record that arrived with the account's library is not something the
-     * person played, but it does say what they like. The desktop build shapes
-     * its profile from these `library_seed` rows (lighter than a play, and never
-     * counted as one); without them a freshly signed-in phone would offer its
-     * first fifty saved tracks and call that a suggestion.
+     * Earlier builds persisted up to 220 `LIBRARY_SEED` rows with fixed
+     * wall-clock timestamps that decayed away after ~3–4 weeks. Library seeds
+     * are now generated dynamically with flat weight inside [loadHistory], so
+     * this simply strips any stale persisted `LIBRARY_SEED` rows from storage
+     * while preserving every real play.
      */
     private fun seedProfileFromLibrary() {
         if (library.size == 0) return
         val existing = store.loadHistory()
-        val known = library.songs.map { it.qid }.toHashSet()
-        val seeded = existing.count { it.optString("source") == PlaySource.LIBRARY_SEED.name }
-        if (seeded >= minOf(220, library.size / 4)) return
-
-        // keep what the person actually played on this library; the rows the
-        // sample catalogue left behind point at records that are no longer here
-        val real = existing.filter {
-            it.optString("source") != PlaySource.LIBRARY_SEED.name && it.optString("qid") in known
-        }
-
-        val step = maxOf(1, library.size / 220)
-        val picks = library.songs.filterIndexed { i, _ -> i % step == 0 }.take(220)
-        if (picks.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val rows = ArrayList<JSONObject>()
-        for ((i, song) in picks.withIndex()) {
-            // spread over the last month, so the 7-day recency clock in the
-            // rating formula does not treat the whole library as "just played"
-            val ageH = 12L + (i * 3L)
-            rows.add(PlayLog.row(song.qid, now - ageH * 3_600_000, false, PlaySource.LIBRARY_SEED))
-        }
-        // the person's own plays are kept whole — their `skipped` and
-        // `outcome` keys (2026-12-14) included — not rebuilt from three fields
-        rows.addAll(real)
-        store.saveHistoryRows(rows)
+        val hasPersistedSeeds = existing.any { it.optString("source") == PlaySource.LIBRARY_SEED.name }
+        if (!hasPersistedSeeds) return
+        val real = existing.filter { it.optString("source") != PlaySource.LIBRARY_SEED.name }
+        store.saveHistoryRows(real)
     }
 
     private fun readAsset(name: String): String? = try {
@@ -528,15 +507,37 @@ class Repository private constructor(private val ctx: Context) {
     private fun loadHistory() {
         val rows = store.loadHistory()
         val now = System.currentTimeMillis()
-        val out = ArrayList<PlayEvent>(rows.size)
+        val real = ArrayList<PlayEvent>(rows.size)
+        val playedSongIds = HashSet<Int>()
         for (o in rows) {
+            if (o.optString("source") == PlaySource.LIBRARY_SEED.name) continue
             val qid = o.optString("qid")
             val song = catalog.byQid(qid) ?: continue
             // skipped, and the local hour the play began at (2026-12-14)
-            out.add(PlayLog.toEvent(o, song.id, now))
+            real.add(PlayLog.toEvent(o, song.id, now))
+            playedSongIds.add(song.id)
         }
         // newest first, as the original's `ORDER BY pt.played_at DESC`
-        history = out.sortedBy { it.ageS }
+        real.sortBy { it.ageS }
+        // Generate flat, non-rotting LIBRARY_SEED events dynamically from the
+        // current signed-in library rather than persisting wall-clock timestamps.
+        if (!demo && library.size > 0) {
+            for (song in catalog.songs) {
+                if (song.inLibrary && song.id !in playedSongIds) {
+                    real.add(
+                        PlayEvent(
+                            songId = song.id,
+                            ageS = 0L,
+                            completed = false,
+                            source = PlaySource.LIBRARY_SEED,
+                            skipped = false,
+                            localHour = null
+                        )
+                    )
+                }
+            }
+        }
+        history = real
     }
 
     fun refreshSuggestions(exploration: Float = store.exploration) {
