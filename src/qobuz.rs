@@ -98,9 +98,17 @@ pub fn api_base() -> String {
 /// How many of the account's favourites are read in one page, and how many
 /// tracks of a playlist are expanded at load time.
 pub const FAVORITE_PAGE: usize = 150;
+/// Maximum number of `FAVORITE_PAGE` pages read per favorite section (4,500
+/// items) so large libraries load in full without risking infinite pagination.
+pub const MAX_FAVORITE_PAGES: usize = 30;
 pub const PLAYLIST_PAGE: usize = 200;
-/// How many of the account's playlists are expanded into tracks at load.
+/// How many of the account's playlists are expanded into tracks at load when
+/// uncached.
 pub const PLAYLISTS_EXPANDED: usize = 6;
+/// How many non-empty playlists are expanded when count-keyed playlist caching
+/// (`qobuz/playlist/{id}#{tracks_count}`) is active (unchanged playlists cost 0
+/// live calls).
+pub const PLAYLISTS_EXPANDED_CACHED: usize = 25;
 pub const WEB_PLAYER: &str = "https://play.qobuz.com";
 /// The browser round-trip the web player uses (qobuz.com → sign-in → redirect).
 pub const SIGNIN_OAUTH: &str = "https://www.qobuz.com/signin/oauth";
@@ -1462,8 +1470,9 @@ impl Api {
         self.token.is_some()
     }
 
-    /// One GET with the two headers every authenticated Qobuz call carries.
-    pub fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+    /// One GET returning the raw response body string (used by `ApiCache` so
+    /// cached and live replies pass through the exact same parsers).
+    pub fn get_raw(&self, path: &str, params: &[(&str, &str)]) -> Result<String, String> {
         let url = self.url(path, params);
         let mut headers: Vec<(&str, &str)> = vec![("X-App-Id", &self.app_id)];
         let token_ref;
@@ -1471,7 +1480,12 @@ impl Api {
             token_ref = t.clone();
             headers.push(("X-User-Auth-Token", &token_ref));
         }
-        let body = self.upstream.get(&url, &headers)?;
+        self.upstream.get(&url, &headers)
+    }
+
+    /// One GET with the two headers every authenticated Qobuz call carries.
+    pub fn get(&self, path: &str, params: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+        let body = self.get_raw(path, params)?;
         serde_json::from_str(&body).map_err(|e| format!("{path}: {e}: {}", truncate(&body, 300)))
     }
 
@@ -1592,6 +1606,82 @@ impl Api {
             &[("artist_id", artist_id), ("limit", &limit_s)],
         )?;
         Ok(radio_tracks_from(&v))
+    }
+
+    /// `/radio/album` — Qobuz's album radio station (wire shape identical to
+    /// `radio/artist`, verified live against Qobuz API 0.2).
+    #[allow(dead_code)]
+    pub fn radio_album(&self, album_id: &str) -> Result<Vec<RemoteTrack>, String> {
+        let v = self.get("radio/album", &[("album_id", album_id)])?;
+        Ok(radio_tracks_from(&v))
+    }
+
+    /// `/radio/track` — Qobuz's track radio station (wire shape identical to
+    /// `radio/artist`, verified live against Qobuz API 0.2).
+    #[allow(dead_code)]
+    pub fn radio_track(&self, track_id: &str) -> Result<Vec<RemoteTrack>, String> {
+        let v = self.get("radio/track", &[("track_id", track_id)])?;
+        Ok(radio_tracks_from(&v))
+    }
+
+    /// `/genre/list` — root genre taxonomy (`id -> localized name`) used to
+    /// resolve `genre.path[0]` into the real localized `parent_genre`.
+    #[allow(dead_code)]
+    pub fn genre_list(&self) -> Result<HashMap<u32, String>, String> {
+        let v = self.get("genre/list", &[])?;
+        Ok(parse_genre_list(&v))
+    }
+
+    /// `/label/get?label_id=…&extra=albums&limit=…` — label catalog size and
+    /// releases for niche-label discovery.
+    #[allow(dead_code)]
+    pub fn label_albums(
+        &self,
+        label_id: &str,
+        limit: usize,
+    ) -> Result<(RemoteLabel, Vec<RemoteAlbum>), String> {
+        let l = limit.to_string();
+        let v = self.get(
+            "label/get",
+            &[("label_id", label_id), ("extra", "albums"), ("limit", &l)],
+        )?;
+        Ok(parse_label_get(&v))
+    }
+
+    /// `/artist/getSimilarArtists?artist_id=…&limit=…` — Qobuz's similar
+    /// artists with direct Qobuz artist IDs and `albums_count`.
+    #[allow(dead_code)]
+    pub fn artist_similar(
+        &self,
+        artist_id: &str,
+        limit: usize,
+    ) -> Result<Vec<RemoteArtist>, String> {
+        let l = limit.to_string();
+        let v = self.get(
+            "artist/getSimilarArtists",
+            &[("artist_id", artist_id), ("limit", &l)],
+        )?;
+        Ok(parse_artist_similar(&v))
+    }
+
+    /// `/album/getFeatured?type=<shelf>&genre_id=<id>&limit=<n>` — genre-targeted
+    /// curated releases (`press-awards`, `qobuzissims`, `ideal-discography`,
+    /// `new-releases`).
+    #[allow(dead_code)]
+    pub fn album_featured(
+        &self,
+        featured_type: &str,
+        genre_id: Option<u32>,
+        limit: usize,
+    ) -> Result<Vec<RemoteAlbum>, String> {
+        let l = limit.to_string();
+        let g = genre_id.map(|id| id.to_string());
+        let mut params: Vec<(&str, &str)> = vec![("type", featured_type), ("limit", &l)];
+        if let Some(ref gs) = g {
+            params.push(("genre_id", gs.as_str()));
+        }
+        let v = self.get("album/getFeatured", &params)?;
+        Ok(parse_featured_albums(&v))
     }
 
     // The rest of the original client's surface. Kept so the endpoint set is
@@ -1768,19 +1858,22 @@ impl Api {
         )
     }
 
-    /// The account's saved tracks.
+    /// The account's saved tracks (single page).
+    #[allow(dead_code)]
     pub fn favorite_tracks(&self, limit: usize, offset: usize) -> Result<Vec<RemoteTrack>, String> {
         let v = self.favorites_raw("tracks", limit, offset)?;
         Ok(tracks_in(&v, "tracks"))
     }
 
-    /// The account's saved albums.
+    /// The account's saved albums (single page).
+    #[allow(dead_code)]
     pub fn favorite_albums(&self, limit: usize, offset: usize) -> Result<Vec<RemoteAlbum>, String> {
         let v = self.favorites_raw("albums", limit, offset)?;
         Ok(albums_in(&v, "albums"))
     }
 
-    /// The artists the account follows.
+    /// The artists the account follows (single page).
+    #[allow(dead_code)]
     pub fn favorite_artists(
         &self,
         limit: usize,
@@ -1788,6 +1881,87 @@ impl Api {
     ) -> Result<Vec<RemoteArtist>, String> {
         let v = self.favorites_raw("artists", limit, offset)?;
         Ok(artists_in(&v, "artists"))
+    }
+
+    /// All of the account's saved tracks, paginated across `FAVORITE_PAGE`
+    /// pages up to `MAX_FAVORITE_PAGES`.
+    pub fn favorite_tracks_all(&self) -> Result<Vec<RemoteTrack>, String> {
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut offset = 0usize;
+        for _ in 0..MAX_FAVORITE_PAGES {
+            let v = self.favorites_raw("tracks", FAVORITE_PAGE, offset)?;
+            let total = section_total(&v, "tracks");
+            let page = tracks_in(&v, "tracks");
+            let got = page.len();
+            if got == 0 {
+                break;
+            }
+            for t in page {
+                if t.id.is_empty() || seen.insert(t.id.clone()) {
+                    all.push(t);
+                }
+            }
+            offset += got;
+            if got < FAVORITE_PAGE || total.is_some_and(|tot| offset >= tot) {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// All of the account's saved albums, paginated across `FAVORITE_PAGE`
+    /// pages up to `MAX_FAVORITE_PAGES`.
+    pub fn favorite_albums_all(&self) -> Result<Vec<RemoteAlbum>, String> {
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut offset = 0usize;
+        for _ in 0..MAX_FAVORITE_PAGES {
+            let v = self.favorites_raw("albums", FAVORITE_PAGE, offset)?;
+            let total = section_total(&v, "albums");
+            let page = albums_in(&v, "albums");
+            let got = page.len();
+            if got == 0 {
+                break;
+            }
+            for a in page {
+                if a.id.is_empty() || seen.insert(a.id.clone()) {
+                    all.push(a);
+                }
+            }
+            offset += got;
+            if got < FAVORITE_PAGE || total.is_some_and(|tot| offset >= tot) {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// All of the artists the account follows, paginated across `FAVORITE_PAGE`
+    /// pages up to `MAX_FAVORITE_PAGES`.
+    pub fn favorite_artists_all(&self) -> Result<Vec<RemoteArtist>, String> {
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut offset = 0usize;
+        for _ in 0..MAX_FAVORITE_PAGES {
+            let v = self.favorites_raw("artists", FAVORITE_PAGE, offset)?;
+            let total = section_total(&v, "artists");
+            let page = artists_in(&v, "artists");
+            let got = page.len();
+            if got == 0 {
+                break;
+            }
+            for a in page {
+                if a.id.is_empty() || seen.insert(a.id.clone()) {
+                    all.push(a);
+                }
+            }
+            offset += got;
+            if got < FAVORITE_PAGE || total.is_some_and(|tot| offset >= tot) {
+                break;
+            }
+        }
+        Ok(all)
     }
 
     /// `playlist/getUserPlaylists` — the playlists the account owns or follows.
@@ -2111,7 +2285,156 @@ fn list_items<'a>(v: &'a serde_json::Value, key: &str) -> Vec<&'a serde_json::Va
         .unwrap_or_default()
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+fn section_total(v: &serde_json::Value, key: &str) -> Option<usize> {
+    v.get(key)
+        .and_then(|l| l.get("total"))
+        .and_then(|t| t.as_u64())
+        .map(|n| n as usize)
+}
+
+fn parse_u32_vec(v: Option<&serde_json::Value>) -> Vec<u32> {
+    v.and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    item.as_u64()
+                        .map(|n| n as u32)
+                        .or_else(|| item.as_str().and_then(|s| s.parse::<u32>().ok()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Extract an HTTP status code (e.g. `404`, `429`, `503`) from a `qobuz` error string.
+///
+/// Matches explicit HTTP status markers (`"HTTP <code>"` or `"status <code>"`)
+/// so URLs, port numbers (`:443`), query parameters (`album_id=404`), and
+/// transport timeouts are never misclassified as HTTP status codes.
+pub fn http_status_from_error(err: &str) -> Option<u16> {
+    let lower = err.to_ascii_lowercase();
+    for prefix in ["http ", "status ", "status code "] {
+        let mut search = lower.as_str();
+        while let Some(pos) = search.find(prefix) {
+            let after = &search[pos + prefix.len()..];
+            let digits: String = after
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if digits.len() == 3 {
+                if let Ok(code) = digits.parse::<u16>() {
+                    if (400..=599).contains(&code) {
+                        return Some(code);
+                    }
+                }
+            }
+            search = after;
+        }
+    }
+    None
+}
+
+/// True when a Qobuz error represents a confirmed 404 Not Found (suitable for
+/// negative caching).
+pub fn is_not_found_error(err: &str) -> bool {
+    http_status_from_error(err) == Some(404)
+}
+
+/// Label summary returned by `label/get`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RemoteLabel {
+    pub id: String,
+    pub name: String,
+    pub albums_count: u32,
+}
+
+/// Parse `/genre/list` into `genre_id -> localized genre name`.
+pub fn parse_genre_list(v: &serde_json::Value) -> HashMap<u32, String> {
+    let mut map = HashMap::new();
+    for g in list_items(v, "genres") {
+        let id = g
+            .get("id")
+            .and_then(|n| n.as_u64())
+            .or_else(|| g.get("id").and_then(|s| s.as_str()).and_then(|s| s.parse().ok()));
+        let name = as_string(g, "name");
+        if let (Some(id), Some(name)) = (id, name) {
+            if !name.trim().is_empty() {
+                map.insert(id as u32, name.trim().to_string());
+            }
+        }
+    }
+    map
+}
+
+/// Parse `/label/get?label_id=…&extra=albums` into label metadata + releases.
+pub fn parse_label_get(v: &serde_json::Value) -> (RemoteLabel, Vec<RemoteAlbum>) {
+    let label = RemoteLabel {
+        id: as_string(v, "id").unwrap_or_default(),
+        name: as_string(v, "name").unwrap_or_default(),
+        albums_count: v
+            .get("albums_count")
+            .and_then(|c| c.as_u64())
+            .or_else(|| {
+                v.get("albums")
+                    .and_then(|a| a.get("total"))
+                    .and_then(|c| c.as_u64())
+            })
+            .unwrap_or(0) as u32,
+    };
+    let mut albums = albums_in(v, "albums");
+    for al in &mut albums {
+        if al.label.is_empty() {
+            al.label = label.name.clone();
+        }
+        if al.label_id.is_empty() {
+            al.label_id = label.id.clone();
+        }
+        if al.label_albums_count == 0 {
+            al.label_albums_count = label.albums_count;
+        }
+    }
+    (label, albums)
+}
+
+/// Parse `/artist/getSimilarArtists` into similar artists.
+pub fn parse_artist_similar(v: &serde_json::Value) -> Vec<RemoteArtist> {
+    artists_in(v, "artists")
+}
+
+/// Parse `/artist/get?extra=albums` into the artist's releases.
+pub fn parse_artist_albums(v: &serde_json::Value) -> Vec<RemoteAlbum> {
+    let artist_id = as_string(v, "id").unwrap_or_default();
+    let artist_name = as_string(v, "name").unwrap_or_default();
+    let artist_albums_count = v
+        .get("albums_count")
+        .and_then(|c| c.as_u64())
+        .unwrap_or(0) as u32;
+    let mut albums = albums_in(v, "albums");
+    for al in &mut albums {
+        if al.artist_id.is_empty() {
+            al.artist_id = artist_id.clone();
+        }
+        if al.artist.is_empty() {
+            al.artist = artist_name.clone();
+        }
+        if al.artist_albums_count == 0 {
+            al.artist_albums_count = artist_albums_count;
+        }
+    }
+    albums
+}
+
+/// Parse `/album/getFeatured` into curated releases.
+pub fn parse_featured_albums(v: &serde_json::Value) -> Vec<RemoteAlbum> {
+    albums_from(v)
+}
+
+/// Parse a single album object (e.g. from `album/get`).
+pub fn parse_album_meta(v: &serde_json::Value) -> RemoteAlbum {
+    remote_album(v)
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RemoteTrack {
     pub id: String,
     pub title: String,
@@ -2148,9 +2471,26 @@ pub struct RemoteTrack {
     /// knew nothing of this field — still loads instead of being thrown away.
     #[serde(default)]
     pub album_product_type: String,
+    // ── Free in-payload Qobuz metadata (0 extra API calls) ───────────────────
+    #[serde(default)]
+    pub isrc: String,
+    #[serde(default)]
+    pub performers: String,
+    #[serde(default)]
+    pub composer: String,
+    #[serde(default)]
+    pub genre_id: u32,
+    #[serde(default)]
+    pub genre_path: Vec<u32>,
+    #[serde(default)]
+    pub label_id: String,
+    #[serde(default)]
+    pub label_albums_count: u32,
+    #[serde(default)]
+    pub artist_albums_count: u32,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RemoteAlbum {
     pub id: String,
     pub title: String,
@@ -2178,6 +2518,19 @@ pub struct RemoteAlbum {
     /// knew nothing of this field — still loads instead of being thrown away.
     #[serde(default)]
     pub product_type: String,
+    // ── Free in-payload Qobuz metadata (0 extra API calls) ───────────────────
+    #[serde(default)]
+    pub upc: String,
+    #[serde(default)]
+    pub genre_id: u32,
+    #[serde(default)]
+    pub genre_path: Vec<u32>,
+    #[serde(default)]
+    pub label_id: String,
+    #[serde(default)]
+    pub label_albums_count: u32,
+    #[serde(default)]
+    pub artist_albums_count: u32,
 }
 
 impl RemoteAlbum {
@@ -2222,7 +2575,7 @@ impl RemoteAlbum {
     }
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RemoteArtist {
     pub id: String,
     pub name: String,
@@ -2230,7 +2583,7 @@ pub struct RemoteArtist {
     pub cover: Option<String>,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RemotePlaylist {
     pub id: String,
     pub title: String,
@@ -2244,6 +2597,8 @@ pub struct RemotePlaylist {
 fn remote_track(t: &serde_json::Value) -> RemoteTrack {
     let album = t.get("album");
     let performer = t.get("performer").or_else(|| t.get("artist"));
+    let genre_obj = album.and_then(|a| a.get("genre")).or_else(|| t.get("genre"));
+    let label_obj = album.and_then(|a| a.get("label")).or_else(|| t.get("label"));
     RemoteTrack {
         id: as_string(t, "id").unwrap_or_default(),
         title: as_string(t, "title").unwrap_or_default(),
@@ -2257,13 +2612,10 @@ fn remote_track(t: &serde_json::Value) -> RemoteTrack {
             .and_then(|a| as_string(a, "title"))
             .unwrap_or_default(),
         album_id: album.and_then(|a| as_string(a, "id")).unwrap_or_default(),
-        genre: album
-            .and_then(|a| a.get("genre"))
+        genre: genre_obj
             .and_then(|g| as_string(g, "name"))
-            .or_else(|| t.get("genre").and_then(|g| as_string(g, "name")))
             .unwrap_or_default(),
-        label: album
-            .and_then(|a| a.get("label"))
+        label: label_obj
             .and_then(|l| as_string(l, "name"))
             .unwrap_or_default(),
         year: album
@@ -2295,6 +2647,35 @@ fn remote_track(t: &serde_json::Value) -> RemoteTrack {
         album_product_type: album
             .and_then(|a| as_string(a, "product_type"))
             .unwrap_or_default(),
+        isrc: as_string(t, "isrc").unwrap_or_default(),
+        performers: as_string(t, "performers").unwrap_or_default(),
+        composer: t
+            .get("composer")
+            .and_then(|c| as_string(c, "name"))
+            .or_else(|| as_string(t, "composer"))
+            .unwrap_or_default(),
+        genre_id: genre_obj
+            .and_then(|g| g.get("id"))
+            .and_then(|n| n.as_u64())
+            .unwrap_or(0) as u32,
+        genre_path: parse_u32_vec(genre_obj.and_then(|g| g.get("path"))),
+        label_id: label_obj
+            .and_then(|l| as_string(l, "id"))
+            .unwrap_or_default(),
+        label_albums_count: label_obj
+            .and_then(|l| l.get("albums_count"))
+            .and_then(|n| n.as_u64())
+            .unwrap_or(0) as u32,
+        artist_albums_count: album
+            .and_then(|a| a.get("artist"))
+            .and_then(|ar| ar.get("albums_count"))
+            .and_then(|n| n.as_u64())
+            .or_else(|| {
+                performer
+                    .and_then(|p| p.get("albums_count"))
+                    .and_then(|n| n.as_u64())
+            })
+            .unwrap_or(0) as u32,
     }
 }
 
@@ -2305,6 +2686,8 @@ fn remote_album(a: &serde_json::Value) -> RemoteAlbum {
     let artist = a
         .get("artist")
         .or_else(|| a.get("artists").and_then(|x| x.get(0)));
+    let genre_obj = a.get("genre");
+    let label_obj = a.get("label");
     RemoteAlbum {
         id: as_string(a, "id").unwrap_or_default(),
         title: as_string(a, "title").unwrap_or_default(),
@@ -2312,12 +2695,10 @@ fn remote_album(a: &serde_json::Value) -> RemoteAlbum {
             .and_then(|x| as_string(x, "name"))
             .unwrap_or_default(),
         artist_id: artist.and_then(|x| as_string(x, "id")).unwrap_or_default(),
-        genre: a
-            .get("genre")
+        genre: genre_obj
             .and_then(|g| as_string(g, "name"))
             .unwrap_or_default(),
-        label: a
-            .get("label")
+        label: label_obj
             .and_then(|l| as_string(l, "name"))
             .unwrap_or_default(),
         year: as_string(a, "release_date_original")
@@ -2341,6 +2722,23 @@ fn remote_album(a: &serde_json::Value) -> RemoteAlbum {
         // `album/get` and `album/suggest` — never by `favorite/getUserFavorites`,
         // so the account's own saved albums come back with this empty.
         product_type: as_string(a, "product_type").unwrap_or_default(),
+        upc: as_string(a, "upc").unwrap_or_default(),
+        genre_id: genre_obj
+            .and_then(|g| g.get("id"))
+            .and_then(|n| n.as_u64())
+            .unwrap_or(0) as u32,
+        genre_path: parse_u32_vec(genre_obj.and_then(|g| g.get("path"))),
+        label_id: label_obj
+            .and_then(|l| as_string(l, "id"))
+            .unwrap_or_default(),
+        label_albums_count: label_obj
+            .and_then(|l| l.get("albums_count"))
+            .and_then(|n| n.as_u64())
+            .unwrap_or(0) as u32,
+        artist_albums_count: artist
+            .and_then(|x| x.get("albums_count"))
+            .and_then(|n| n.as_u64())
+            .unwrap_or(0) as u32,
     }
 }
 
@@ -2499,6 +2897,21 @@ pub fn album_tracks_from_reply(v: &serde_json::Value) -> Vec<RemoteTrack> {
         if t.album_product_type.is_empty() {
             t.album_product_type = album.product_type.clone();
         }
+        if t.genre_id == 0 {
+            t.genre_id = album.genre_id;
+        }
+        if t.genre_path.is_empty() {
+            t.genre_path = album.genre_path.clone();
+        }
+        if t.label_id.is_empty() {
+            t.label_id = album.label_id.clone();
+        }
+        if t.label_albums_count == 0 {
+            t.label_albums_count = album.label_albums_count;
+        }
+        if t.artist_albums_count == 0 {
+            t.artist_albums_count = album.artist_albums_count;
+        }
     }
     tracks
 }
@@ -2568,7 +2981,22 @@ pub fn radio_tracks_from(v: &serde_json::Value) -> Vec<RemoteTrack> {
             }
         }
         if t.get("streamable").is_none() {
-            r.streamable = true;
+            r.streamable = t
+                .get("rights")
+                .and_then(|x| x.get("streamable"))
+                .and_then(|b| b.as_bool())
+                .unwrap_or(true);
+        }
+        if !r.hires {
+            r.hires = t
+                .get("rights")
+                .and_then(|x| x.get("hires_streamable"))
+                .and_then(|b| b.as_bool())
+                .unwrap_or(false)
+                || t.get("audio_info")
+                    .and_then(|a| a.get("maximum_bit_depth"))
+                    .and_then(|n| n.as_u64())
+                    .is_some_and(|bits| bits >= 24);
         }
         if r.cover.is_none() {
             r.cover = station_cover.clone();
@@ -2936,18 +3364,38 @@ impl QobuzLibrary {
     /// Read the whole library. Every call is best-effort: a section that fails
     /// is recorded in `notes` and the rest still loads. Runs on a worker
     /// thread, never while a screen is drawn.
+    #[allow(dead_code)]
     pub fn load(api: &Api) -> QobuzLibrary {
+        Self::load_inner(api, None, 0)
+    }
+
+    /// Read the whole library, paginating all favorites (tracks, albums,
+    /// artists) and caching `playlist/get` by `(playlist_id, tracks_count)` in
+    /// `cache` so unchanged playlists cost 0 live calls.
+    pub fn load_with_cache(
+        api: &Api,
+        cache: &crate::search_cache::ApiCache,
+        now_s: u64,
+    ) -> QobuzLibrary {
+        Self::load_inner(api, Some(cache), now_s)
+    }
+
+    fn load_inner(
+        api: &Api,
+        cache: Option<&crate::search_cache::ApiCache>,
+        now_s: u64,
+    ) -> QobuzLibrary {
         let mut lib = QobuzLibrary::default();
         if !api.is_authenticated() {
             lib.notes.push("no Qobuz account is signed in".to_string());
             return lib;
         }
-        // The four reads do not depend on each other, so they run at once:
-        // four sequential round-trips were the bulk of the wait on a slow link.
+        // The four reads do not depend on each other, so they run at once,
+        // each paginating through all favorite pages.
         let (tracks, albums, artists, playlists) = std::thread::scope(|s| {
-            let t = s.spawn(|| api.favorite_tracks(FAVORITE_PAGE, 0));
-            let a = s.spawn(|| api.favorite_albums(FAVORITE_PAGE, 0));
-            let ar = s.spawn(|| api.favorite_artists(FAVORITE_PAGE, 0));
+            let t = s.spawn(|| api.favorite_tracks_all());
+            let a = s.spawn(|| api.favorite_albums_all());
+            let ar = s.spawn(|| api.favorite_artists_all());
             let p = s.spawn(|| api.user_playlists(50, 0));
             (
                 t.join()
@@ -2987,10 +3435,6 @@ impl QobuzLibrary {
                 .notes
                 .push(format!("playlist/getUserPlaylists — {}", brief(&e))),
         }
-        // A saved sign-in Qobuz no longer accepts answers every section with a
-        // 401. Three lines of Qobuz's own words saying so are not a thing to
-        // read: say the one thing the person can act on, once. The per-section
-        // notes above stay, so a screen can still say which call failed.
         if lib.notes.iter().any(|n| auth_refused(n)) {
             lib.notes.push(
                 "Qobuz would not accept this saved sign-in — sign in again from the \
@@ -2998,27 +3442,87 @@ impl QobuzLibrary {
                     .to_string(),
             );
         }
-        // Each expanded playlist is its own call too; they are independent.
-        let wanted: Vec<&RemotePlaylist> = lib.playlists.iter().take(PLAYLISTS_EXPANDED).collect();
-        let expanded: Vec<(String, Result<Vec<RemoteTrack>, String>)> = std::thread::scope(|s| {
-            let handles: Vec<_> = wanted
-                .iter()
-                .map(|p| {
-                    let id = p.id.clone();
-                    s.spawn(move || {
-                        let result = api.playlist_tracks(&id, PLAYLIST_PAGE, 0);
-                        (id, result)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or_else(|_| (String::new(), Err("worker stopped".to_string())))
-                })
-                .collect()
-        });
+        // Expand playlists: when a cache is supplied, key by `{id}#{tracks_count}`
+        // so unchanged playlists cost 0 live calls and we can expand up to
+        // PLAYLISTS_EXPANDED_CACHED non-empty playlists.
+        let max_expand = if cache.is_some() {
+            PLAYLISTS_EXPANDED_CACHED
+        } else {
+            PLAYLISTS_EXPANDED
+        };
+        let wanted: Vec<&RemotePlaylist> = lib
+            .playlists
+            .iter()
+            .filter(|p| p.tracks_count > 0)
+            .take(max_expand)
+            .collect();
+        let mut expanded: Vec<(String, Result<Vec<RemoteTrack>, String>)> =
+            Vec::with_capacity(wanted.len());
+        // Process in batches of <= 3 to respect Qobuz concurrency politeness.
+        for batch in wanted.chunks(3) {
+            let chunk_res: Vec<(String, Result<Vec<RemoteTrack>, String>)> =
+                std::thread::scope(|s| {
+                    let handles: Vec<_> = batch
+                        .iter()
+                        .map(|p| {
+                            let id = p.id.clone();
+                            let count = p.tracks_count;
+                            s.spawn(move || {
+                                let result = if let Some(c) = cache {
+                                    let ckey = format!("{id}#{count}");
+                                    let lim = PLAYLIST_PAGE.to_string();
+                                    match c.get_or_fetch(
+                                        resonance_search::CacheTiers::QOBUZ_PLAYLIST,
+                                        &ckey,
+                                        now_s,
+                                        || match api.get_raw(
+                                            "playlist/get",
+                                            &[
+                                                ("playlist_id", &id),
+                                                ("extra", "tracks"),
+                                                ("limit", &lim),
+                                                ("offset", "0"),
+                                            ],
+                                        ) {
+                                            Ok(body) => Ok(Some(body)),
+                                            Err(e) if is_not_found_error(&e) => Ok(None),
+                                            Err(e) => Err(e),
+                                        },
+                                    ) {
+                                        Ok(res) => match res.lookup {
+                                            crate::search_cache::CacheLookup::Hit(body) => {
+                                                serde_json::from_str::<serde_json::Value>(&body)
+                                                    .map(|v| tracks_in(&v, "tracks"))
+                                                    .map_err(|e| format!("playlist/get {id}: {e}"))
+                                            }
+                                            crate::search_cache::CacheLookup::Miss
+                                            | crate::search_cache::CacheLookup::Absent => {
+                                                Ok(Vec::new())
+                                            }
+                                        },
+                                        Err(e) => Err(e),
+                                    }
+                                } else {
+                                    api.playlist_tracks(&id, PLAYLIST_PAGE, 0)
+                                };
+                                (id, result)
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| {
+                            h.join().unwrap_or_else(|_| {
+                                (String::new(), Err("worker stopped".to_string()))
+                            })
+                        })
+                        .collect()
+                });
+            expanded.extend(chunk_res);
+        }
+        if let Some(c) = cache {
+            c.flush();
+        }
         for (id, result) in expanded {
             match result {
                 Ok(t) if !t.is_empty() => lib.playlist_tracks.push((id, t)),

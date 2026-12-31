@@ -1,0 +1,260 @@
+{
+  "algorithm": "radio-track",
+  "type": "radio-track",
+  "title": "A Tune for Us",
+  "images": {
+    "small": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_230.jpg",
+    "large": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_600.jpg"
+  },
+  "duration": 8415,
+  "track_count": 29,
+  "tracks": {
+    "limit": 29,
+    "items": [
+      {
+        "id": 318712270,
+        "title": "A Tune for Us",
+        "version": null,
+        "work": null,
+        "isrc": "GBEXH2401980",
+        "duration": 353,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 1
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 902548,
+            "name": "Djrum",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 1688541,
+          "name": "Felix Manuel"
+        },
+        "album": {
+          "id": "i652ck8sys9gc",
+          "title": "Under Tangled Silence",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_600.jpg"
+          },
+          "label": {
+            "id": 6660130,
+            "name": "Houndstooth"
+          },
+          "genre": {
+            "id": 13,
+            "name": "Elektronische muziek",
+            "path": [
+              10,
+              11,
+              13
+            ]
+          }
+        },
+        "copyright": "2025 Houndstooth"
+      },
+      {
+        "id": 89521583,
+        "title": "Secret Snake",
+        "version": null,
+        "work": null,
+        "isrc": "USYBL1801458",
+        "duration": 358,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 9
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 691762,
+            "name": "Objekt",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": null,
+        "album": {
+          "id": "v1uokhh7cxxrc",
+          "title": "Cocoon Crush",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/rc/xx/v1uokhh7cxxrc_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/rc/xx/v1uokhh7cxxrc_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/rc/xx/v1uokhh7cxxrc_600.jpg"
+          },
+          "label": {
+            "id": 813354,
+            "name": "PAN"
+          },
+          "genre": {
+            "id": 64,
+            "name": "Electronic",
+            "path": [
+              64
+            ]
+          }
+        },
+        "copyright": "2018 PAN 2018 PAN"
+      },
+      {
+        "id": 116611165,
+        "title": "The River",
+        "version": "Reprise",
+        "work": null,
+        "isrc": "DEAS91300123",
+        "duration": 143,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 4
+        },
+        "audio_info": {
+          "maximum_bit_depth": 16,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": false,
+          "hires_purchasable": false
+        },
+        "artists": [
+          {
+            "id": 203406,
+            "name": "Kangding Ray",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 1064464,
+          "name": "David Letellier"
+        },
+        "album": {
+          "id": "yzf8ipjb79d2b",
+          "title": "Solens Arc",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/2b/9d/yzf8ipjb79d2b_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/2b/9d/yzf8ipjb79d2b_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/2b/9d/yzf8ipjb79d2b_600.jpg"
+          },
+          "label": {
+            "id": 317904,
+            "name": "ARA"
+          },
+          "genre": {
+            "id": 64,
+            "name": "Electronic",
+            "path": [
+              64
+            ]
+          }
+        },
+        "copyright": "2014 ara 2014 ara"
+      },
+      {
+        "id": 58566095,
+        "title": "Them Is Us",
+        "version": null,
+        "work": null,
+        "isrc": "GBWZD1810913",
+        "duration": 346,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 1
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 96
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 746897,
+            "name": "Rival Consoles",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 2108168,
+          "name": "Ryan Lee West"
+        },
+        "album": {
+          "id": "b26ulcq3o46mb",
+          "title": "Them Is Us",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/mb/46/b26ulcq3o46mb_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/mb/46/b26ulcq3o46mb_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/mb/46/b26ulcq3o46mb_600.jpg"
+          },
+          "label": {
+            "id": 275031,
+            "name": "Erased Tapes"
+          },
+          "genre": {
+            "id": 65,
+            "name": "Ambient",
+            "path": [
+              64,
+              65
+            ]
+          }
+        },
+        "copyright": "2018 Erased Tapes Records Ltd."
+      }
+    ]
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "genres": {
+    "limit": 25,
+    "offset": 0,
+    "total": 12,
+    "items": [
+      {
+        "id": 112,
+        "color": "#5eabc1",
+        "name": "Pop/Rock",
+        "path": [
+          112
+        ],
+        "slug": "pop-rock"
+      },
+      {
+        "id": 80,
+        "color": "#5eabc1",
+        "name": "Jazz",
+        "path": [
+          80
+        ],
+        "slug": "jazz"
+      },
+      {
+        "id": 10,
+        "color": "#5eabc1",
+        "name": "Klassiek",
+        "path": [
+          10
+        ],
+        "slug": "classique"
+      },
+      {
+        "id": 64,
+        "color": "#5eabc1",
+        "name": "Electronic",
+        "path": [
+          64
+        ],
+        "slug": "electro"
+      },
+      {
+        "id": 127,
+        "color": "#5eabc1",
+        "name": "Soul/Funk/R&B",
+        "path": [
+          127
+        ],
+        "slug": "soul-funk-rap"
+      },
+      {
+        "id": 116,
+        "color": "#5eabc1",
+        "name": "Metal",
+        "path": [
+          116
+        ],
+        "slug": "metal"
+      },
+      {
+        "id": 133,
+        "color": "#5eabc1",
+        "name": "Hip-Hop/Rap",
+        "path": [
+          133
+        ],
+        "slug": "rap-hip-hop"
+      },
+      {
+        "id": 2,
+        "color": "#5eabc1",
+        "name": "Blues/country/folk",
+        "path": [
+          2
+        ],
+        "slug": "blues-country-folk"
+      },
+      {
+        "id": 91,
+        "color": "#5eabc1",
+        "name": "Soundtracks",
+        "path": [
+          91
+        ],
+        "slug": "musique-de-films"
+      },
+      {
+        "id": 94,
+        "color": "#5eabc1",
+        "name": "Wereldmuziek",
+        "path": [
+          94
+        ],
+        "slug": "musiques-du-monde"
+      },
+      {
+        "id": 123,
+        "color": "#5eabc1",
+        "name": "Reggae",
+        "path": [
+          123
+        ],
+        "slug": "reggae"
+      },
+      {
+        "id": 167,
+        "color": "#5eabc1",
+        "name": "Kinderen",
+        "path": [
+          167
+        ],
+        "slug": "enfants"
+      }
+    ]
+  }
+}

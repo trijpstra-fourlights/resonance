@@ -8221,3 +8221,72 @@ under group `recommendations`.
   * Desktop `variety_seed` uses `plays::local_day` (aligned with `local_hour`);
     Android `Taste.kt:buildEngineCatalog` now forwards all noted 0-track albums
     into `FfiCatalogData.albums`.
+
+## 75. Shared Politeness Layer, Atomic Tiered `ApiCache` & `QobuzTasteProvider` (Phase 2)
+
+Every number introduced in this section is this rebuild's own design choice
+(`estimated` in `mechanics.json`): the original Qobuz app is a client of its own
+server and carries no multi-host politeness layer, negative-caching disk tier,
+or pluggable discovery provider contract.
+
+* **Shared pure politeness state machines (`search/src/politeness.rs`, exposed via `taste-ffi`)**:
+  * `HostRateLimiter` enforces per-host max concurrency, minimum inter-request
+    spacing, `Retry-After` / `X-RateLimit-Remaining` / `X-RateLimit-Reset-In`
+    headers, exponential backoff, and an integrated `CircuitBreaker`:
+    * `HostKind::QobuzDiscovery`: `QOBUZ_DISCOVERY_MAX_CONCURRENCY = 3`,
+      `QOBUZ_DISCOVERY_MIN_INTERVAL_MS = 200`, `QOBUZ_REFRESH_MISS_BUDGET = 20`.
+    * `HostKind::ListenBrainz`: `LISTENBRAINZ_MAX_CONCURRENCY = 1`,
+      `LISTENBRAINZ_MIN_INTERVAL_MS = 1000`.
+    * `HostKind::MusicBrainz`: `MUSICBRAINZ_MAX_CONCURRENCY = 1`,
+      `MUSICBRAINZ_MIN_INTERVAL_MS = 1150`.
+  * `CircuitBreaker` trips immediately on HTTP `429`
+    (`CIRCUIT_BREAKER_RATE_LIMIT_OPEN_MS = 600_000` / 10 min) or `503`
+    (`CIRCUIT_BREAKER_OPEN_MS = 300_000` / 5 min), or after
+    `CIRCUIT_BREAKER_FAILURE_THRESHOLD = 3` consecutive `5xx`/network errors,
+    probing via `HalfOpen` once the cooldown expires and clamping server-supplied
+    waits at `MAX_RETRY_AFTER_MS = 3_600_000` (1 hour).
+  * `PullBudget` bounds live cache misses per discovery refresh (`20` for Qobuz
+    discovery); cache hits never consume budget or rate-limiter slots.
+  * `CacheTiers` defines positive TTL, negative-cache TTL, and max-entry cap per
+    namespace (`mb/isrc|barcode|lb/lookup`: 90d/30d/5000; `qobuz/genre_list`:
+    30d/1d/1; `qobuz/album`: 30d/7d/3000; `mb/artist|lb/meta_*`: 30d/30d/5000;
+    `qobuz/resolve`: 30d/14d/2000; `qobuz/label|similar_artists|lb/sim_*`:
+    14d/14d/2000; `qobuz/album_suggest|artist`: 7d/7d/1000;
+    `qobuz/radio_*|featured|search`: 24h/6h/500; `qobuz/playlist`: 30d/1d/200).
+  * `cache_filename_hex` computes FIPS 180-4 SHA-256 truncated to 128 bits (32
+    lowercase hex chars), shared identically across Desktop and Android.
+* **Thread-safe atomic `ApiCache` (`src/search_cache.rs` & `SearchCache.kt`)**:
+  * Stored under `~/.cache/resonance/api-cache/` (Desktop) and
+    `context.cacheDir/api-cache/` (Android), wiped by "Clear all cached data".
+  * Per-namespace lock, single-flight in-flight coalescing, atomic `.tmp` ->
+    rename writes, first-class negative caching (`Miss` on HTTP 404), and
+    lazy/debounced index flushes (`INDEX_FLUSH_DEBOUNCE_S = 5`,
+    `INDEX_FLUSH_DIRTY_OPS = 16`) that **never** rewrite `index.json` on read hits.
+* **Pluggable `TasteProvider` & `QobuzTasteProvider` (`src/providers/`, `providers/`)**:
+  * Full paginated `favorite/getUserFavorites` (tracks, albums, artists; up to
+    `MAX_FAVORITE_PAGES = 30` × 150) and count-keyed cached `playlist/get`
+    (`{playlist_id}#{tracks_count}`, up to `PLAYLISTS_EXPANDED_CACHED = 25`).
+  * Extracts all free in-payload metadata (`label.id`, `label.albums_count`,
+    `genre.id`, `genre.path`, `isrc`, `upc`, `performers`, `composer`,
+    `artist.albums_count`) and parses `performers` + `composer` locally into
+    `CreditLink`s.
+  * Routes `genre/list` (live wire capture verified 12 localized root genres;
+    `genre.path[0]` maps directly to localized `parent_genre`), `label/get`
+    (`NICHE_LABELS_PER_PULL = 2`, `LABEL_ALBUMS_LIMIT = 30`),
+    `artist/getSimilarArtists` (`SIMILAR_SEEDS_PER_PULL = 2`,
+    `SIMILAR_ARTISTS_LIMIT = 20`, expanding `SIMILAR_ARTISTS_EXPANDED = 2`
+    unowned artists), score-before-expand `album/suggest`
+    (`SUGGEST_SEEDS_PER_PULL = 8`, expanding only `SCORE_BEFORE_EXPAND_TOP_K =
+    10` top diverse releases via shared `qobuz/album` cache), genre-targeted
+    `album/getFeatured` (`FEATURED_SHELF_LIMIT = 15`), `radio/album`,
+    `radio/track`, and filtered `radio/artist` (`RADIO_ARTIST_SELF_TRACK_CAP = 2`
+    self-tracks per reply) through `ApiCache` + `HostRateLimiter` + `PullBudget`.
+  * Android `Catalog.noteAlbum` carries full artist/genre/parent_genre/label/year/
+    label_albums_count metadata for unexpanded saved & candidate albums into
+    `Taste.kt` (`FfiCatalogData`, `LibrarySignals`, `SignalContribution`).
+  * Persists the aging candidate pool + provider signals atomically to
+    `~/.cache/resonance/candidates-<user>.json` (Desktop: `3500` tracks / `600`
+    albums) and `context.cacheDir/candidates-<user>.json` (Android: `3000`
+    tracks / `500` albums, migrated out of `SharedPreferences`), evicting
+    unplayed entries past `CANDIDATE_MAX_AGE_S = 30 days` or
+    `CANDIDATE_MAX_UNPLAYED_SHOWS = 5`.

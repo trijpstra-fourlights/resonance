@@ -804,10 +804,16 @@ pub struct ResonanceApp {
     /// The live search on a worker thread, tagged with its query.
     remote_rx:
         Option<std::sync::mpsc::Receiver<(String, Result<(qobuz::SearchResults, String), String>)>>,
-    /// Replies kept across runs: search, `album/get`, `artist/get`.
+    /// Replies kept across runs: search, `album/get`, `artist/get`, and the
+    /// multi-namespace tiered discovery cache under `<cache>/api-cache/`.
     pub search_disk: crate::search_cache::DiskCache,
     pub album_disk: crate::search_cache::DiskCache,
     pub artist_disk: crate::search_cache::DiskCache,
+    pub api_cache: crate::search_cache::ApiCache,
+    qobuz_limiter: std::sync::Arc<std::sync::Mutex<resonance_search::HostRateLimiter>>,
+    /// Persistent aging pool of upstream tracks, unexpanded candidate albums,
+    /// localized genre-parent map, and per-provider signals.
+    pub candidate_pool: crate::providers::CandidatePool,
     /// The back stack: Search → Album → Artist → Back → Album → Back → Search.
     pub nav: Vec<NavEntry>,
     /// An album or artist the catalogue does not hold, opened from a result.
@@ -883,9 +889,9 @@ pub struct ResonanceApp {
     pub library_status: String,
     /// The worker reading the library, so a screen never blocks on the network.
     lib_rx: Option<std::sync::mpsc::Receiver<qobuz::QobuzLibrary>>,
-    /// The worker pulling *upstream* Qobuz candidates (`album/suggest`), so the
-    /// suggestion list is not confined to what the library already holds.
-    upstream_rx: Option<std::sync::mpsc::Receiver<(Vec<qobuz::RemoteTrack>, Vec<String>)>>,
+    /// The worker pulling *upstream* Qobuz candidates via `QobuzTasteProvider`,
+    /// so the suggestion list is not confined to what the library already holds.
+    upstream_rx: Option<std::sync::mpsc::Receiver<crate::providers::ProviderOutput>>,
     /// The one line a screen shows about the last upstream fetch.
     pub upstream_status: String,
     /// When the last outside-candidates pull was made, so the same pull is not
@@ -1028,6 +1034,20 @@ impl ResonanceApp {
         // records seed the profile) and the person plays something.
         let history: Vec<PlayEvent> = Vec::new();
 
+        let api_cache = crate::search_cache::ApiCache::default_app();
+        let search_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_SEARCH,
+        );
+        let album_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ALBUM,
+        );
+        let artist_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ARTIST,
+        );
+
         let mut app = ResonanceApp {
             cat,
             index,
@@ -1082,9 +1102,16 @@ impl ResonanceApp {
                 MIN_REMOTE_QUERY,
             ),
             remote_rx: None,
-            search_disk: crate::search_cache::DiskCache::search(),
-            album_disk: crate::search_cache::DiskCache::entity("album"),
-            artist_disk: crate::search_cache::DiskCache::entity("artist"),
+            search_disk,
+            album_disk,
+            artist_disk,
+            api_cache,
+            qobuz_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::QobuzDiscovery,
+                ),
+            )),
+            candidate_pool: crate::providers::CandidatePool::default(),
             nav: Vec::new(),
             remote_album_page: None,
             remote_artist_page: None,
@@ -1144,10 +1171,17 @@ impl ResonanceApp {
             scene_started: std::time::Instant::now(),
         };
 
-        // Draw last time's library immediately, then ask Qobuz again in the
-        // background. Without this the window opens on an empty Discover for
-        // the several seconds the four library calls take.
+        // Draw last time's library (and persistent candidate pool) immediately,
+        // then ask Qobuz again in the background. Without this the window opens
+        // on an empty Discover for the several seconds the library calls take.
         if let Some(uid) = app.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+            let now_s = crate::plays::now_unix();
+            if let Some(pool) = crate::providers::CandidatePool::load(&uid, now_s) {
+                app.upstream_rows = pool.remote_tracks();
+                app.candidate_pool = pool;
+            } else {
+                app.candidate_pool = crate::providers::CandidatePool::new(&uid);
+            }
             if let Some((lib, saved_at)) = qobuz::load_library_cache(&uid) {
                 app.apply_library(lib);
                 app.start_library_load();
@@ -1191,11 +1225,39 @@ impl ResonanceApp {
         app
     }
 
-    /// The taste profile for the hour it is now: a play started near this
-    /// hour of the day weighs more than one started twelve hours away
-    /// (`resonance_taste::time_of_day_factor`, `TIME_OF_DAY_WEIGHT`).
+    /// The taste profile for the hour it is now, incorporating `LibrarySignals`
+    /// (unexpanded saved albums, followed artists, playlist membership counts)
+    /// and provider signals so 100% of the saved library shapes the profile.
     pub fn profile(&self) -> TasteProfile {
-        TasteProfile::build_for(&self.cat, &self.history, self.now_hour)
+        let lib_signals = self.cat.library_signals(&self.library);
+        TasteProfile::build_with_signals(
+            &self.cat,
+            &self.history,
+            self.now_hour,
+            &lib_signals,
+            &self.rec.signals,
+        )
+    }
+
+    /// Bind all provider signals (free library metadata + cached provider
+    /// discovery signals) onto `self.rec`.
+    fn sync_recommender_signals(&mut self) {
+        let mut store = resonance_taste::SignalStore::new();
+        for (provider, contrib) in self
+            .candidate_pool
+            .signal_contributions(&self.library, &self.cat)
+        {
+            store.set_provider(provider, contrib);
+        }
+        let rec = std::mem::replace(
+            &mut self.rec,
+            Recommender::with_settings(
+                &self.cat,
+                self.settings.tuning,
+                crate::rating_prefs::rating_settings(),
+            ),
+        );
+        self.rec = rec.with_signals(store);
     }
 
     /// Look at the clock — at most once a minute, from `update` — and re-rank
@@ -2866,7 +2928,36 @@ impl ResonanceApp {
     }
 
     /// Open a catalogue album, saving where the person was.
+    /// When the release is unexpanded (0 loaded tracks) and has a Qobuz id
+    /// while signed in, lazily fetches its tracks via `album/get` (through the
+    /// shared 30d `qobuz/album` cache) so score-before-expand candidates open
+    /// playable on click.
     pub fn open_album_page(&mut self, album: usize) {
+        if self.qobuz.is_some() {
+            if let Some(al) = self.cat.albums.get(album) {
+                if al.track_ids.is_empty() && !al.qobuz_id.is_empty() {
+                    let qid = al.qobuz_id.clone();
+                    let title = al.title.clone();
+                    let artist = self.cat.artist_name(al.artist_id).to_string();
+                    let cover = al.cover.clone();
+                    self.push_nav();
+                    self.open_album = None;
+                    self.open_artist = None;
+                    self.remote_album_page = Some(RemoteAlbumPage {
+                        qobuz_id: qid.clone(),
+                        title,
+                        artist,
+                        cover,
+                        loading: true,
+                        error: String::new(),
+                    });
+                    self.remote_artist_page = None;
+                    self.view = View::Discover;
+                    self.start_album_fetch(&qid);
+                    return;
+                }
+            }
+        }
         self.push_nav();
         self.open_album = Some(album);
         self.open_artist = None;
@@ -2945,7 +3036,12 @@ impl ResonanceApp {
         if !q.is_empty() {
             self.remember_search(&q, "query", "", "open", 0);
         }
-        if let Some(i) = self.cat.albums.iter().position(|a| a.qobuz_id == qid) {
+        if let Some(i) = self
+            .cat
+            .albums
+            .iter()
+            .position(|a| a.qobuz_id == qid && !a.track_ids.is_empty())
+        {
             self.open_album_page(i);
             return;
         }
@@ -3235,6 +3331,14 @@ impl ResonanceApp {
         self.search_disk.clear();
         self.album_disk.clear();
         self.artist_disk.clear();
+        self.api_cache.clear_all();
+        self.upstream_rows.clear();
+        let uid = self
+            .qobuz
+            .as_ref()
+            .and_then(|s| s.user_id.clone())
+            .unwrap_or_default();
+        self.candidate_pool = crate::providers::CandidatePool::new(uid);
         self.search_throttle.forget();
         self.storage_status = format!(
             "All cached data cleared — {files} file(s) removed, {} freed. The covers, the saved library copy and the played songs are gone; the Qobuz sign-in is kept, and the last library is still in memory until the next Refresh.",
@@ -4828,10 +4932,12 @@ impl ResonanceApp {
         self.lib_state = LibState::Loading;
         self.library_status = "reading your Qobuz library…".to_string();
         let api = self.api();
+        let cache = self.api_cache.clone();
+        let now_s = crate::plays::now_unix();
         let (tx, rx) = std::sync::mpsc::channel();
         self.lib_rx = Some(rx);
         std::thread::spawn(move || {
-            let lib = qobuz::QobuzLibrary::load(&api);
+            let lib = qobuz::QobuzLibrary::load_with_cache(&api, &cache, now_s);
             let _ = tx.send(lib);
         });
     }
@@ -4920,12 +5026,25 @@ impl ResonanceApp {
         // saved, so the restore below reads it back).
         self.end_listen();
         self.library = lib;
-        self.cat = Catalog::from_qobuz(&self.library);
-        // The upstream records this session already pulled go back in before
-        // anything is ranked or restored (see `upstream_rows`), so a re-read
+        self.cat = Catalog::from_qobuz_with_genres(
+            &self.library,
+            &self.candidate_pool.genre_parents,
+        );
+        // The upstream records this session or persistent candidate pool already
+        // pulled go back in before anything is ranked or restored, so a re-read
         // library neither loses them nor drops the plays made of them.
         if !self.upstream_rows.is_empty() {
-            self.cat.add_upstream_tracks(&self.upstream_rows);
+            self.cat.add_upstream_tracks_with_genres(
+                &self.upstream_rows,
+                &self.candidate_pool.genre_parents,
+            );
+        }
+        let pooled_albums = self.candidate_pool.remote_albums();
+        if !pooled_albums.is_empty() {
+            self.cat.add_upstream_albums_with_genres(
+                &pooled_albums,
+                &self.candidate_pool.genre_parents,
+            );
         }
         self.rebuild_index();
         self.rec = Recommender::with_settings(
@@ -4933,6 +5052,7 @@ impl ResonanceApp {
             self.settings.tuning,
             crate::rating_prefs::rating_settings(),
         );
+        self.sync_recommender_signals();
         // Nothing already queued or played survives: those ids belong to the
         // previous catalogue.
         self.favourites.clear();
@@ -5015,82 +5135,43 @@ impl ResonanceApp {
         // leaning on recent plays and on plays made around this hour, so each
         // pull reaches other music instead of the same twenty newest records.
         let pull_seed = if self.variety_salt == 0 { 0 } else { fresh_salt() };
-        let order = resonance_taste::upstream_seed_order(&self.history, self.now_hour, pull_seed);
-        let (seeds, artists) = resonance_taste::radio_seed_plan(
-            &self.upstream_seeds(&order),
-            &self.upstream_artist_seeds(&order),
+        let profile = self.profile();
+        let seeds = crate::providers::qobuz::build_seed_snapshot(
+            &self.library,
+            &self.cat,
+            &profile,
+            &self.history,
+            &std::collections::HashSet::new(),
+            self.now_hour,
+            pull_seed,
         );
-        if seeds.is_empty() && artists.is_empty() {
+        if seeds.album_seeds.is_empty() && seeds.artist_seeds.is_empty() {
             return;
         }
-        self.upstream_status = if artists.is_empty() {
-            format!(
-                "looking for more like {} of your records, and Qobuz's curated shelves…",
-                seeds.len()
-            )
-        } else {
-            format!(
-                "looking for more like {} of your records, radio for {} of your artists, and Qobuz's curated shelves…",
-                seeds.len(),
-                artists.len()
-            )
-        };
+        self.upstream_status = format!(
+            "looking for new discoveries across {} albums, {} artists and {} labels…",
+            seeds.album_seeds.len().min(crate::providers::qobuz::SUGGEST_SEEDS_PER_PULL),
+            seeds.artist_seeds.len().min(crate::providers::qobuz::SIMILAR_SEEDS_PER_PULL),
+            seeds.niche_label_seeds.len().min(crate::providers::qobuz::NICHE_LABELS_PER_PULL),
+        );
         let api = self.api();
+        let cache = self.api_cache.clone();
+        let limiter = self.qobuz_limiter.clone();
+        let now_s = crate::plays::now_unix();
         let (tx, rx) = std::sync::mpsc::channel();
         self.upstream_rx = Some(rx);
         std::thread::spawn(move || {
-            let (tracks, notes) = qobuz::upstream_tracks(&api, &seeds, &artists);
-            let _ = tx.send((tracks, notes));
+            use crate::providers::TasteProvider;
+            let provider = crate::providers::qobuz::QobuzTasteProvider::new(&api);
+            let mut budget = resonance_search::PullBudget::qobuz_discovery();
+            let output = provider.discover(&seeds, &cache, &limiter, &mut budget, now_s);
+            let _ = tx.send(output);
         });
     }
 
-    /// The Qobuz album ids the upstream fetch is seeded from: the albums of the
-    /// records in `order` (`resonance_taste::upstream_seed_order`: a seeded,
-    /// weighted draw over the plays, library-seed rows weighing less) — so Qobuz's "more like
-    /// this" is anchored to the person's own plays, not to a generic chart. The
-    /// list is cut to the original's own cap by `taste::radio_seed_plan`.
-    fn upstream_seeds(&self, order: &[usize]) -> Vec<String> {
-        let mut ids: Vec<String> = Vec::new();
-        let add = |t: usize, ids: &mut Vec<String>| {
-            if let Some(tr) = self.cat.tracks.get(t) {
-                if let Some(al) = self.cat.albums.get(tr.album_id) {
-                    if !al.qobuz_id.is_empty() && !ids.contains(&al.qobuz_id) {
-                        ids.push(al.qobuz_id.clone());
-                    }
-                }
-            }
-        };
-        for t in order {
-            add(*t, &mut ids);
-        }
-        ids
-    }
-
-    /// The Qobuz artist ids the *second* upstream source is seeded from: the
-    /// artists of the records in `order` (the same draw as `upstream_seeds`) — the same anchor as `upstream_seeds`, so
-    /// Qobuz's artist radio is built around what the person actually listens to
-    /// rather than around a chart. The list is cut to the original's own cap by
-    /// `taste::radio_seed_plan`.
-    fn upstream_artist_seeds(&self, order: &[usize]) -> Vec<String> {
-        let mut ids: Vec<String> = Vec::new();
-        let add = |t: usize, ids: &mut Vec<String>| {
-            if let Some(tr) = self.cat.tracks.get(t) {
-                if let Some(a) = self.cat.artists.get(tr.artist_id) {
-                    if !a.qobuz_id.is_empty() && !ids.contains(&a.qobuz_id) {
-                        ids.push(a.qobuz_id.clone());
-                    }
-                }
-            }
-        };
-        for t in order {
-            add(*t, &mut ids);
-        }
-        ids
-    }
-
-    /// The upstream worker finished: merge its candidates into the catalogue as
-    /// `in_library = false` rows, rebuild the index and the recommender over
-    /// them, and re-rank. A failed fetch says why and changes nothing.
+    /// The upstream worker finished: merge its candidates and provider signals
+    /// into the persistent aging pool and catalogue, rebuild the index and the
+    /// recommender, and re-rank.
     fn poll_upstream(&mut self) {
         let arrived = match &self.upstream_rx {
             Some(rx) => match rx.try_recv() {
@@ -5101,39 +5182,70 @@ impl ResonanceApp {
             None => None,
         };
         match arrived {
-            Some(Ok((tracks, notes))) => {
+            Some(Ok(output)) => {
                 self.upstream_rx = None;
+                let now_s = crate::plays::now_unix();
+                if self.candidate_pool.user_id.is_empty() {
+                    if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+                        self.candidate_pool.user_id = uid;
+                    }
+                }
+                let owned_tracks: std::collections::HashSet<String> = self
+                    .library
+                    .tracks
+                    .iter()
+                    .chain(
+                        self.library
+                            .playlist_tracks
+                            .iter()
+                            .flat_map(|(_, pts)| pts.iter()),
+                    )
+                    .map(|t| t.id.clone())
+                    .collect();
+                let owned_albums: std::collections::HashSet<String> =
+                    self.library.albums.iter().map(|a| a.id.clone()).collect();
+                self.candidate_pool
+                    .merge_output(&output, &owned_tracks, &owned_albums, now_s);
+                let _ = self.candidate_pool.save();
+
                 let before = self.cat.tracks.len();
-                let added = self.cat.add_upstream_tracks(&tracks);
-                // kept for the next library re-read (`apply_library`)
-                self.upstream_rows.extend(tracks.iter().cloned());
+                let added_tracks = self.cat.add_upstream_tracks_with_genres(
+                    &output.tracks,
+                    &self.candidate_pool.genre_parents,
+                );
+                let added_albums = self.cat.add_upstream_albums_with_genres(
+                    &output.albums,
+                    &self.candidate_pool.genre_parents,
+                );
+                self.upstream_rows = self.candidate_pool.remote_tracks();
                 if self.upstream_rows.len() > UPSTREAM_ROWS_KEPT {
                     let cut = self.upstream_rows.len() - UPSTREAM_ROWS_KEPT;
                     self.upstream_rows.drain(0..cut);
                 }
-                if added > 0 {
-                    // Plays saved by earlier runs of records this pull just
-                    // brought back could not be matched when the library was
-                    // read; they are restored now, so a taste-playlist play
-                    // of an upstream record is not lost on every start.
-                    self.restore_saved_plays_from(before);
-                    // the catalogue grew, so the index and the idf follow it
+                if added_tracks > 0 || added_albums > 0 || !output.signals.is_empty() {
+                    if added_tracks > 0 {
+                        self.restore_saved_plays_from(before);
+                    }
                     self.rebuild_index();
                     self.rec = Recommender::with_settings(
                         &self.cat,
                         self.settings.tuning,
                         crate::rating_prefs::rating_settings(),
                     );
+                    self.sync_recommender_signals();
                     self.refresh_suggestions();
                 }
-                let mut s = if added > 0 {
-                    format!("{added} more records to discover, from Qobuz records like the ones you play")
-                } else if tracks.is_empty() {
+                let mut s = if added_tracks > 0 || added_albums > 0 {
+                    format!(
+                        "{added_tracks} new tracks and {added_albums} new releases to discover ({} cached, {} live)",
+                        output.cache_hits, output.live_calls
+                    )
+                } else if output.tracks.is_empty() && output.albums.is_empty() {
                     "no new records came back from Qobuz this time".to_string()
                 } else {
                     "Qobuz had nothing new this time".to_string()
                 };
-                if let Some(note) = notes.first() {
+                if let Some(note) = output.notes.first() {
                     s.push_str(&format!(" · {note}"));
                 }
                 self.upstream_status = s;
@@ -5588,6 +5700,9 @@ impl ResonanceApp {
             }
         }
         if flags.sign_out {
+            if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+                crate::providers::CandidatePool::remove_for(&uid);
+            }
             match qobuz::Session::clear() {
                 Ok(()) => self.note(StatusTone::Info, "signed out"),
                 Err(e) => self.note(StatusTone::Failed, e),
@@ -5596,6 +5711,7 @@ impl ResonanceApp {
             self.stream = None;
             // the library belonged to the account that just left
             self.library = qobuz::QobuzLibrary::default();
+            self.candidate_pool = crate::providers::CandidatePool::default();
             self.cat = Catalog::empty();
             self.rebuild_index();
             self.rec = Recommender::with_settings(
@@ -6753,8 +6869,7 @@ impl ResonanceApp {
             self.status = "Added to queue.".to_string();
         }
         if let Some(a) = open {
-            self.open_album = Some(a);
-            self.open_artist = None;
+            self.open_album_page(a);
         }
     }
 
@@ -6939,8 +7054,7 @@ impl ResonanceApp {
             self.play_album_shelf_from(i);
         }
         if let Some(a) = open {
-            self.open_album = Some(a);
-            self.open_artist = None;
+            self.open_album_page(a);
         }
     }
 

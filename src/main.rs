@@ -27,6 +27,7 @@ mod handoff;
 mod listen;
 mod paths;
 mod plays;
+mod providers;
 mod qobuz;
 mod rating_prefs;
 mod search;

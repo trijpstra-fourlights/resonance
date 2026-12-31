@@ -1821,6 +1821,211 @@ impl SearchThrottle {
     }
 }
 
+// ── shared politeness layer (rate limiter, circuit breaker, budget, cache tiers) ─
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum HostKind {
+    QobuzDiscovery,
+    ListenBrainz,
+    MusicBrainz,
+}
+
+fn to_host_kind(h: HostKind) -> rs::HostKind {
+    match h {
+        HostKind::QobuzDiscovery => rs::HostKind::QobuzDiscovery,
+        HostKind::ListenBrainz => rs::HostKind::ListenBrainz,
+        HostKind::MusicBrainz => rs::HostKind::MusicBrainz,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CircuitState {
+    Closed,
+    Open,
+    HalfOpen,
+}
+
+fn from_circuit_state(s: rs::CircuitState) -> CircuitState {
+    match s {
+        rs::CircuitState::Closed => CircuitState::Closed,
+        rs::CircuitState::Open => CircuitState::Open,
+        rs::CircuitState::HalfOpen => CircuitState::HalfOpen,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AcquireOutcome {
+    Granted,
+    Wait { wait_ms: u64 },
+    CircuitOpen { retry_after_ms: u64 },
+}
+
+fn from_acquire(o: rs::AcquireOutcome) -> AcquireOutcome {
+    match o {
+        rs::AcquireOutcome::Granted => AcquireOutcome::Granted,
+        rs::AcquireOutcome::Wait { wait_ms } => AcquireOutcome::Wait { wait_ms },
+        rs::AcquireOutcome::CircuitOpen { retry_after_ms } => {
+            AcquireOutcome::CircuitOpen { retry_after_ms }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct CacheTierPolicy {
+    pub positive_ttl_s: u64,
+    pub negative_ttl_s: u64,
+    pub max_entries: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PolitenessConstants {
+    pub qobuz_max_concurrency: i32,
+    pub qobuz_min_interval_ms: u64,
+    pub qobuz_refresh_miss_budget: i32,
+    pub listenbrainz_min_interval_ms: u64,
+    pub musicbrainz_min_interval_ms: u64,
+    pub circuit_breaker_failure_threshold: i32,
+    pub circuit_breaker_open_ms: u64,
+    pub circuit_breaker_rate_limit_open_ms: u64,
+}
+
+#[uniffi::export]
+pub fn politeness_constants() -> PolitenessConstants {
+    PolitenessConstants {
+        qobuz_max_concurrency: rs::QOBUZ_DISCOVERY_MAX_CONCURRENCY as i32,
+        qobuz_min_interval_ms: rs::QOBUZ_DISCOVERY_MIN_INTERVAL_MS,
+        qobuz_refresh_miss_budget: rs::QOBUZ_REFRESH_MISS_BUDGET as i32,
+        listenbrainz_min_interval_ms: rs::LISTENBRAINZ_MIN_INTERVAL_MS,
+        musicbrainz_min_interval_ms: rs::MUSICBRAINZ_MIN_INTERVAL_MS,
+        circuit_breaker_failure_threshold: rs::CIRCUIT_BREAKER_FAILURE_THRESHOLD as i32,
+        circuit_breaker_open_ms: rs::CIRCUIT_BREAKER_OPEN_MS,
+        circuit_breaker_rate_limit_open_ms: rs::CIRCUIT_BREAKER_RATE_LIMIT_OPEN_MS,
+    }
+}
+
+#[uniffi::export]
+pub fn cache_tier_policy(namespace: String) -> CacheTierPolicy {
+    let p = rs::CacheTiers::for_namespace(&namespace);
+    CacheTierPolicy {
+        positive_ttl_s: p.positive_ttl_s,
+        negative_ttl_s: p.negative_ttl_s,
+        max_entries: p.max_entries as i32,
+    }
+}
+
+#[uniffi::export]
+pub fn cache_filename_hex(key: String) -> String {
+    rs::cache_filename_hex(&key)
+}
+
+#[derive(uniffi::Object)]
+pub struct HostLimiter {
+    inner: Mutex<rs::HostRateLimiter>,
+}
+
+#[uniffi::export]
+impl HostLimiter {
+    #[uniffi::constructor]
+    pub fn new(host: HostKind) -> Arc<Self> {
+        Arc::new(HostLimiter {
+            inner: Mutex::new(rs::HostRateLimiter::for_host(to_host_kind(host))),
+        })
+    }
+
+    pub fn try_acquire(&self, now_ms: u64) -> AcquireOutcome {
+        from_acquire(self.inner.lock().expect("limiter lock").try_acquire(now_ms))
+    }
+
+    pub fn release_success(
+        &self,
+        now_ms: u64,
+        remaining_header: Option<String>,
+        reset_in_header: Option<String>,
+    ) {
+        self.inner.lock().expect("limiter lock").release_success(
+            now_ms,
+            remaining_header.as_deref(),
+            reset_in_header.as_deref(),
+        );
+    }
+
+    pub fn release_status(
+        &self,
+        now_ms: u64,
+        status: i32,
+        retry_after_header: Option<String>,
+        remaining_header: Option<String>,
+        reset_in_header: Option<String>,
+    ) {
+        self.inner.lock().expect("limiter lock").release_status(
+            now_ms,
+            status.clamp(0, u16::MAX as i32) as u16,
+            retry_after_header.as_deref(),
+            remaining_header.as_deref(),
+            reset_in_header.as_deref(),
+        );
+    }
+
+    pub fn release_network_error(&self, now_ms: u64) {
+        self.inner
+            .lock()
+            .expect("limiter lock")
+            .release_network_error(now_ms);
+    }
+
+    pub fn release_aborted(&self) {
+        self.inner.lock().expect("limiter lock").release_aborted();
+    }
+
+    pub fn circuit_state(&self, now_ms: u64) -> CircuitState {
+        from_circuit_state(
+            self.inner
+                .lock()
+                .expect("limiter lock")
+                .circuit_state(now_ms),
+        )
+    }
+
+    pub fn in_flight(&self) -> i32 {
+        self.inner.lock().expect("limiter lock").in_flight() as i32
+    }
+
+    pub fn reset(&self) {
+        self.inner.lock().expect("limiter lock").reset();
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct DiscoveryBudget {
+    inner: Mutex<rs::PullBudget>,
+}
+
+#[uniffi::export]
+impl DiscoveryBudget {
+    #[uniffi::constructor]
+    pub fn new(max_misses: i32) -> Arc<Self> {
+        Arc::new(DiscoveryBudget {
+            inner: Mutex::new(rs::PullBudget::new(max_misses.max(0) as u32)),
+        })
+    }
+
+    pub fn try_consume(&self) -> bool {
+        self.inner.lock().expect("budget lock").try_consume()
+    }
+
+    pub fn remaining(&self) -> i32 {
+        self.inner.lock().expect("budget lock").remaining() as i32
+    }
+
+    pub fn spent(&self) -> i32 {
+        self.inner.lock().expect("budget lock").spent() as i32
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.inner.lock().expect("budget lock").exhausted()
+    }
+}
+
 // ── tests ───────────────────────────────────────────────────────────────────
 //
 // The FFI holds no scoring logic, so these tests check only the *conversion*:
@@ -2221,5 +2426,33 @@ mod tests {
             i1 > i2 + 0.30,
             "duplicate impressions must retain minimum age (10s): i1={i1}, i2={i2}"
         );
+    }
+
+    #[test]
+    fn politeness_ffi_exposes_limiter_budget_and_cache_tiers() {
+        let c = politeness_constants();
+        assert_eq!(c.qobuz_max_concurrency, 3);
+        assert_eq!(c.qobuz_min_interval_ms, 200);
+        assert_eq!(c.qobuz_refresh_miss_budget, 20);
+        assert_eq!(c.listenbrainz_min_interval_ms, 1_000);
+        assert_eq!(c.musicbrainz_min_interval_ms, 1_150);
+
+        let lim = HostLimiter::new(HostKind::QobuzDiscovery);
+        assert_eq!(lim.try_acquire(0), AcquireOutcome::Granted);
+        assert_eq!(lim.in_flight(), 1);
+        lim.release_status(50, 429, None, None, None);
+        assert_eq!(lim.circuit_state(50), CircuitState::Open);
+
+        let budget = DiscoveryBudget::new(2);
+        assert!(budget.try_consume());
+        assert!(budget.try_consume());
+        assert!(!budget.try_consume());
+        assert!(budget.exhausted());
+
+        let album_tier = cache_tier_policy("qobuz/album".into());
+        assert_eq!(album_tier.positive_ttl_s, 30 * 86_400);
+        assert_eq!(album_tier.negative_ttl_s, 7 * 86_400);
+        assert_eq!(album_tier.max_entries, 3_000);
+        assert_eq!(cache_filename_hex("ABC".into()).len(), 32);
     }
 }

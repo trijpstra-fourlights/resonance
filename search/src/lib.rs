@@ -21,6 +21,7 @@
 
 pub mod cache;
 pub mod index;
+pub mod politeness;
 pub mod rank;
 pub mod throttle;
 
@@ -31,6 +32,14 @@ pub use cache::{
 pub use index::{
     normalise, tokens_of, Hit, Kind, PlaylistDoc, Results, SearchIndex, Sort, FACET_DIMENSIONS,
     FIELD_NAMES, FIELD_WEIGHTS, N_FIELDS,
+};
+pub use politeness::{
+    cache_filename_hex, parse_remaining_header, parse_seconds_header_ms, sha256, AcquireOutcome,
+    CacheTierPolicy, CacheTiers, CircuitBreaker, CircuitState, HostKind, HostRateLimiter,
+    HostRatePolicy, PullBudget, CIRCUIT_BREAKER_FAILURE_THRESHOLD, CIRCUIT_BREAKER_OPEN_MS,
+    CIRCUIT_BREAKER_RATE_LIMIT_OPEN_MS, LISTENBRAINZ_MAX_CONCURRENCY, LISTENBRAINZ_MIN_INTERVAL_MS,
+    MAX_RETRY_AFTER_MS, MUSICBRAINZ_MAX_CONCURRENCY, MUSICBRAINZ_MIN_INTERVAL_MS,
+    QOBUZ_DISCOVERY_MAX_CONCURRENCY, QOBUZ_DISCOVERY_MIN_INTERVAL_MS, QOBUZ_REFRESH_MISS_BUDGET,
 };
 pub use rank::{quality_of, rank, Candidate, Page, Ranked, RemoteGroups, Story};
 pub use throttle::{Throttle, DEFAULT_DEBOUNCE_MS, DEFAULT_MIN_QUERY};
