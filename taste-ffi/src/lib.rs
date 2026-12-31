@@ -598,17 +598,14 @@ fn to_tuning(t: Tuning) -> rt::Tuning {
     }
 }
 
-fn to_target(t: EntityTarget) -> rt::EntityTarget {
+fn to_target(t: EntityTarget) -> Option<rt::EntityTarget> {
     match t {
-        EntityTarget::Track { id } => rt::EntityTarget::Track {
-            id: id.max(0) as usize,
-        },
-        EntityTarget::Album { id } => rt::EntityTarget::Album {
-            id: id.max(0) as usize,
-        },
-        EntityTarget::Artist { id } => rt::EntityTarget::Artist {
-            id: id.max(0) as usize,
-        },
+        EntityTarget::Track { id } if id >= 0 => Some(rt::EntityTarget::Track { id: id as usize }),
+        EntityTarget::Album { id } if id >= 0 => Some(rt::EntityTarget::Album { id: id as usize }),
+        EntityTarget::Artist { id } if id >= 0 => {
+            Some(rt::EntityTarget::Artist { id: id as usize })
+        }
+        _ => None,
     }
 }
 
@@ -649,45 +646,53 @@ fn to_signal_contribution(s: SignalContribution) -> rt::SignalContribution {
         entity_tags: s
             .entity_tags
             .into_iter()
-            .map(|et| rt::EntityTags {
-                target: to_target(et.target),
-                tags: et
-                    .tags
-                    .into_iter()
-                    .map(|wt| rt::WeightedTag {
-                        name: wt.name,
-                        weight: wt.weight,
-                    })
-                    .collect(),
+            .filter_map(|et| {
+                Some(rt::EntityTags {
+                    target: to_target(et.target)?,
+                    tags: et
+                        .tags
+                        .into_iter()
+                        .map(|wt| rt::WeightedTag {
+                            name: wt.name,
+                            weight: wt.weight,
+                        })
+                        .collect(),
+                })
             })
             .collect(),
         credits: s
             .credits
             .into_iter()
-            .map(|c| rt::CreditLink {
-                target: to_target(c.target),
-                person_name: c.person_name,
-                role: to_credit_role(c.role),
-                via_artist_name: c.via_artist_name,
+            .filter_map(|c| {
+                Some(rt::CreditLink {
+                    target: to_target(c.target)?,
+                    person_name: c.person_name,
+                    role: to_credit_role(c.role),
+                    via_artist_name: c.via_artist_name,
+                })
             })
             .collect(),
         similarity_edges: s
             .similarity_edges
             .into_iter()
-            .map(|e| rt::SimilarityEdge {
-                seed: to_target(e.seed),
-                candidate: to_target(e.candidate),
-                weight: e.weight,
-                kind: to_similarity_kind(e.kind),
+            .filter_map(|e| {
+                Some(rt::SimilarityEdge {
+                    seed: to_target(e.seed)?,
+                    candidate: to_target(e.candidate)?,
+                    weight: e.weight,
+                    kind: to_similarity_kind(e.kind),
+                })
             })
             .collect(),
         provenance: s
             .provenance
             .into_iter()
-            .map(|p| rt::CandidateProvenance {
-                target: to_target(p.target),
-                channel: p.channel,
-                editorial_shelf: p.editorial_shelf,
+            .filter_map(|p| {
+                Some(rt::CandidateProvenance {
+                    target: to_target(p.target)?,
+                    channel: p.channel,
+                    editorial_shelf: p.editorial_shelf,
+                })
             })
             .collect(),
     }
@@ -708,11 +713,17 @@ fn to_library_signals(s: LibrarySignals) -> rt::LibrarySignals {
 
 fn to_impressions(i: Impressions) -> rt::Impressions {
     let conv = |entries: Vec<ImpressionEntry>| {
-        entries
-            .into_iter()
-            .filter(|e| e.id >= 0)
-            .map(|e| (e.id as usize, e.age_s.max(0) as u64))
-            .collect()
+        let mut out: std::collections::HashMap<usize, u64> = std::collections::HashMap::new();
+        for e in entries {
+            if e.id < 0 {
+                continue;
+            }
+            let age = e.age_s.max(0) as u64;
+            out.entry(e.id as usize)
+                .and_modify(|prev| *prev = (*prev).min(age))
+                .or_insert(age);
+        }
+        out
     };
     rt::Impressions {
         track_last_shown_age_s: conv(i.tracks),
@@ -2127,5 +2138,88 @@ mod tests {
         let s2_after = after.iter().find(|s| s.track_id == 2).unwrap().score;
         assert!(s2_before > s2_after + 0.15);
         engine.clear_signals();
+    }
+
+    #[test]
+    fn negative_entity_targets_are_ignored_and_duplicate_impressions_keep_youngest() {
+        let mut t0 = track(0, 0, "Rock");
+        t0.in_library = true;
+        let mut t1 = track(1, 1, "Rock");
+        t1.in_library = false;
+        let mut t2 = track(2, 2, "Rock");
+        t2.in_library = false;
+        let catalog = CatalogData {
+            tracks: vec![t0, t1, t2],
+            albums: vec![],
+            artists: vec![artist(0), artist(1), artist(2)],
+        };
+        let mut tune = tuning();
+        tune.exploration_share = 0.0;
+        tune.flow = 0.0;
+        tune.diversity_weight = 0.0;
+        let engine = Engine::new(catalog, tune, rating());
+        let history = vec![event(0, false, None)];
+
+        // Negative seed id (-1) must NOT alias onto Artist 0 and boost Artist 2!
+        engine.set_signals(
+            "noisy".into(),
+            SignalContribution {
+                provider: "noisy".into(),
+                labels: vec![],
+                entity_tags: vec![
+                    EntityTags {
+                        target: EntityTarget::Artist { id: -1 },
+                        tags: vec![WeightedTag {
+                            name: "shoegaze".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                    EntityTags {
+                        target: EntityTarget::Artist { id: 2 },
+                        tags: vec![WeightedTag {
+                            name: "shoegaze".into(),
+                            weight: 1.0,
+                        }],
+                    },
+                ],
+                credits: vec![],
+                similarity_edges: vec![SimilarityEdge {
+                    seed: EntityTarget::Artist { id: -1 },
+                    candidate: EntityTarget::Artist { id: 2 },
+                    weight: 1.0,
+                    kind: SimilarityKind::CoListen,
+                }],
+                provenance: vec![],
+            },
+        );
+        let out = engine.suggest(history.clone(), 2, vec![0], vec![]);
+        let s1 = out.iter().find(|s| s.track_id == 1).unwrap().score;
+        let s2 = out.iter().find(|s| s.track_id == 2).unwrap().score;
+        assert!(
+            (s1 - s2).abs() < 1e-4,
+            "negative entity id (-1) must not alias onto artist 0: s1={s1}, s2={s2}"
+        );
+        engine.clear_signals();
+
+        // Duplicate impression entries for track 2: young (10s) followed by old (1_000_000s)
+        // must keep the youngest (10s) so impression fatigue still applies.
+        engine.set_impressions(Impressions {
+            tracks: vec![
+                ImpressionEntry { id: 2, age_s: 10 },
+                ImpressionEntry {
+                    id: 2,
+                    age_s: 1_000_000,
+                },
+            ],
+            albums: vec![],
+            artists: vec![],
+        });
+        let with_imp = engine.suggest(history, 2, vec![0], vec![]);
+        let i1 = with_imp.iter().find(|s| s.track_id == 1).unwrap().score;
+        let i2 = with_imp.iter().find(|s| s.track_id == 2).unwrap().score;
+        assert!(
+            i1 > i2 + 0.30,
+            "duplicate impressions must retain minimum age (10s): i1={i1}, i2={i2}"
+        );
     }
 }

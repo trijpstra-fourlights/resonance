@@ -847,7 +847,7 @@ class Recommender(
                     genre = "",
                     label = "",
                     year = 0,
-                    trackCount = cat.albumTracksCount(key),
+                    trackCount = cat.albumTracksCount(key).takeIf { it > 0 } ?: cat.albumReleaseTracks(key),
                     inLibrary = true,
                     score = a.score,
                     reasons = a.reasons.map { reasonText(it) },

@@ -354,7 +354,7 @@ impl SignalStore {
     /// Insert or replace all signals from `provider`.
     pub fn set_provider(&mut self, provider: impl Into<String>, mut contribution: SignalContribution) {
         let key = provider.into();
-        if contribution.provider.is_empty() {
+        if !key.is_empty() {
             contribution.provider = key.clone();
         }
         self.providers.insert(key, contribution);
@@ -394,9 +394,9 @@ pub(crate) fn norm_key(s: &str) -> String {
     s.trim().to_ascii_lowercase()
 }
 
-/// True when `haystack` (already lowercased) contains `needle` on ASCII
+/// True when `haystack` (already lowercased) contains `needle` on Unicode
 /// word/separator boundaries — so `"emi"` matches `"emi"`, `"emi records"`,
-/// `"virgin/emi"` but never `"chemikal underground"` or `"premiere"`.
+/// `"virgin/emi"` but never `"chemikal underground"`, `"premiere"`, or `"caféemi"`.
 fn contains_word_phrase(haystack: &str, phrase: &str) -> bool {
     if haystack == phrase {
         return true;
@@ -406,13 +406,18 @@ fn contains_word_phrase(haystack: &str, phrase: &str) -> bool {
     if plen > bytes.len() {
         return false;
     }
-    let is_sep = |b: u8| !b.is_ascii_alphanumeric();
     let mut start = 0;
     while let Some(pos) = haystack[start..].find(phrase) {
         let abs = start + pos;
-        let left_ok = abs == 0 || is_sep(bytes[abs - 1]);
+        let left_ok = haystack[..abs]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
         let right_idx = abs + plen;
-        let right_ok = right_idx == bytes.len() || is_sep(bytes[right_idx]);
+        let right_ok = haystack[right_idx..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
         if left_ok && right_ok {
             return true;
         }
@@ -477,13 +482,16 @@ pub(crate) struct MergedLabelMeta {
 
 impl MergedLabelMeta {
     pub fn is_conglomerate(&self, label_name: &str) -> bool {
-        if let Some(flag) = self.explicit_conglomerate {
-            return flag;
+        if self.explicit_conglomerate == Some(true) {
+            return true;
         }
         if let Some(parent) = &self.parent_group {
             if is_conglomerate_name(parent) {
                 return true;
             }
+        }
+        if self.explicit_conglomerate == Some(false) {
+            return false;
         }
         is_conglomerate_name(label_name)
     }
@@ -1075,5 +1083,75 @@ mod tests {
         assert!(!pruned.track_last_shown_age_s.contains_key(&99_999));
         assert!(pruned.track_last_shown_age_s.contains_key(&0));
         assert!(!pruned.track_last_shown_age_s.contains_key(&2_499));
+    }
+
+    #[test]
+    fn unicode_non_ascii_letters_are_not_word_separators_for_conglomerate_match() {
+        assert!(
+            !is_conglomerate_name("Caféemi Records"),
+            "non-ASCII letter before 'emi' must not trigger conglomerate match"
+        );
+        assert!(
+            !is_conglomerate_name("EMIé Sound"),
+            "non-ASCII letter after 'emi' must not trigger conglomerate match"
+        );
+    }
+
+    #[test]
+    fn conglomerate_parent_group_from_second_provider_overrides_false_flag_from_first() {
+        let mut store = SignalStore::new();
+        store.set_provider(
+            "catalog-a",
+            SignalContribution {
+                provider: "catalog-a".into(),
+                labels: vec![LabelMetadata {
+                    label_key: "Boutique Sub".into(),
+                    total_releases: Some(25),
+                    parent_group: None,
+                    is_conglomerate: Some(false),
+                }],
+                ..Default::default()
+            },
+        );
+        store.set_provider(
+            "graph-b",
+            SignalContribution {
+                provider: "graph-b".into(),
+                labels: vec![LabelMetadata {
+                    label_key: "Boutique Sub".into(),
+                    total_releases: None,
+                    parent_group: Some("Universal Music Group".into()),
+                    is_conglomerate: None,
+                }],
+                ..Default::default()
+            },
+        );
+        let compiled = store.compile();
+        assert!(
+            compiled.label_is_conglomerate("Boutique Sub"),
+            "conglomerate parent_group from another provider must not be silenced by is_conglomerate=Some(false)"
+        );
+    }
+
+    #[test]
+    fn set_provider_key_always_governs_compiled_provider_name() {
+        let mut store = SignalStore::new();
+        store.set_provider(
+            "canonical-id",
+            SignalContribution {
+                provider: "mismatched-inner-id".into(),
+                similarity_edges: vec![SimilarityEdge {
+                    seed: EntityTarget::Artist { id: 0 },
+                    candidate: EntityTarget::Artist { id: 1 },
+                    weight: 0.8,
+                    kind: SimilarityKind::CoListen,
+                }],
+                ..Default::default()
+            },
+        );
+        let compiled = store.compile();
+        let edges = compiled.edges_for_album(0, 1);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].provider, "canonical-id");
     }
 }

@@ -2578,4 +2578,267 @@ fn album_known_artist_cap_impression_fatigue_and_editorial_band_reasons() {
     );
 }
 
+#[test]
+fn shelf_entries_excluding_respects_caps_and_zero_overlap_without_headroom_inflation() {
+    // 8 high-scoring library tracks across 8 known artists + 16 upstream tracks
+    // across 16 distinct unheard artists (1 album each).
+    let mut specs: Vec<Spec> = Vec::new();
+    for a in 0..8usize {
+        specs.push((a, "Indie Rock", "Rock", "L0", 2020, 210, true));
+    }
+    for a in 8..24usize {
+        specs.push((a, "Indie Rock", "Rock", "L1", 2020, 210, false));
+    }
+    let cat = hand_catalog(&specs);
+    let history: Vec<PlayEvent> = (0..8)
+        .map(|t| ev(t, 3_600, true, false, PlaySource::LibrarySeed))
+        .collect();
+    let profile = TasteProfile::build(&cat, &history);
+
+    // Zero upstream bonus so library tracks outscore upstream tracks;
+    // library_share = 0.25 and known_artist_share = 0.25 must STILL cap the
+    // 12-entry shelf at <= 3 library / known-artist entries!
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            upstream_track_bonus: 0.0,
+            library_share: 0.25,
+            known_artist_share: 0.25,
+            exploration_share: 0.0,
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    );
+    let entries = rec.shelf_entries(&cat, &profile, &history, 12, &empty_skip(), &empty_dismissed());
+    assert_eq!(entries.len(), 12);
+    let lib_entries = entries
+        .iter()
+        .filter(|e| matches!(e, ShelfEntry::Track { .. }))
+        .count();
+    assert!(
+        lib_entries <= 3,
+        "shelf_entries(n=12) must respect library_share=0.25 (<=3), got {lib_entries}"
+    );
+
+    // Zero-overlap exclusion when 14 fresh upstream releases exist for n = 10:
+    // headroom inflation must NOT prematurely pull excluded albums back in.
+    let mut specs2: Vec<Spec> = vec![(0, "Jazz", "Jazz", "L0", 2005, 220, true)];
+    for a in 1..=20usize {
+        specs2.push((a, "Jazz", "Jazz", "L1", 2005, 220, false));
+    }
+    let cat2 = hand_catalog(&specs2);
+    let history2 = vec![ev(0, 3_600, true, false, PlaySource::Library)];
+    let profile2 = TasteProfile::build(&cat2, &history2);
+    let rec2 = Recommender::with_tuning(
+        &cat2,
+        Tuning {
+            exploration_share: 0.25,
+            flow: 0.6,
+            ..Tuning::default()
+        },
+    );
+    let first = rec2.shelf_entries(
+        &cat2,
+        &profile2,
+        &history2,
+        6,
+        &HashSet::from([0usize]),
+        &empty_dismissed(),
+    );
+    let excl_albums: HashSet<usize> = first
+        .iter()
+        .filter_map(|e| match e {
+            ShelfEntry::Release { album_id, .. } => Some(*album_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(excl_albums.len(), 6);
+    let second = rec2.shelf_entries_excluding(
+        &cat2,
+        &profile2,
+        &history2,
+        10,
+        &HashSet::from([0usize]),
+        &empty_dismissed(),
+        &HashSet::new(),
+        &excl_albums,
+    );
+    assert_eq!(second.len(), 10);
+    for e in &second {
+        if let ShelfEntry::Release { album_id, .. } = e {
+            assert!(
+                !excl_albums.contains(album_id),
+                "excluded album {album_id} leaked back into shelf_entries_excluding when 14 fresh albums existed"
+            );
+        }
+    }
+}
+
+#[test]
+fn mmr_pool_cap_never_starves_brand_new_artists_behind_600_known_artists() {
+    // 320 known artists × 2 upstream tracks (= 640 high-scoring known-artist
+    // tracks) + 15 unheard artists × 1 upstream track (slightly lower score).
+    let mut specs: Vec<Spec> = Vec::new();
+    let mut history: Vec<PlayEvent> = Vec::new();
+    for a in 0..320usize {
+        // Library seed track for artist a
+        let lib_tid = specs.len();
+        specs.push((a, "Rock", "Rock", "L0", 2015, 200, true));
+        history.push(ev(lib_tid, 3_600, true, false, PlaySource::LibrarySeed));
+        // 2 upstream tracks by the same known artist
+        specs.push((a, "Rock", "Rock", "L0", 2015, 200, false));
+        specs.push((a, "Rock", "Rock", "L0", 2015, 200, false));
+    }
+    // 15 brand-new unheard artists in a different genre/era/label so known-artist
+    // tracks rank strictly above them in raw score order.
+    for a in 320..335usize {
+        specs.push((a, "Ambient", "Electronic", "L1", 1975, 200, false));
+    }
+    let cat = hand_catalog(&specs);
+    let profile = TasteProfile::build(&cat, &history);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            known_artist_share: 0.25,
+            exploration_share: 0.0,
+            flow: 0.0,
+            novelty_weight: 0.10, // known-artist tracks score strictly higher than unheard tracks
+            ..Tuning::default()
+        },
+    );
+    let out = rec.suggest_skipping(&cat, &profile, &history, 12, &empty_skip(), &empty_dismissed());
+    assert_eq!(out.len(), 12);
+    let known_count = out
+        .iter()
+        .filter(|s| cat.tracks[s.track_id].artist_id < 320)
+        .count();
+    assert!(
+        known_count <= 3,
+        "known-artist cap (<=3 of 12) must not be starved by >600 known-artist candidates, got {known_count}"
+    );
+}
+
+#[test]
+fn stretch_pass_respects_max_per_artist_and_max_albums_per_artist() {
+    // 1 played artist (0) + 4 unheard artists (1..=4).
+    // Artist 1 has 2 albums (both bridged via collaborator credit); artists 2..=4 have 1 album each.
+    let specs: Vec<Spec> = vec![
+        (0, "Post-Rock", "Rock", "L0", 2002, 300, true),  // album 0 (played)
+        (1, "Post-Rock", "Rock", "L1", 2002, 300, false), // album 1 (artist 1)
+        (1, "Post-Rock", "Rock", "L2", 2003, 300, false), // album 2 (artist 1)
+        (2, "Post-Rock", "Rock", "L3", 2002, 300, false), // album 3 (artist 2)
+        (3, "Post-Rock", "Rock", "L4", 2002, 300, false), // album 4 (artist 3)
+        (4, "Folk", "Folk", "L5", 2002, 300, false),      // album 5 (artist 4)
+    ];
+    let cat = hand_catalog(&specs);
+    let history = vec![ev(0, 3_600, true, false, PlaySource::Library)];
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "credits",
+        SignalContribution {
+            provider: "credits".into(),
+            credits: vec![
+                CreditLink {
+                    target: EntityTarget::Artist { id: 0 },
+                    person_name: "Steve Albini".into(),
+                    role: CreditRole::Producer,
+                    via_artist_name: Some("Artist 0".into()),
+                },
+                CreditLink {
+                    target: EntityTarget::Artist { id: 1 },
+                    person_name: "Steve Albini".into(),
+                    role: CreditRole::Producer,
+                    via_artist_name: None,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            max_albums_per_artist: 1,
+            max_per_artist: 1,
+            exploration_share: 0.25,
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    )
+    .with_signals(signals);
+
+    let albums = rec.suggest_albums(&cat, &profile, &history, 4, &empty_dismissed());
+    let artist1_albums = albums
+        .iter()
+        .filter(|a| cat.albums[a.album_id].artist_id == 1)
+        .count();
+    assert!(
+        artist1_albums <= 1,
+        "album stretch pass must respect max_albums_per_artist=1, got {artist1_albums} in {albums:?}"
+    );
+
+    let tracks = rec.suggest_skipping(&cat, &profile, &history, 4, &empty_skip(), &empty_dismissed());
+    let artist1_tracks = tracks
+        .iter()
+        .filter(|s| cat.tracks[s.track_id].artist_id == 1)
+        .count();
+    assert!(
+        artist1_tracks <= 1,
+        "track stretch pass must respect max_per_artist=1, got {artist1_tracks} in {tracks:?}"
+    );
+}
+
+#[test]
+fn heavily_skipped_library_track_does_not_act_as_positive_similarity_seed() {
+    let cat = hand_catalog(&[
+        (0, "Rock", "Rock", "L0", 2018, 210, true),  // 0 played
+        (1, "Pop", "Pop", "L1", 2018, 210, true),    // 1 library track, heavily skipped
+        (2, "Rock", "Rock", "L2", 2018, 210, false), // 2 candidate endorsed by skipped track 1
+        (3, "Rock", "Rock", "L3", 2018, 210, false), // 3 twin candidate with no endorsement
+    ]);
+    let history = vec![
+        ev(0, 3_600, true, false, PlaySource::Library),
+        ev(1, 3_600, false, true, PlaySource::Library),
+        ev(1, 7_200, false, true, PlaySource::Library),
+        ev(1, 10_800, false, true, PlaySource::Library),
+    ];
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "graph",
+        SignalContribution {
+            provider: "graph".into(),
+            similarity_edges: vec![SimilarityEdge {
+                seed: EntityTarget::Track { id: 1 },
+                candidate: EntityTarget::Artist { id: 2 },
+                weight: 1.0,
+                kind: SimilarityKind::CoListen,
+            }],
+            ..Default::default()
+        },
+    );
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            exploration_share: 0.0,
+            diversity_weight: 0.0,
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    )
+    .with_signals(signals);
+    let out = rec.suggest_skipping(&cat, &profile, &history, 4, &empty_skip(), &empty_dismissed());
+    let s2 = out.iter().find(|s| s.track_id == 2).unwrap();
+    let s3 = out.iter().find(|s| s.track_id == 3).unwrap();
+    assert!(
+        (s2.score - s3.score).abs() < 1e-4,
+        "skipped library track must not boost co-listen candidate 2 ({}) over twin 3 ({})",
+        s2.score,
+        s3.score
+    );
+}
+
+
 
