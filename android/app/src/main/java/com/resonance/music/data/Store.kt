@@ -111,22 +111,12 @@ class Store(context: Context) {
         }
     }
 
-    fun clearLibrary() = prefs.edit().remove("library").apply()
-
-    // ── the Qobuz pull (discoveries), kept across restarts ───────────────────
-
-    /** The records pulled from Qobuz (`album/suggest`, `radio/artist`) and when
-     *  the last pull was, so a restart does not fall back to the account's own
-     *  library alone (2026-12-20). */
-    fun saveUpstream(catalog: JSONObject, pulledAt: Long) {
-        prefs.edit()
-            .putString("upstream", catalog.toString())
-            .putLong("upstream_at", pulledAt)
-            .apply()
+    fun saveLibraryExtras(extras: JSONObject) {
+        prefs.edit().putString("library_extras", extras.toString()).apply()
     }
 
-    fun loadUpstream(): JSONObject? {
-        val raw = prefs.getString("upstream", null) ?: return null
+    fun loadLibraryExtras(): JSONObject? {
+        val raw = prefs.getString("library_extras", null) ?: return null
         return try {
             JSONObject(raw)
         } catch (e: Exception) {
@@ -134,8 +124,30 @@ class Store(context: Context) {
         }
     }
 
+    fun clearLibrary() = prefs.edit().remove("library").remove("library_extras").apply()
+
+    // ── the Qobuz pull (discoveries), migrated to cacheDir/candidates-<user>.json ─
+
+    /** Legacy SharedPreferences bulk upstream blob, read once during migration
+     *  to `cacheDir/candidates-<user>.json` and then removed from prefs XML. */
+    fun takeLegacyUpstream(): Pair<JSONObject, Long>? {
+        val raw = prefs.getString("upstream", null) ?: return null
+        val at = prefs.getLong("upstream_at", 0L)
+        prefs.edit().remove("upstream").apply()
+        val parsed = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        return parsed to at
+    }
+
     /** When the kept pull was made (epoch ms), 0 when there is none. */
     fun upstreamPulledAt(): Long = prefs.getLong("upstream_at", 0L)
+
+    fun setUpstreamPulledAt(pulledAt: Long) {
+        prefs.edit().putLong("upstream_at", pulledAt).apply()
+    }
 
     fun clearUpstream() = prefs.edit().remove("upstream").remove("upstream_at").apply()
 

@@ -1,0 +1,65 @@
+{
+  "artists": {
+    "limit": 4,
+    "offset": 0,
+    "total": 31,
+    "items": [
+      {
+        "id": 53272,
+        "name": "Squarepusher",
+        "slug": "squarepusher",
+        "albums_count": 98,
+        "picture": "https://static.qobuz.com/images/artists/covers/large/633a5ee638a0c0db861c3080234725ce.jpg",
+        "image": {
+          "small": "https://static.qobuz.com/images/artists/covers/small/633a5ee638a0c0db861c3080234725ce.jpg",
+          "medium": "https://static.qobuz.com/images/artists/covers/medium/633a5ee638a0c0db861c3080234725ce.jpg",
+          "large": "https://static.qobuz.com/images/artists/covers/large/633a5ee638a0c0db861c3080234725ce.jpg",
+          "extralarge": "https://static.qobuz.com/images/artists/covers/large/633a5ee638a0c0db861c3080234725ce.jpg",
+          "mega": "https://static.qobuz.com/images/artists/covers/large/633a5ee638a0c0db861c3080234725ce.jpg"
+        }
+      },
+      {
+        "id": 3315711,
+        "name": "Skee Mask",
+        "slug": "skeemask-10003315711",
+        "albums_count": 29,
+        "picture": "https://static.qobuz.com/images/artists/covers/large/ca85163685259b8878c8af13240a6ea9.jpg",
+        "image": {
+          "small": "https://static.qobuz.com/images/artists/covers/small/ca85163685259b8878c8af13240a6ea9.jpg",
+          "medium": "https://static.qobuz.com/images/artists/covers/medium/ca85163685259b8878c8af13240a6ea9.jpg",
+          "large": "https://static.qobuz.com/images/artists/covers/large/ca85163685259b8878c8af13240a6ea9.jpg",
+          "extralarge": "https://static.qobuz.com/images/artists/covers/large/ca85163685259b8878c8af13240a6ea9.jpg",
+          "mega": "https://static.qobuz.com/images/artists/covers/large/ca85163685259b8878c8af13240a6ea9.jpg"
+        }
+      },
+      {
+        "id": 1253955,
+        "name": "South London Ordnance",
+        "slug": "south-london-ordnance",
+        "albums_count": 11,
+        "picture": "https://static.qobuz.com/images/artists/covers/large/203149441154b23e91cf15ae6aeed51b.jpg",
+        "image": {
+          "small": "https://static.qobuz.com/images/artists/covers/small/203149441154b23e91cf15ae6aeed51b.jpg",
+          "medium": "https://static.qobuz.com/images/artists/covers/medium/203149441154b23e91cf15ae6aeed51b.jpg",
+          "large": "https://static.qobuz.com/images/artists/covers/large/203149441154b23e91cf15ae6aeed51b.jpg",
+          "extralarge": "https://static.qobuz.com/images/artists/covers/large/203149441154b23e91cf15ae6aeed51b.jpg",
+          "mega": "https://static.qobuz.com/images/artists/covers/large/203149441154b23e91cf15ae6aeed51b.jpg"
+        }
+      },
+      {
+        "id": 1103169,
+        "name": "Akkord",
+        "slug": "akkord",
+        "albums_count": 51,
+        "picture": "https://static.qobuz.com/images/artists/covers/large/0ebaa3f4836b80acc9bc27a3faae35bf.jpg",
+        "image": {
+          "small": "https://static.qobuz.com/images/artists/covers/small/0ebaa3f4836b80acc9bc27a3faae35bf.jpg",
+          "medium": "https://static.qobuz.com/images/artists/covers/medium/0ebaa3f4836b80acc9bc27a3faae35bf.jpg",
+          "large": "https://static.qobuz.com/images/artists/covers/large/0ebaa3f4836b80acc9bc27a3faae35bf.jpg",
+          "extralarge": "https://static.qobuz.com/images/artists/covers/large/0ebaa3f4836b80acc9bc27a3faae35bf.jpg",
+          "mega": "https://static.qobuz.com/images/artists/covers/large/0ebaa3f4836b80acc9bc27a3faae35bf.jpg"
+        }
+      }
+    ]
+  }
+}

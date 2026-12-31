@@ -1,0 +1,226 @@
+{
+  "albums": {
+    "total": 143,
+    "limit": 3,
+    "offset": 0,
+    "items": [
+      {
+        "maximum_bit_depth": 24,
+        "image": {
+          "small": "https://static.qobuz.com/images/covers/15/85/z0gkd5mhr8515_230.jpg",
+          "thumbnail": "https://static.qobuz.com/images/covers/15/85/z0gkd5mhr8515_50.jpg",
+          "large": "https://static.qobuz.com/images/covers/15/85/z0gkd5mhr8515_600.jpg",
+          "back": null
+        },
+        "media_count": 1,
+        "artist": {
+          "image": null,
+          "name": "King Gizzard & The Lizard Wizard",
+          "id": 724384,
+          "albums_count": 415,
+          "slug": "king-gizzard-the-lizard-wizard",
+          "picture": null
+        },
+        "artists": [
+          {
+            "id": 724384,
+            "name": "King Gizzard & The Lizard Wizard",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "upc": "0823375558125",
+        "released_at": 1796338800,
+        "label": {
+          "name": "P(doom)",
+          "id": 8683424,
+          "albums_count": 41,
+          "supplier_id": 36,
+          "slug": "pdoom-1"
+        },
+        "title": "Entropy",
+        "qobuz_id": 472360228,
+        "version": null,
+        "url": "/nl-nl/album/entropy-king-gizzard-the-lizard-wizard/z0gkd5mhr8515",
+        "slug": "entropy-king-gizzard-the-lizard-wizard",
+        "duration": 2478,
+        "parental_warning": true,
+        "popularity": 0,
+        "tracks_count": 8,
+        "genre": {
+          "path": [
+            64
+          ],
+          "color": "#0070ef",
+          "name": "Electronic",
+          "id": 64,
+          "slug": "electro"
+        },
+        "maximum_channel_count": 2,
+        "id": "z0gkd5mhr8515",
+        "maximum_sampling_rate": 48,
+        "articles": [],
+        "release_date_original": "2026-12-04",
+        "release_date_download": "2026-12-04",
+        "release_date_stream": "2026-12-04",
+        "purchasable": true,
+        "streamable": true,
+        "previewable": true,
+        "sampleable": true,
+        "downloadable": true,
+        "displayable": true,
+        "purchasable_at": 1796770800,
+        "streamable_at": 1796770800,
+        "hires": true,
+        "hires_streamable": true,
+        "ai_generated": null
+      },
+      {
+        "maximum_bit_depth": 24,
+        "image": {
+          "small": "https://static.qobuz.com/images/covers/sl/oo/mbf9j17n4oosl_230.jpg",
+          "thumbnail": "https://static.qobuz.com/images/covers/sl/oo/mbf9j17n4oosl_50.jpg",
+          "large": "https://static.qobuz.com/images/covers/sl/oo/mbf9j17n4oosl_600.jpg",
+          "back": null
+        },
+        "media_count": 1,
+        "artist": {
+          "image": null,
+          "name": "Factory Floor",
+          "id": 449640,
+          "albums_count": 51,
+          "slug": "factory-floor",
+          "picture": null
+        },
+        "artists": [
+          {
+            "id": 449640,
+            "name": "Factory Floor",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "upc": "0885288728279",
+        "released_at": 1795734000,
+        "label": {
+          "name": "Phantasy Sound",
+          "id": 4691998,
+          "albums_count": 194,
+          "supplier_id": 17,
+          "slug": "phantasy-sound-3"
+        },
+        "title": "One Trip",
+        "qobuz_id": 463089666,
+        "version": null,
+        "url": "/nl-nl/album/one-trip-factory-floor/mbf9j17n4oosl",
+        "slug": "one-trip-factory-floor",
+        "duration": 2391,
+        "parental_warning": false,
+        "popularity": 0,
+        "tracks_count": 10,
+        "genre": {
+          "path": [
+            64,
+            129
+          ],
+          "color": "#0070ef",
+          "name": "Dance",
+          "id": 129,
+          "slug": "dance"
+        },
+        "maximum_channel_count": 2,
+        "id": "mbf9j17n4oosl",
+        "maximum_sampling_rate": 44.1,
+        "articles": [],
+        "release_date_original": "2026-11-27",
+        "release_date_download": "2026-11-27",
+        "release_date_stream": "2026-11-27",
+        "purchasable": true,
+        "streamable": true,
+        "previewable": true,
+        "sampleable": true,
+        "downloadable": true,
+        "displayable": true,
+        "purchasable_at": 1796598000,
+        "streamable_at": 1796598000,
+        "hires": true,
+        "hires_streamable": true,
+        "ai_generated": null
+      },
+      {
+        "maximum_bit_depth": 24,
+        "image": {
+          "small": "https://static.qobuz.com/images/covers/tj/m7/v5y0m0obhm7tj_230.jpg",
+          "thumbnail": "https://static.qobuz.com/images/covers/tj/m7/v5y0m0obhm7tj_50.jpg",
+          "large": "https://static.qobuz.com/images/covers/tj/m7/v5y0m0obhm7tj_600.jpg",
+          "back": null
+        },
+        "media_count": 1,
+        "artist": {
+          "image": null,
+          "name": "Shygirl",
+          "id": 3121636,
+          "albums_count": 83,
+          "slug": "shygirl",
+          "picture": null
+        },
+        "artists": [
+          {
+            "id": 3121636,
+            "name": "Shygirl",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "upc": "5056556184614",
+        "released_at": 1793919600,
+        "label": {
+          "name": "Because Music Ltd.",
+          "id": 199326,
+          "albums_count": 232,
+          "supplier_id": 16,
+          "slug": "because-music-ltd"
+        },
+        "title": "SWALLOW!",
+        "qobuz_id": 438018790,
+        "version": null,
+        "url": "/nl-nl/album/swallow-shygirl/v5y0m0obhm7tj",
+        "slug": "swallow-shygirl",
+        "duration": 2090,
+        "parental_warning": true,
+        "popularity": 0,
+        "tracks_count": 11,
+        "genre": {
+          "path": [
+            64
+          ],
+          "color": "#0070ef",
+          "name": "Electronic",
+          "id": 64,
+          "slug": "electro"
+        },
+        "maximum_channel_count": 2,
+        "id": "v5y0m0obhm7tj",
+        "maximum_sampling_rate": 48,
+        "articles": [],
+        "release_date_original": "2026-11-06",
+        "release_date_download": "2026-11-06",
+        "release_date_stream": "2026-11-06",
+        "purchasable": true,
+        "streamable": true,
+        "previewable": true,
+        "sampleable": true,
+        "downloadable": true,
+        "displayable": true,
+        "purchasable_at": 1796598000,
+        "streamable_at": 1796598000,
+        "hires": true,
+        "hires_streamable": true,
+        "ai_generated": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,261 @@
+{
+  "algorithm": "radio-album",
+  "type": "radio-album",
+  "title": "Under Tangled Silence",
+  "images": {
+    "small": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_230.jpg",
+    "large": "https://static.qobuz.com/images/covers/gc/s9/i652ck8sys9gc_600.jpg"
+  },
+  "duration": 9581,
+  "track_count": 30,
+  "tracks": {
+    "limit": 30,
+    "items": [
+      {
+        "id": 318655803,
+        "title": "In Reverse",
+        "version": null,
+        "work": null,
+        "isrc": "GBWZD2517405",
+        "duration": 248,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 1
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 96
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 746897,
+            "name": "Rival Consoles",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 2108168,
+          "name": "Ryan Lee West"
+        },
+        "album": {
+          "id": "n3ulyonc3wzea",
+          "title": "Landscape from Memory",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/ea/wz/n3ulyonc3wzea_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/ea/wz/n3ulyonc3wzea_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/ea/wz/n3ulyonc3wzea_600.jpg"
+          },
+          "label": {
+            "id": 275031,
+            "name": "Erased Tapes"
+          },
+          "genre": {
+            "id": 65,
+            "name": "Ambient",
+            "path": [
+              64,
+              65
+            ]
+          }
+        },
+        "copyright": "2025 Erased Tapes Records Ltd."
+      },
+      {
+        "id": 119521004,
+        "title": "Nowhere Sound",
+        "version": null,
+        "work": null,
+        "isrc": "GBTZZ2100021",
+        "duration": 224,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 3
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 898887,
+            "name": "Daniel Avery",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 898887,
+          "name": "Daniel Avery"
+        },
+        "album": {
+          "id": "jnmokczck94fc",
+          "title": "Together In Static",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/fc/94/jnmokczck94fc_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/fc/94/jnmokczck94fc_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/fc/94/jnmokczck94fc_600.jpg"
+          },
+          "label": {
+            "id": 249374,
+            "name": "Phantasy Sound  -  [PIAS]"
+          },
+          "genre": {
+            "id": 64,
+            "name": "Electronic",
+            "path": [
+              64
+            ]
+          }
+        },
+        "copyright": "2021 Phantasy Sound under exclusive license to [PIAS] 2021 Phantasy Sound under exclusive license to [PIAS]"
+      },
+      {
+        "id": 271404183,
+        "title": "#17",
+        "version": null,
+        "work": null,
+        "isrc": "GBBPW2400945",
+        "duration": 125,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 17
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 53267,
+            "name": "Aphex Twin",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 239703,
+          "name": "Richard D. James"
+        },
+        "album": {
+          "id": "d4rirgkwmq1fb",
+          "title": "Selected Ambient Works Volume II",
+          "version": "Expanded Edition",
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/fb/q1/d4rirgkwmq1fb_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/fb/q1/d4rirgkwmq1fb_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/fb/q1/d4rirgkwmq1fb_600.jpg"
+          },
+          "label": {
+            "id": 12523,
+            "name": "Warp Records"
+          },
+          "genre": {
+            "id": 64,
+            "name": "Electronic",
+            "path": [
+              64
+            ]
+          }
+        },
+        "copyright": "2024 Warp Records"
+      },
+      {
+        "id": 196195607,
+        "title": "Visions",
+        "version": null,
+        "work": null,
+        "isrc": "DEU672300477",
+        "duration": 265,
+        "parental_warning": false,
+        "physical_support": {
+          "media_number": 1,
+          "track_number": 11
+        },
+        "audio_info": {
+          "maximum_bit_depth": 24,
+          "maximum_channel_count": 2,
+          "maximum_sampling_rate": 44.1
+        },
+        "rights": {
+          "purchasable": true,
+          "streamable": true,
+          "downloadable": true,
+          "sampleable": true,
+          "hires_streamable": true,
+          "hires_purchasable": true
+        },
+        "artists": [
+          {
+            "id": 203406,
+            "name": "Kangding Ray",
+            "roles": [
+              "main-artist"
+            ]
+          }
+        ],
+        "composer": {
+          "id": 1064464,
+          "name": "David Letellier"
+        },
+        "album": {
+          "id": "q0osw7qcggjwb",
+          "title": "Kiss my wounds ( Wann kommst du meine Wunden küssen - Original Score )",
+          "version": null,
+          "image": {
+            "small": "https://static.qobuz.com/images/covers/wb/gj/q0osw7qcggjwb_230.jpg",
+            "thumbnail": "https://static.qobuz.com/images/covers/wb/gj/q0osw7qcggjwb_50.jpg",
+            "large": "https://static.qobuz.com/images/covers/wb/gj/q0osw7qcggjwb_600.jpg"
+          },
+          "label": {
+            "id": 317904,
+            "name": "ARA"
+          },
+          "genre": {
+            "id": 64,
+            "name": "Electronic",
+            "path": [
+              64
+            ]
+          }
+        },
+        "copyright": "2023 ara 2023 ara"
+      }
+    ]
+  }
+}

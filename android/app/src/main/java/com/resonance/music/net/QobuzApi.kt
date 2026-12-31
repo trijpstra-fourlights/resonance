@@ -50,7 +50,16 @@ data class RemoteTrack(
      *  own product kind, and the field the original app's two buckets are built
      *  from — so it, not the number of tracks held here, is what says whether a
      *  release may be offered as an album. */
-    val albumProductType: String = ""
+    val albumProductType: String = "",
+    // Free in-payload Qobuz metadata (0 extra API calls)
+    val isrc: String = "",
+    val performers: String = "",
+    val composer: String = "",
+    val genreId: Int = 0,
+    val genrePath: List<Int> = emptyList(),
+    val labelId: String = "",
+    val labelAlbumsCount: Int = 0,
+    val artistAlbumsCount: Int = 0
 )
 
 data class RemoteAlbum(
@@ -69,7 +78,14 @@ data class RemoteAlbum(
     /** Qobuz's own `product_type`: `album` or `single`. Empty when the reply
      *  did not carry it — the account's saved albums are the usual case, since
      *  `favorite/getUserFavorites` sends albums without either kind. */
-    val productType: String = ""
+    val productType: String = "",
+    // Free in-payload Qobuz metadata (0 extra API calls)
+    val upc: String = "",
+    val genreId: Int = 0,
+    val genrePath: List<Int> = emptyList(),
+    val labelId: String = "",
+    val labelAlbumsCount: Int = 0,
+    val artistAlbumsCount: Int = 0
 ) {
     /** True when Qobuz itself calls this a single: `product_type = "single"` is
      *  its own product kind, `release_type = "single"` its finer word for it.
@@ -121,6 +137,13 @@ data class RemoteArtist(
     val name: String,
     val albumsCount: Int,
     val cover: String?
+)
+
+/** Label summary returned by `label/get`. */
+data class RemoteLabel(
+    val id: String,
+    val name: String,
+    val albumsCount: Int
 )
 
 /** One Magazine article: the reply's `stories` group (`SearchStoryDto`). */
@@ -254,14 +277,18 @@ fun apiMessage(body: String): String {
     }
 }
 
-class QobuzException(message: String) : Exception(message)
+class QobuzException(
+    message: String,
+    val statusCode: Int = 0
+) : Exception(message)
 
 /** A client for the same `api.json/0.2` surface the original app calls, with
  *  the same two headers every authenticated call carries. */
 class QobuzApi(
     val appId: String,
     private val token: String?,
-    private val signingSecrets: List<String>
+    private val signingSecrets: List<String>,
+    private val baseUrl: String = API_BASE
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -270,8 +297,8 @@ class QobuzApi(
 
     val isAuthenticated: Boolean get() = !token.isNullOrBlank()
 
-    fun get(path: String, params: List<Pair<String, String>> = emptyList()): JSONObject {
-        val sb = StringBuilder("$API_BASE/$path?app_id=").append(enc(appId))
+    fun getRaw(path: String, params: List<Pair<String, String>> = emptyList()): String {
+        val sb = StringBuilder("$baseUrl/$path?app_id=").append(enc(appId))
         for ((k, v) in params) sb.append('&').append(enc(k)).append('=').append(enc(v))
         val req = Request.Builder()
             .url(sb.toString())
@@ -283,18 +310,21 @@ class QobuzApi(
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                // Qobuz's own words, first: its error bodies carry
-                // `{"status":"error","code":404,"message":"No result matching
-                // given argument"}` — measured live 2026-11-13 — and that
-                // sentence is what the player bar shows the person, instead of
-                // the raw envelope.
-                throw QobuzException(brief("$path: HTTP ${resp.code} ${apiMessage(body)}"))
+                throw QobuzException(
+                    brief("$path: HTTP ${resp.code} ${apiMessage(body)}"),
+                    statusCode = resp.code
+                )
             }
-            return try {
-                JSONObject(body)
-            } catch (e: Exception) {
-                throw QobuzException(brief("$path: not JSON: $body"))
-            }
+            return body
+        }
+    }
+
+    fun get(path: String, params: List<Pair<String, String>> = emptyList()): JSONObject {
+        val body = getRaw(path, params)
+        return try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw QobuzException(brief("$path: not JSON: $body"))
         }
     }
 
@@ -404,45 +434,54 @@ class QobuzApi(
                 // an `album/get` track carries no album to read them from
                 albumTracksCount = if (t.albumTracksCount > 0) t.albumTracksCount else album.tracksCount,
                 albumReleaseType = t.albumReleaseType.ifBlank { album.releaseType },
-                albumProductType = t.albumProductType.ifBlank { album.productType }
+                albumProductType = t.albumProductType.ifBlank { album.productType },
+                genreId = if (t.genreId > 0) t.genreId else album.genreId,
+                genrePath = t.genrePath.ifEmpty { album.genrePath },
+                labelId = t.labelId.ifBlank { album.labelId },
+                labelAlbumsCount = if (t.labelAlbumsCount > 0) t.labelAlbumsCount else album.labelAlbumsCount,
+                artistAlbumsCount = if (t.artistAlbumsCount > 0) t.artistAlbumsCount else album.artistAlbumsCount
             )
         }
     }
 
     /** `album/suggest` — Qobuz's "more like this" for one album. */
-    fun albumSuggest(albumId: String, limit: Int): List<RemoteAlbum> {
-        val v = get("album/suggest", listOf("album_id" to albumId, "limit" to "$limit"))
-        val items = v.optJSONObject("albums")?.optJSONArray("items")
-            ?: v.optJSONArray("albums")
-            ?: v.optJSONArray("items")
-            ?: JSONArray()
-        return (0 until items.length()).mapNotNull { i ->
-            items.optJSONObject(i)?.let { remoteAlbum(it) }
-        }
-    }
+    fun albumSuggest(albumId: String, limit: Int): List<RemoteAlbum> =
+        parseAlbumsList(get("album/suggest", listOf("album_id" to albumId, "limit" to "$limit")))
 
     /** `radio/artist` — Qobuz's artist station: tracks built around one artist. */
-    fun radioArtist(artistId: String, limit: Int): List<RemoteTrack> {
-        val v = get("radio/artist", listOf("artist_id" to artistId, "limit" to "$limit"))
-        val items = v.optJSONObject("tracks")?.optJSONArray("items")
-            ?: v.optJSONArray("tracks")
-            ?: v.optJSONArray("items")
-            ?: JSONArray()
-        val stationCover = v.optJSONObject("images")?.optString("large")?.takeIf { it.startsWith("http") }
-        return (0 until items.length()).mapNotNull { i ->
-            val o = items.optJSONObject(i) ?: return@mapNotNull null
-            var t = remoteTrack(o)
-            if (t.artist.isBlank()) {
-                val artists = o.optJSONArray("artists")
-                val a = artists?.optJSONObject(0)
-                if (a != null) t = t.copy(artist = a.optString("name"), artistId = a.optString("id"))
-            }
-            // the station's tracks carry no `streamable` flag at all; a missing
-            // flag means playable, an explicit false is still honoured
-            if (!o.has("streamable")) t = t.copy(streamable = true)
-            if (t.cover == null) t = t.copy(cover = stationCover)
-            t
-        }
+    fun radioArtist(artistId: String, limit: Int): List<RemoteTrack> =
+        parseRadioTracks(get("radio/artist", listOf("artist_id" to artistId, "limit" to "$limit")))
+
+    /** `radio/album` — Qobuz's album radio station. */
+    fun radioAlbum(albumId: String): List<RemoteTrack> =
+        parseRadioTracks(get("radio/album", listOf("album_id" to albumId)))
+
+    /** `radio/track` — Qobuz's track radio station. */
+    fun radioTrack(trackId: String): List<RemoteTrack> =
+        parseRadioTracks(get("radio/track", listOf("track_id" to trackId)))
+
+    /** `genre/list` — root genres (`id -> localized name`). */
+    fun genreList(): Map<Int, String> = parseGenreList(get("genre/list"))
+
+    /** `label/get?label_id=...&extra=albums&limit=...` */
+    fun labelAlbums(labelId: String, limit: Int = 30): Pair<RemoteLabel, List<RemoteAlbum>> =
+        parseLabelGet(
+            get("label/get", listOf("label_id" to labelId, "extra" to "albums", "limit" to "$limit"))
+        )
+
+    /** `artist/getSimilarArtists?artist_id=...&limit=...` */
+    fun artistSimilar(artistId: String, limit: Int = 20): List<RemoteArtist> =
+        parseArtistSimilar(
+            get("artist/getSimilarArtists", listOf("artist_id" to artistId, "limit" to "$limit"))
+        )
+
+    /** `album/getFeatured?type=...&genre_id=...&limit=...` */
+    fun albumFeatured(featuredType: String, genreId: Int?, limit: Int = 15): List<RemoteAlbum> {
+        val params = ArrayList<Pair<String, String>>(3)
+        params.add("type" to featuredType)
+        if (genreId != null && genreId > 0) params.add("genre_id" to "$genreId")
+        params.add("limit" to "$limit")
+        return parseAlbumsList(get("album/getFeatured", params))
     }
 
     fun trackGet(trackId: String): JSONObject = get("track/get", listOf("track_id" to trackId))
@@ -460,10 +499,34 @@ class QobuzApi(
     fun favoriteTracks(limit: Int = FAVORITE_PAGE, offset: Int = 0): List<RemoteTrack> =
         tracksIn(favorites("tracks", limit, offset).optJSONObject("tracks"))
 
-    fun favoriteAlbums(limit: Int = FAVORITE_PAGE, offset: Int = 0): List<RemoteAlbum> {
-        val obj = favorites("albums", limit, offset).optJSONObject("albums") ?: return emptyList()
-        val items = obj.optJSONArray("items") ?: return emptyList()
-        return (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { remoteAlbum(it) } }
+    fun favoriteTracksPage(limit: Int = FAVORITE_PAGE, offset: Int = 0): Pair<List<RemoteTrack>, Int?> {
+        val sec = favorites("tracks", limit, offset).optJSONObject("tracks") ?: return emptyList<RemoteTrack>() to 0
+        val total = if (sec.has("total")) sec.optInt("total", -1).takeIf { it >= 0 } else null
+        return tracksIn(sec) to total
+    }
+
+    fun favoriteAlbums(limit: Int = FAVORITE_PAGE, offset: Int = 0): List<RemoteAlbum> =
+        favoriteAlbumsPage(limit, offset).first
+
+    fun favoriteAlbumsPage(limit: Int = FAVORITE_PAGE, offset: Int = 0): Pair<List<RemoteAlbum>, Int?> {
+        val obj = favorites("albums", limit, offset).optJSONObject("albums")
+            ?: return emptyList<RemoteAlbum>() to 0
+        val total = if (obj.has("total")) obj.optInt("total", -1).takeIf { it >= 0 } else null
+        val items = obj.optJSONArray("items") ?: return emptyList<RemoteAlbum>() to total
+        val list = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { remoteAlbum(it) } }
+        return list to total
+    }
+
+    fun favoriteArtists(limit: Int = FAVORITE_PAGE, offset: Int = 0): List<RemoteArtist> =
+        favoriteArtistsPage(limit, offset).first
+
+    fun favoriteArtistsPage(limit: Int = FAVORITE_PAGE, offset: Int = 0): Pair<List<RemoteArtist>, Int?> {
+        val obj = favorites("artists", limit, offset).optJSONObject("artists")
+            ?: return emptyList<RemoteArtist>() to 0
+        val total = if (obj.has("total")) obj.optInt("total", -1).takeIf { it >= 0 } else null
+        val items = obj.optJSONArray("items") ?: return emptyList<RemoteArtist>() to total
+        val list = (0 until items.length()).mapNotNull { i -> items.optJSONObject(i)?.let { remoteArtist(it) } }
+        return list to total
     }
 
     fun userPlaylists(limit: Int = 100, offset: Int = 0): List<RemotePlaylist> {
@@ -573,11 +636,122 @@ class QobuzApi(
             return null
         }
 
+        fun intList(arr: JSONArray?): List<Int> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<Int>(arr.length())
+            for (i in 0 until arr.length()) {
+                val n = arr.optInt(i, -1)
+                if (n >= 0) out.add(n)
+            }
+            return out
+        }
+
+        fun remoteArtist(a: JSONObject): RemoteArtist = RemoteArtist(
+            id = a.optString("id"),
+            name = a.optString("name"),
+            albumsCount = a.optInt("albums_count", 0),
+            cover = coverUrl(a)
+        )
+
+        fun parseGenreList(v: JSONObject): Map<Int, String> {
+            val items = v.optJSONObject("genres")?.optJSONArray("items") ?: return emptyMap()
+            val out = LinkedHashMap<Int, String>()
+            for (i in 0 until items.length()) {
+                val g = items.optJSONObject(i) ?: continue
+                val id = g.optInt("id", 0)
+                val name = g.optString("name").trim()
+                if (id > 0 && name.isNotEmpty()) out[id] = name
+            }
+            return out
+        }
+
+        fun parseLabelGet(v: JSONObject): Pair<RemoteLabel, List<RemoteAlbum>> {
+            val albumsObj = v.optJSONObject("albums")
+            val count = v.optInt("albums_count", 0).takeIf { it > 0 }
+                ?: albumsObj?.optInt("total", 0) ?: 0
+            val label = RemoteLabel(
+                id = v.optString("id"),
+                name = v.optString("name"),
+                albumsCount = count
+            )
+            val arr = albumsObj?.optJSONArray("items") ?: JSONArray()
+            val albums = (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { o ->
+                    val al = remoteAlbum(o)
+                    al.copy(
+                        label = al.label.ifBlank { label.name },
+                        labelId = al.labelId.ifBlank { label.id },
+                        labelAlbumsCount = if (al.labelAlbumsCount > 0) al.labelAlbumsCount else label.albumsCount
+                    )
+                }
+            }
+            return label to albums
+        }
+
+        fun parseArtistSimilar(v: JSONObject): List<RemoteArtist> {
+            val arr = v.optJSONObject("artists")?.optJSONArray("items") ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::remoteArtist) }
+        }
+
+        fun parseArtistAlbums(v: JSONObject): List<RemoteAlbum> {
+            val artistId = v.optString("id")
+            val artistName = v.optString("name")
+            val artistCount = v.optInt("albums_count", 0)
+            val arr = v.optJSONObject("albums")?.optJSONArray("items") ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { o ->
+                    val al = remoteAlbum(o)
+                    al.copy(
+                        artistId = al.artistId.ifBlank { artistId },
+                        artist = al.artist.ifBlank { artistName },
+                        artistAlbumsCount = if (al.artistAlbumsCount > 0) al.artistAlbumsCount else artistCount
+                    )
+                }
+            }
+        }
+
+        fun parseAlbumsList(v: JSONObject): List<RemoteAlbum> {
+            val items = v.optJSONObject("albums")?.optJSONArray("items")
+                ?: v.optJSONArray("albums")
+                ?: v.optJSONArray("items")
+                ?: JSONArray()
+            return (0 until items.length()).mapNotNull { i ->
+                items.optJSONObject(i)?.let { remoteAlbum(it) }
+            }
+        }
+
+        fun parseRadioTracks(v: JSONObject): List<RemoteTrack> {
+            val items = v.optJSONObject("tracks")?.optJSONArray("items")
+                ?: v.optJSONArray("tracks")
+                ?: v.optJSONArray("items")
+                ?: JSONArray()
+            val stationCover = v.optJSONObject("images")?.optString("large")
+                ?.takeIf { it.startsWith("http") }
+            return (0 until items.length()).mapNotNull { i ->
+                val o = items.optJSONObject(i) ?: return@mapNotNull null
+                var t = remoteTrack(o)
+                if (t.artist.isBlank()) {
+                    val a = o.optJSONArray("artists")?.optJSONObject(0)
+                    if (a != null) t = t.copy(artist = a.optString("name"), artistId = a.optString("id"))
+                }
+                if (!o.has("streamable")) t = t.copy(streamable = true)
+                if (t.cover == null) t = t.copy(cover = stationCover)
+                t
+            }
+        }
+
         fun remoteTrack(t: JSONObject): RemoteTrack {
             val album = t.optJSONObject("album")
             val performer = t.optJSONObject("performer") ?: t.optJSONObject("artist")
             val genreObj = album?.optJSONObject("genre") ?: t.optJSONObject("genre")
-            val labelObj = album?.optJSONObject("label")
+            val labelObj = album?.optJSONObject("label") ?: t.optJSONObject("label")
+            val composerStr = t.optJSONObject("composer")?.optString("name")
+                ?.takeIf { it.isNotBlank() }
+                ?: t.optString("composer").takeIf { it.isNotBlank() && !it.startsWith("{") }
+                ?: ""
+            val artistCount = album?.optJSONObject("artist")?.optInt("albums_count", 0)
+                ?.takeIf { it > 0 }
+                ?: performer?.optInt("albums_count", 0) ?: 0
             return RemoteTrack(
                 id = t.optString("id"),
                 title = t.optString("title"),
@@ -598,19 +772,29 @@ class QobuzApi(
                 cover = coverUrl(t) ?: album?.let { coverUrl(it) },
                 albumTracksCount = album?.optInt("tracks_count", 0) ?: 0,
                 albumReleaseType = album?.optString("release_type").orEmpty(),
-                albumProductType = album?.optString("product_type").orEmpty()
+                albumProductType = album?.optString("product_type").orEmpty(),
+                isrc = t.optString("isrc"),
+                performers = t.optString("performers"),
+                composer = composerStr,
+                genreId = genreObj?.optInt("id", 0) ?: 0,
+                genrePath = intList(genreObj?.optJSONArray("path")),
+                labelId = labelObj?.optString("id").orEmpty(),
+                labelAlbumsCount = labelObj?.optInt("albums_count", 0) ?: 0,
+                artistAlbumsCount = artistCount
             )
         }
 
         fun remoteAlbum(a: JSONObject): RemoteAlbum {
             val artist = a.optJSONObject("artist") ?: a.optJSONArray("artists")?.optJSONObject(0)
+            val genreObj = a.optJSONObject("genre")
+            val labelObj = a.optJSONObject("label")
             return RemoteAlbum(
                 id = a.optString("id"),
                 title = a.optString("title"),
                 artist = artist?.optString("name").orEmpty(),
                 artistId = artist?.optString("id").orEmpty(),
-                genre = a.optJSONObject("genre")?.optString("name").orEmpty(),
-                label = a.optJSONObject("label")?.optString("name").orEmpty(),
+                genre = genreObj?.optString("name").orEmpty(),
+                label = labelObj?.optString("name").orEmpty(),
                 year = yearOf(a.optString("release_date_original")),
                 cover = coverUrl(a),
                 // `album/suggest` names it `track_count`, the album endpoints
@@ -618,7 +802,13 @@ class QobuzApi(
                 tracksCount = if (a.has("tracks_count")) a.optInt("tracks_count", 0)
                     else a.optInt("track_count", 0),
                 releaseType = a.optString("release_type"),
-                productType = a.optString("product_type")
+                productType = a.optString("product_type"),
+                upc = a.optString("upc"),
+                genreId = genreObj?.optInt("id", 0) ?: 0,
+                genrePath = intList(genreObj?.optJSONArray("path")),
+                labelId = labelObj?.optString("id").orEmpty(),
+                labelAlbumsCount = labelObj?.optInt("albums_count", 0) ?: 0,
+                artistAlbumsCount = artist?.optInt("albums_count", 0) ?: 0
             )
         }
 

@@ -10,12 +10,14 @@ import com.resonance.music.taste.ffi.Artist as FfiArtist
 import com.resonance.music.taste.ffi.CatalogData as FfiCatalogData
 import com.resonance.music.taste.ffi.Constants as FfiConstants
 import com.resonance.music.taste.ffi.Engine as FfiEngine
+import com.resonance.music.taste.ffi.LibrarySignals as FfiLibrarySignals
 import com.resonance.music.taste.ffi.ListenOutcome
 import com.resonance.music.taste.ffi.PlayEvent as FfiPlayEvent
 import com.resonance.music.taste.ffi.PlaySource as FfiPlaySource
 import com.resonance.music.taste.ffi.RatingSettings as FfiRatingSettings
 import com.resonance.music.taste.ffi.Reason as FfiReason
 import com.resonance.music.taste.ffi.ShelfEntry as FfiShelfEntry
+import com.resonance.music.taste.ffi.SignalContribution as FfiSignalContribution
 import com.resonance.music.taste.ffi.Suggestion as FfiSuggestion
 import com.resonance.music.taste.ffi.Track as FfiTrack
 import com.resonance.music.taste.ffi.Tuning as FfiTuning
@@ -393,7 +395,12 @@ private class EngineCatalog(
     /** the catalogue's album key → engine album id */
     val ffiAlbumOf: Map<Int, Int>,
     /** engine artist id → the catalogue's own artist key */
-    val artistKeyOf: Map<Int, Int>
+    val artistKeyOf: Map<Int, Int>,
+    /** the catalogue's artist key → engine artist id */
+    val ffiArtistOf: Map<Int, Int>,
+    val trackIdByQid: Map<String, Int>,
+    val albumIdByQid: Map<String, Int>,
+    val artistIdByQid: Map<String, Int>
 )
 
 private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
@@ -401,31 +408,47 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
     val ffiArtists = ArrayList<FfiArtist>()
     val artistKeyOf = HashMap<Int, Int>()
     val ffiArtistOf = HashMap<Int, Int>()
+    val artistIdByQid = HashMap<String, Int>()
 
-    fun artistOf(s: Song): Int {
-        val key = if (s.artistQid.isNotBlank()) "q:${s.artistQid}" else "n:${s.artist.lowercase()}"
-        artistByKey[key]?.let { return it }
+    fun ensureArtist(artistKey: Int, name: String, qid: String, genre: String, cover: String? = null): Int {
+        val key = if (qid.isNotBlank()) "q:$qid" else "n:${name.lowercase()}"
+        artistByKey[key]?.let { existing ->
+            ffiArtistOf.putIfAbsent(artistKey, existing)
+            if (qid.isNotBlank()) artistIdByQid.putIfAbsent(qid, existing)
+            return existing
+        }
         val id = ffiArtists.size
         artistByKey[key] = id
-        artistKeyOf[id] = s.artistKey
-        ffiArtistOf[s.artistKey] = id
+        artistKeyOf[id] = artistKey
+        ffiArtistOf[artistKey] = id
+        if (qid.isNotBlank()) artistIdByQid[qid] = id
         ffiArtists.add(
             FfiArtist(
                 id = id,
-                qobuzId = s.artistQid,
-                name = s.artist,
-                mainGenre = s.genre,
+                qobuzId = qid,
+                name = name,
+                mainGenre = genre,
                 plays = 0,
-                cover = null
+                cover = cover
             )
         )
         return id
+    }
+
+    fun artistOf(s: Song): Int = ensureArtist(s.artistKey, s.artist, s.artistQid, s.genre)
+
+    // Include followed artists even when they have 0 loaded tracks.
+    for (aKey in cat.followedArtistKeys()) {
+        val meta = cat.artistMeta(aKey) ?: continue
+        ensureArtist(aKey, meta.name, meta.qid, "", meta.cover)
     }
 
     val albumByKey = LinkedHashMap<String, Int>()
     val albumSongs = ArrayList<MutableList<Song>>()
     val albumKeyOf = HashMap<Int, Int>()
     val ffiAlbumOf = HashMap<Int, Int>()
+    val trackIdByQid = HashMap<String, Int>()
+    val albumIdByQid = HashMap<String, Int>()
 
     fun albumOf(s: Song): Int {
         val key = if (s.albumQid.isNotBlank()) "q:${s.albumQid}" else "t:${s.albumKey}"
@@ -439,6 +462,7 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
         albumSongs.add(arrayListOf(s))
         albumKeyOf[id] = s.albumKey
         ffiAlbumOf.putIfAbsent(s.albumKey, id)
+        if (s.albumQid.isNotBlank()) albumIdByQid[s.albumQid] = id
         return id
     }
 
@@ -446,6 +470,7 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
     for (s in cat.songs) {
         val artistId = artistOf(s)
         val albumId = albumOf(s)
+        if (s.qid.isNotBlank()) trackIdByQid[s.qid] = s.id
         ffiTracks.add(
             FfiTrack(
                 id = s.id,
@@ -470,21 +495,22 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
     albumSongs.forEachIndexed { id, songs ->
         val first = songs.first()
         val key = albumKeyOf.getValue(id)
+        val meta = cat.albumMeta(key)
         ffiAlbums.add(
             FfiAlbum(
                 id = id,
-                qobuzId = first.albumQid,
+                qobuzId = first.albumQid.ifBlank { cat.albumQobuzId(key) },
                 title = cat.albumTitle(key),
                 artistId = ffiArtistOf[first.artistKey] ?: 0,
-                genre = first.genre,
-                parentGenre = first.parent,
-                label = first.label,
-                year = first.year,
-                hires = songs.any { it.hires },
+                genre = first.genre.ifBlank { meta?.genre.orEmpty() },
+                parentGenre = first.parent.ifBlank { meta?.parentGenre.orEmpty() },
+                label = first.label.ifBlank { meta?.label.orEmpty() },
+                year = if (first.year > 0) first.year else (meta?.year ?: 0),
+                hires = songs.any { it.hires } || (meta?.hires == true),
                 trackIds = songs.map { it.id },
                 plays = cat.albumTracksCount(key),
                 popularity = cat.albumTracksCount(key).toDouble(),
-                cover = songs.firstNotNullOfOrNull { it.cover?.takeIf { c -> c.isNotBlank() } },
+                cover = songs.firstNotNullOfOrNull { it.cover?.takeIf { c -> c.isNotBlank() } } ?: meta?.cover,
                 tracksCount = cat.albumReleaseTracks(key),
                 releaseType = cat.albumReleaseType(key),
                 productType = cat.albumProductType(key)
@@ -493,45 +519,56 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
     }
 
     // Include every noted album with 0 loaded tracks (unexpanded saved albums
-    // and unexpanded album/suggest candidates) instead of silently dropping them.
+    // and unexpanded candidate albums) with its FULL artist/genre/label/year metadata.
     for ((key, title) in cat.albumTitles.withIndex()) {
         if (key in ffiAlbumOf) continue
         val qid = cat.albumQobuzId(key)
         val releaseTracks = cat.albumReleaseTracks(key)
         val releaseType = cat.albumReleaseType(key)
         val productType = cat.albumProductType(key)
-        if (qid.isBlank() && releaseTracks == 0 && releaseType.isBlank() && productType.isBlank()) {
+        val meta = cat.albumMeta(key)
+        if (qid.isBlank() && releaseTracks == 0 && releaseType.isBlank() &&
+            productType.isBlank() && meta == null
+        ) {
             continue
         }
-        val placeholderArtistId = ffiArtists.size
-        ffiArtists.add(
-            FfiArtist(
-                id = placeholderArtistId,
-                qobuzId = "",
-                name = "",
-                mainGenre = "",
-                plays = 0,
-                cover = null
+        val artistId = if (meta != null && (meta.artist.isNotBlank() || meta.artistQid.isNotBlank())) {
+            val aName = meta.artist.ifBlank { "Unknown artist" }
+            val aKey = cat.artistKey(aName)
+            ensureArtist(aKey, aName, meta.artistQid, meta.genre)
+        } else {
+            val placeholderArtistId = ffiArtists.size
+            ffiArtists.add(
+                FfiArtist(
+                    id = placeholderArtistId,
+                    qobuzId = "",
+                    name = "",
+                    mainGenre = "",
+                    plays = 0,
+                    cover = null
+                )
             )
-        )
+            placeholderArtistId
+        }
         val id = ffiAlbums.size
         albumKeyOf[id] = key
         ffiAlbumOf[key] = id
+        if (qid.isNotBlank()) albumIdByQid[qid] = id
         ffiAlbums.add(
             FfiAlbum(
                 id = id,
                 qobuzId = qid,
                 title = title,
-                artistId = placeholderArtistId,
-                genre = "",
-                parentGenre = "",
-                label = "",
-                year = 0,
-                hires = false,
+                artistId = artistId,
+                genre = meta?.genre.orEmpty(),
+                parentGenre = meta?.parentGenre.orEmpty().ifBlank { meta?.genre.orEmpty() },
+                label = meta?.label.orEmpty(),
+                year = meta?.year ?: 0,
+                hires = meta?.hires ?: false,
                 trackIds = emptyList(),
                 plays = releaseTracks,
                 popularity = releaseTracks.toDouble(),
-                cover = null,
+                cover = meta?.cover,
                 tracksCount = releaseTracks,
                 releaseType = releaseType,
                 productType = productType
@@ -543,7 +580,11 @@ private fun buildEngineCatalog(cat: Catalog): EngineCatalog {
         FfiCatalogData(ffiTracks, ffiAlbums, ffiArtists),
         albumKeyOf,
         ffiAlbumOf,
-        artistKeyOf
+        artistKeyOf,
+        ffiArtistOf,
+        trackIdByQid,
+        albumIdByQid,
+        artistIdByQid
     )
 }
 
@@ -556,14 +597,44 @@ private fun engineCatalog(cat: Catalog): EngineCatalog = synchronized(engineCata
 /** The same catalogue record the taste engine uses, for the shared search index. */
 internal fun searchCatalogData(cat: Catalog): FfiCatalogData = engineCatalog(cat).data
 
+/** Resolve catalog indices for external Qobuz IDs so provider signals bind cleanly. */
+internal class EngineIndexMap(
+    val trackIdByQid: Map<String, Int>,
+    val albumIdByQid: Map<String, Int>,
+    val artistIdByQid: Map<String, Int>
+)
+
+internal fun engineIndexMap(cat: Catalog): EngineIndexMap {
+    val ec = engineCatalog(cat)
+    return EngineIndexMap(ec.trackIdByQid, ec.albumIdByQid, ec.artistIdByQid)
+}
+
+private fun buildLibrarySignals(cat: Catalog, ec: EngineCatalog): FfiLibrarySignals {
+    val savedAlbums = cat.savedAlbumKeys().mapNotNull { ec.ffiAlbumOf[it] }.distinct()
+    val followedArtists = cat.followedArtistKeys().mapNotNull { ec.ffiArtistOf[it] }.distinct()
+    return FfiLibrarySignals(
+        savedAlbumIds = savedAlbums,
+        followedArtistIds = followedArtists,
+        playlistTrackCounts = emptyList()
+    )
+}
+
 private fun engineFor(
     cat: Catalog,
     tuning: Tuning = Tuning(),
-    nowHour: Int? = null
+    nowHour: Int? = null,
+    providerSignals: Map<String, FfiSignalContribution> = emptyMap()
 ): Pair<FfiEngine, EngineCatalog> {
     val ec = engineCatalog(cat)
     val engine = FfiEngine(ec.data, tuning.toFfi(), DEFAULT_RATING)
     engine.setNowHour(nowHour)
+    val libSignals = buildLibrarySignals(cat, ec)
+    if (libSignals.savedAlbumIds.isNotEmpty() || libSignals.followedArtistIds.isNotEmpty()) {
+        engine.setLibrarySignals(libSignals)
+    }
+    for ((provider, contrib) in providerSignals) {
+        engine.setSignals(provider, contrib)
+    }
     return engine to ec
 }
 
@@ -606,9 +677,10 @@ class TasteProfile(
         fun build(
             cat: Catalog,
             history: List<PlayEvent>,
-            nowHour: Int? = currentLocalHour()
+            nowHour: Int? = currentLocalHour(),
+            providerSignals: Map<String, FfiSignalContribution> = emptyMap()
         ): TasteProfile {
-            val (engine, map) = engineFor(cat, nowHour = nowHour)
+            val (engine, map) = engineFor(cat, nowHour = nowHour, providerSignals = providerSignals)
             return engine.use {
                 val p = it.profile(history.map { e -> e.toFfi() })
                 TasteProfile(
@@ -770,13 +842,14 @@ class Recommender(
     val cat: Catalog,
     /** The variety seed (see [varietySeed]); 0 keeps the old, fixed ranking. */
     seed: Long = 0L,
+    providerSignals: Map<String, FfiSignalContribution> = emptyMap(),
     private val nowHour: () -> Int? = { currentLocalHour() }
 ) {
     private val engine: FfiEngine
     private val map: EngineCatalog
 
     init {
-        val (e, m) = engineFor(cat)
+        val (e, m) = engineFor(cat, providerSignals = providerSignals)
         engine = e
         map = m
         engine.setVarietySeed(seed)
@@ -839,16 +912,17 @@ class Recommender(
                     exploratory = a.exploratory
                 )
             } else {
+                val meta = cat.albumMeta(key)
                 AlbumSuggestion(
                     albumKey = key,
                     title = cat.albumTitle(key),
-                    artist = "",
-                    cover = null,
-                    genre = "",
-                    label = "",
-                    year = 0,
+                    artist = meta?.artist.orEmpty(),
+                    cover = meta?.cover,
+                    genre = meta?.genre.orEmpty(),
+                    label = meta?.label.orEmpty(),
+                    year = meta?.year ?: 0,
                     trackCount = cat.albumTracksCount(key).takeIf { it > 0 } ?: cat.albumReleaseTracks(key),
-                    inLibrary = true,
+                    inLibrary = meta?.inLibrary ?: false,
                     score = a.score,
                     reasons = a.reasons.map { reasonText(it) },
                     exploratory = a.exploratory

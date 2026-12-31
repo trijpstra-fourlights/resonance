@@ -94,6 +94,35 @@ class Catalog {
      *  *opened*: without it the album page had no id to ask Qobuz for the whole
      *  release, and a suggestion the picker called "10 tracks" opened part-empty. */
     private val albumQobuzIds = HashMap<Int, String>()
+    /** Full metadata for releases noted without expanded tracks (saved albums
+     *  and unexpanded candidate albums), so `Taste.kt` sends real artist,
+     *  genre, parent_genre, label, year, cover, and label catalog size into the
+     *  taste engine. */
+    data class NotedAlbumMeta(
+        val artist: String = "",
+        val artistQid: String = "",
+        val genre: String = "",
+        val parentGenre: String = "",
+        val label: String = "",
+        val year: Int = 0,
+        val cover: String? = null,
+        val hires: Boolean = false,
+        val inLibrary: Boolean = false,
+        val labelId: String = "",
+        val labelAlbumsCount: Int = 0,
+        val genrePath: List<Int> = emptyList()
+    )
+    private val albumDetails = HashMap<Int, NotedAlbumMeta>()
+
+    /** Followed / known artists (including those with 0 loaded tracks). */
+    data class NotedArtist(
+        val name: String,
+        val qid: String = "",
+        val albumsCount: Int = 0,
+        val cover: String? = null,
+        val followed: Boolean = false
+    )
+    private val artistDetails = HashMap<Int, NotedArtist>()
 
     val songs: List<Song> get() = songList
     val artistNames: List<String> get() = artistList
@@ -129,16 +158,63 @@ class Catalog {
      *  this, never [albumTracksCount]. */
     fun albumReleaseTracks(key: Int): Int = albumTracks[key] ?: 0
 
-    /** Records a release's own size, kinds and Qobuz id without needing any of
-     *  its tracks to be loaded — a saved album whose single track is here has to
-     *  read as the size Qobuz reports, one whose tracks were never read still has
-     *  to be openable, and the id is what `album/get` is asked with to do it. */
+    /** Full metadata noted for [key], if any. */
+    fun albumMeta(key: Int): NotedAlbumMeta? = albumDetails[key]
+
+    /** Metadata noted for artist [key], if any. */
+    fun artistMeta(key: Int): NotedArtist? = artistDetails[key]
+
+    /** Keys of albums explicitly saved (`noteAlbum(..., inLibrary = true)`,
+     *  matching Desktop's `lib.albums` in `Catalog::library_signals`). */
+    fun savedAlbumKeys(): List<Int> =
+        albumDetails.entries.filter { it.value.inLibrary }.map { it.key }
+
+    /** Keys of followed artists (including those with 0 loaded tracks). */
+    fun followedArtistKeys(): List<Int> =
+        artistDetails.entries.filter { it.value.followed }.map { it.key }
+
+    /** Records an artist (including followed artists with 0 loaded tracks). */
+    fun noteArtist(
+        name: String,
+        qid: String = "",
+        albumsCount: Int = 0,
+        cover: String? = null,
+        followed: Boolean = false
+    ): Int {
+        val key = artistKey(name)
+        val prev = artistDetails[key]
+        artistDetails[key] = NotedArtist(
+            name = artistList[key],
+            qid = qid.ifBlank { prev?.qid.orEmpty() },
+            albumsCount = maxOf(albumsCount, prev?.albumsCount ?: 0),
+            cover = cover ?: prev?.cover,
+            followed = followed || (prev?.followed == true)
+        )
+        return key
+    }
+
+    /** Records a release's own size, kinds, Qobuz id and full metadata without
+     *  needing any of its tracks to be loaded — so saved albums and unexpanded
+     *  candidate albums carry full artist, genre, parent genre, label, year and
+     *  label-catalog-size signals into `Taste.kt`. */
     fun noteAlbum(
         title: String,
         tracksCount: Int,
         releaseType: String,
         productType: String = "",
-        albumId: String = ""
+        albumId: String = "",
+        artist: String = "",
+        artistQid: String = "",
+        genre: String = "",
+        parentGenre: String = "",
+        label: String = "",
+        year: Int = 0,
+        cover: String? = null,
+        hires: Boolean = false,
+        inLibrary: Boolean = false,
+        labelId: String = "",
+        labelAlbumsCount: Int = 0,
+        genrePath: List<Int> = emptyList()
     ) {
         if (title.isBlank()) return
         val key = albumKey(title)
@@ -147,6 +223,34 @@ class Catalog {
         if (productType.isNotBlank()) albumProducts[key] = productType.trim()
         if (albumId.isNotBlank() && albumQobuzIds[key].isNullOrBlank()) {
             albumQobuzIds[key] = albumId.trim()
+        }
+        if (artist.isNotBlank() || genre.isNotBlank() || label.isNotBlank() || year > 0 ||
+            cover != null || hires || inLibrary || labelAlbumsCount > 0 || genrePath.isNotEmpty()
+        ) {
+            val prev = albumDetails[key]
+            val mergedGenre = genre.ifBlank { prev?.genre.orEmpty() }
+            val mergedParent = parentGenre.ifBlank {
+                prev?.parentGenre.orEmpty().ifBlank {
+                    if (mergedGenre.isNotBlank()) parentGenreOf(mergedGenre) else ""
+                }
+            }
+            albumDetails[key] = NotedAlbumMeta(
+                artist = artist.ifBlank { prev?.artist.orEmpty() },
+                artistQid = artistQid.ifBlank { prev?.artistQid.orEmpty() },
+                genre = mergedGenre,
+                parentGenre = mergedParent,
+                label = label.ifBlank { prev?.label.orEmpty() },
+                year = if (year > 0) year else (prev?.year ?: 0),
+                cover = cover ?: prev?.cover,
+                hires = hires || (prev?.hires == true),
+                inLibrary = inLibrary || (prev?.inLibrary == true),
+                labelId = labelId.ifBlank { prev?.labelId.orEmpty() },
+                labelAlbumsCount = maxOf(labelAlbumsCount, prev?.labelAlbumsCount ?: 0),
+                genrePath = genrePath.ifEmpty { prev?.genrePath.orEmpty() }
+            )
+            if (artist.isNotBlank()) {
+                noteArtist(artist, artistQid)
+            }
         }
     }
 
@@ -270,11 +374,14 @@ class Catalog {
         albumQid: String = "",
         albumTracksCount: Int = 0,
         albumReleaseType: String = "",
-        albumProductType: String = ""
+        albumProductType: String = "",
+        parentGenre: String = ""
     ): Int {
         val g = genre.ifBlank { "Unknown genre" }
+        val resolvedParent = parentGenre.ifBlank { parentGenreOf(g) }
         val aKey = artistKey(artist)
         val alKey = albumKey(album)
+        if (artistQid.isNotBlank()) noteArtist(artist, artistQid)
         // The release's own size and kinds, recorded beside the album key. They
         // are kept even for a track already in the catalogue: a later reply may
         // be the one that carries them.
@@ -318,10 +425,7 @@ class Catalog {
             albumQid = albumQid,
             label = label.ifBlank { "Unknown label" },
             genre = g,
-            // the original stores a parent genre beside the genre; where the
-            // API does not name one, the genre stands in for it (as the
-            // desktop build does).
-            parent = parentGenreOf(g),
+            parent = resolvedParent,
             year = year,
             durationS = durationS,
             plays = plays,
@@ -343,30 +447,45 @@ class Catalog {
                 s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
                 s.durationS, s.plays, s.hires, s.cover, s.inLibrary,
                 s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
-                s.albumProductType
+                s.albumProductType, s.parent
             )
         }
-        // A release Qobuz described but whose tracks were never expanded has no
-        // song to carry its size, kind or id across — so the album-level facts
-        // are copied here, by title, in the source's own album order. That keeps
-        // a merged catalogue's album keys lined up with the source's (so a
-        // suggestion's key still means the same release) *and* gives the release
-        // page the count it must agree with and the Qobuz id it must open by.
         for ((key, title) in other.albumList.withIndex()) {
             val id = other.albumQobuzIds[key].orEmpty()
             val size = other.albumTracks[key] ?: 0
             val rt = other.albumTypes[key].orEmpty()
             val pt = other.albumProducts[key].orEmpty()
-            if (id.isNotBlank() || size > 0 || rt.isNotBlank() || pt.isNotBlank()) {
-                noteAlbum(title, size, rt, pt, id)
+            val meta = other.albumDetails[key]
+            if (id.isNotBlank() || size > 0 || rt.isNotBlank() || pt.isNotBlank() || meta != null) {
+                noteAlbum(
+                    title = title,
+                    tracksCount = size,
+                    releaseType = rt,
+                    productType = pt,
+                    albumId = id,
+                    artist = meta?.artist.orEmpty(),
+                    artistQid = meta?.artistQid.orEmpty(),
+                    genre = meta?.genre.orEmpty(),
+                    parentGenre = meta?.parentGenre.orEmpty(),
+                    label = meta?.label.orEmpty(),
+                    year = meta?.year ?: 0,
+                    cover = meta?.cover,
+                    hires = meta?.hires ?: false,
+                    inLibrary = meta?.inLibrary ?: false,
+                    labelId = meta?.labelId.orEmpty(),
+                    labelAlbumsCount = meta?.labelAlbumsCount ?: 0,
+                    genrePath = meta?.genrePath.orEmpty()
+                )
             }
+        }
+        for ((_, ar) in other.artistDetails) {
+            noteArtist(ar.name, ar.qid, ar.albumsCount, ar.cover, ar.followed)
         }
     }
 
-    /** The catalogue as JSON — every song and every release Qobuz described —
-     *  so the Qobuz pull survives a restart (2026-12-20: without it the phone
-     *  forgot every discovery on start-up and suggested mostly from the
-     *  account's own library). [fromJson] reads it back. */
+    /** The catalogue as JSON — every song, every release Qobuz described (with
+     *  full metadata), and every followed artist — so the library and discovery
+     *  pool survive a restart. [fromJson] reads it back. */
     fun toJson(): org.json.JSONObject {
         val songs = org.json.JSONArray()
         for (s in songList) {
@@ -374,6 +493,7 @@ class Catalog {
                 org.json.JSONObject()
                     .put("qid", s.qid).put("title", s.title).put("artist", s.artist)
                     .put("album", s.album).put("label", s.label).put("genre", s.genre)
+                    .put("parent", s.parent)
                     .put("year", s.year).put("duration", s.durationS).put("plays", s.plays)
                     .put("hires", s.hires).put("cover", s.cover.orEmpty())
                     .put("inLibrary", s.inLibrary)
@@ -385,16 +505,49 @@ class Catalog {
         }
         val albums = org.json.JSONArray()
         for ((key, title) in albumList.withIndex()) {
-            albums.put(
+            val meta = albumDetails[key]
+            val o = org.json.JSONObject()
+                .put("title", title)
+                .put("tracks", albumTracks[key] ?: 0)
+                .put("releaseType", albumTypes[key].orEmpty())
+                .put("productType", albumProducts[key].orEmpty())
+                .put("id", albumQobuzIds[key].orEmpty())
+            if (meta != null) {
+                o.put("artist", meta.artist)
+                    .put("artistQid", meta.artistQid)
+                    .put("genre", meta.genre)
+                    .put("parentGenre", meta.parentGenre)
+                    .put("label", meta.label)
+                    .put("year", meta.year)
+                    .put("cover", meta.cover.orEmpty())
+                    .put("hires", meta.hires)
+                    .put("inLibrary", meta.inLibrary)
+                    .put("labelId", meta.labelId)
+                    .put("labelAlbumsCount", meta.labelAlbumsCount)
+                if (meta.genrePath.isNotEmpty()) {
+                    val gp = org.json.JSONArray()
+                    for (g in meta.genrePath) gp.put(g)
+                    o.put("genrePath", gp)
+                }
+            }
+            albums.put(o)
+        }
+        val artists = org.json.JSONArray()
+        for ((_, ar) in artistDetails) {
+            if (!ar.followed && ar.qid.isBlank()) continue
+            artists.put(
                 org.json.JSONObject()
-                    .put("title", title)
-                    .put("tracks", albumTracks[key] ?: 0)
-                    .put("releaseType", albumTypes[key].orEmpty())
-                    .put("productType", albumProducts[key].orEmpty())
-                    .put("id", albumQobuzIds[key].orEmpty())
+                    .put("name", ar.name)
+                    .put("qid", ar.qid)
+                    .put("albumsCount", ar.albumsCount)
+                    .put("cover", ar.cover.orEmpty())
+                    .put("followed", ar.followed)
             )
         }
-        return org.json.JSONObject().put("songs", songs).put("albums", albums)
+        return org.json.JSONObject()
+            .put("songs", songs)
+            .put("albums", albums)
+            .put("artists", artists)
     }
 
     fun withUpstream(other: List<Song>): Catalog {
@@ -405,7 +558,7 @@ class Catalog {
                 s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
                 s.durationS, s.plays, s.hires, s.cover, false,
                 s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
-                s.albumProductType
+                s.albumProductType, s.parent
             )
         }
         return c
@@ -415,6 +568,19 @@ class Catalog {
         /** Reads back what [toJson] wrote; anything unreadable is left out. */
         fun fromJson(o: org.json.JSONObject): Catalog {
             val c = Catalog()
+            val artists = o.optJSONArray("artists")
+            if (artists != null) for (i in 0 until artists.length()) {
+                val ar = artists.optJSONObject(i) ?: continue
+                val name = ar.optString("name")
+                if (name.isBlank()) continue
+                c.noteArtist(
+                    name = name,
+                    qid = ar.optString("qid"),
+                    albumsCount = ar.optInt("albumsCount", 0),
+                    cover = ar.optString("cover").ifBlank { null },
+                    followed = ar.optBoolean("followed", false)
+                )
+            }
             val albums = o.optJSONArray("albums")
             // releases first, so album keys come back in the order they were kept
             if (albums != null) for (i in 0 until albums.length()) {
@@ -422,9 +588,28 @@ class Catalog {
                 val title = a.optString("title")
                 if (title.isBlank()) continue
                 c.albumKey(title)
+                val gpArr = a.optJSONArray("genrePath")
+                val gp = if (gpArr != null) {
+                    (0 until gpArr.length()).mapNotNull { idx -> gpArr.optInt(idx, -1).takeIf { it >= 0 } }
+                } else emptyList()
                 c.noteAlbum(
-                    title, a.optInt("tracks"), a.optString("releaseType"),
-                    a.optString("productType"), a.optString("id")
+                    title = title,
+                    tracksCount = a.optInt("tracks"),
+                    releaseType = a.optString("releaseType"),
+                    productType = a.optString("productType"),
+                    albumId = a.optString("id"),
+                    artist = a.optString("artist"),
+                    artistQid = a.optString("artistQid"),
+                    genre = a.optString("genre"),
+                    parentGenre = a.optString("parentGenre"),
+                    label = a.optString("label"),
+                    year = a.optInt("year", 0),
+                    cover = a.optString("cover").ifBlank { null },
+                    hires = a.optBoolean("hires", false),
+                    inLibrary = a.optBoolean("inLibrary", false),
+                    labelId = a.optString("labelId"),
+                    labelAlbumsCount = a.optInt("labelAlbumsCount", 0),
+                    genrePath = gp
                 )
             }
             val songs = o.optJSONArray("songs")
@@ -443,10 +628,26 @@ class Catalog {
                     artistQid = s.optString("artistQid"), albumQid = s.optString("albumQid"),
                     albumTracksCount = s.optInt("albumTracksCount"),
                     albumReleaseType = s.optString("albumReleaseType"),
-                    albumProductType = s.optString("albumProductType")
+                    albumProductType = s.optString("albumProductType"),
+                    parentGenre = s.optString("parent")
                 )
             }
             return c
+        }
+
+        /** Resolve a localized parent genre using Qobuz's `genre.path[0]` and
+         *  the cached `genre/list` root map, falling back to [parentGenreOf]. */
+        fun resolveParentGenre(
+            genre: String,
+            genrePath: List<Int>,
+            genreParents: Map<Int, String>
+        ): String {
+            val rootId = genrePath.firstOrNull()
+            if (rootId != null) {
+                val mapped = genreParents[rootId]
+                if (!mapped.isNullOrBlank()) return mapped
+            }
+            return parentGenreOf(genre)
         }
 
         /** Qobuz names a genre and, for the music the original's `played_track`

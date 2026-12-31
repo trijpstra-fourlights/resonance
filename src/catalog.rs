@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use crate::qobuz::{QobuzLibrary, RemoteTrack};
+use crate::qobuz::{QobuzLibrary, RemoteAlbum, RemoteTrack};
 
 // The catalogue model itself is shared with the phone through the engine crate.
 // Re-exported here so the rest of the app names `catalog::Track` and so on, and
@@ -82,6 +82,16 @@ impl Catalog {
     /// and the tracks of its expanded playlists — each record deduplicated by
     /// Qobuz id, so the same artist or album is one row however often it occurs.
     pub fn from_qobuz(lib: &QobuzLibrary) -> Catalog {
+        Self::from_qobuz_with_genres(lib, &HashMap::new())
+    }
+
+    /// Like [`Catalog::from_qobuz`], resolving each record's `genre_path[0]`
+    /// against `genre_parents` (from `genre/list`) so localized genres receive
+    /// their real Qobuz parent genre instead of duplicating `genre`.
+    pub fn from_qobuz_with_genres(
+        lib: &QobuzLibrary,
+        genre_parents: &HashMap<u32, String>,
+    ) -> Catalog {
         let mut artists: Vec<Artist> = Vec::new();
         let mut artist_key: HashMap<String, usize> = HashMap::new();
         let mut albums: Vec<Album> = Vec::new();
@@ -93,6 +103,7 @@ impl Catalog {
             ensure_artist(&mut artists, &mut artist_key, &a.id, &a.name, "", a.cover.clone());
         }
         for al in &lib.albums {
+            let parent = resolve_parent_genre(&al.genre, &al.genre_path, genre_parents);
             let artist_id =
                 ensure_artist(&mut artists, &mut artist_key, &al.artist_id, &al.artist, &al.genre, None);
             let id = ensure_album(
@@ -102,6 +113,7 @@ impl Catalog {
                 &al.title,
                 artist_id,
                 &al.genre,
+                &parent,
                 &al.label,
                 al.year,
                 al.hires,
@@ -121,14 +133,14 @@ impl Catalog {
         for t in &lib.tracks {
             push_track(
                 &mut tracks, &mut track_key, &mut artists, &mut artist_key, &mut albums, &mut album_key, t,
-                true,
+                true, genre_parents,
             );
         }
         for (_, pts) in &lib.playlist_tracks {
             for t in pts {
                 push_track(
                     &mut tracks, &mut track_key, &mut artists, &mut artist_key, &mut albums, &mut album_key,
-                    t, true,
+                    t, true, genre_parents,
                 );
             }
         }
@@ -178,17 +190,17 @@ impl Catalog {
     /// Merge candidate tracks that came from an *upstream* Qobuz source
     /// (`album/suggest` and the album's own `album/get`) rather than the
     /// account's library.
-    ///
-    /// They keep their real Qobuz id and cover, so an upstream record can be
-    /// played, searched and saved exactly like one of the account's own; they
-    /// are marked `in_library = false` so the taste engine knows the person does
-    /// not already hold them. Records already in the catalogue — by Qobuz id, or
-    /// by title/artist when an id is missing — are skipped, so a suggestion that
-    /// is really a record the person owns is not added twice. The genre list the
-    /// Discover chips offer is rebuilt when anything was added.
-    ///
-    /// Returns how many new tracks were added.
     pub fn add_upstream_tracks(&mut self, tracks: &[RemoteTrack]) -> usize {
+        self.add_upstream_tracks_with_genres(tracks, &HashMap::new())
+    }
+
+    /// Merge candidate tracks using `genre_parents` (from `genre/list`) for
+    /// real localized parent genres.
+    pub fn add_upstream_tracks_with_genres(
+        &mut self,
+        tracks: &[RemoteTrack],
+        genre_parents: &HashMap<u32, String>,
+    ) -> usize {
         let mut track_key: HashMap<String, usize> =
             self.tracks.iter().map(|t| (track_key_of_row(t), t.id)).collect();
         let mut artist_key: HashMap<String, usize> = self
@@ -213,6 +225,7 @@ impl Catalog {
                 &mut album_key,
                 t,
                 false,
+                genre_parents,
             );
         }
         let added = self.tracks.len() - before;
@@ -220,6 +233,122 @@ impl Catalog {
             self.genres = genres_of(&self.tracks);
         }
         added
+    }
+
+    /// Merge unexpanded candidate albums (from `album/suggest`, `label/get`,
+    /// `artist/get?extra=albums`, `album/getFeatured`) directly into the
+    /// catalogue without requiring their tracks to be expanded first.
+    ///
+    /// Returns how many new album rows were added.
+    pub fn add_upstream_albums_with_genres(
+        &mut self,
+        albums_in: &[RemoteAlbum],
+        genre_parents: &HashMap<u32, String>,
+    ) -> usize {
+        let mut artist_key: HashMap<String, usize> = self
+            .artists
+            .iter()
+            .map(|a| (artist_key_of(&a.qobuz_id, &a.name), a.id))
+            .collect();
+        let mut album_key: HashMap<String, usize> = self
+            .albums
+            .iter()
+            .map(|a| (album_key_of(&a.qobuz_id, &a.title, a.artist_id), a.id))
+            .collect();
+
+        let before = self.albums.len();
+        for al in albums_in {
+            if al.id.is_empty() && al.title.trim().is_empty() {
+                continue;
+            }
+            let genre = if al.genre.trim().is_empty() {
+                NO_GENRE.to_string()
+            } else {
+                al.genre.clone()
+            };
+            let parent = resolve_parent_genre(&genre, &al.genre_path, genre_parents);
+            let artist_id = ensure_artist(
+                &mut self.artists,
+                &mut artist_key,
+                &al.artist_id,
+                &al.artist,
+                &genre,
+                None,
+            );
+            let id = ensure_album(
+                &mut self.albums,
+                &mut album_key,
+                &al.id,
+                &al.title,
+                artist_id,
+                &genre,
+                &parent,
+                &al.label,
+                al.year,
+                al.hires,
+                al.cover.clone(),
+                al.tracks_count,
+                &al.release_type,
+                &al.product_type,
+            );
+            if self.albums[id].popularity <= 0.0 && al.tracks_count > 0 {
+                self.albums[id].popularity = al.tracks_count as f64;
+            }
+        }
+        self.albums.len() - before
+    }
+
+    /// Build [`resonance_taste::LibrarySignals`] from the account's library:
+    /// every saved album (including unexpanded ones), every followed artist
+    /// (including those with 0 loaded tracks), and playlist track membership
+    /// counts.
+    pub fn library_signals(&self, lib: &QobuzLibrary) -> resonance_taste::LibrarySignals {
+        let album_by_qid: HashMap<&str, usize> = self
+            .albums
+            .iter()
+            .filter(|a| !a.qobuz_id.is_empty())
+            .map(|a| (a.qobuz_id.as_str(), a.id))
+            .collect();
+        let artist_by_qid: HashMap<&str, usize> = self
+            .artists
+            .iter()
+            .filter(|a| !a.qobuz_id.is_empty())
+            .map(|a| (a.qobuz_id.as_str(), a.id))
+            .collect();
+
+        let mut saved_album_ids = Vec::new();
+        for al in &lib.albums {
+            if let Some(&id) = album_by_qid.get(al.id.as_str()) {
+                if !saved_album_ids.contains(&id) {
+                    saved_album_ids.push(id);
+                }
+            }
+        }
+        let mut followed_artist_ids = Vec::new();
+        for ar in &lib.artists {
+            if let Some(&id) = artist_by_qid.get(ar.id.as_str()) {
+                if !followed_artist_ids.contains(&id) {
+                    followed_artist_ids.push(id);
+                }
+            }
+        }
+        let mut playlist_counts: HashMap<usize, u32> = HashMap::new();
+        for p in &self.playlists {
+            let mut seen_in_p = std::collections::HashSet::new();
+            for &tid in &p.track_ids {
+                if seen_in_p.insert(tid) {
+                    *playlist_counts.entry(tid).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut playlist_track_counts: Vec<(usize, u32)> = playlist_counts.into_iter().collect();
+        playlist_track_counts.sort_unstable_by_key(|&(tid, _)| tid);
+
+        resonance_taste::LibrarySignals {
+            saved_album_ids,
+            followed_artist_ids,
+            playlist_track_counts,
+        }
     }
 
     /// How many rows in the catalogue came from an upstream Qobuz source rather
@@ -376,6 +505,24 @@ fn ensure_artist(
     id
 }
 
+/// Resolve a genre's localized parent genre from Qobuz's `genre.path`
+/// (`[root_id, ..., leaf_id]`) and the `genre/list` root map. Falls back to
+/// `genre` when no root id matches.
+pub fn resolve_parent_genre(
+    genre: &str,
+    genre_path: &[u32],
+    genre_parents: &HashMap<u32, String>,
+) -> String {
+    if let Some(root_id) = genre_path.first() {
+        if let Some(parent) = genre_parents.get(root_id) {
+            if !parent.trim().is_empty() {
+                return parent.clone();
+            }
+        }
+    }
+    genre.to_string()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ensure_album(
     albums: &mut Vec<Album>,
@@ -384,6 +531,7 @@ fn ensure_album(
     title: &str,
     artist_id: usize,
     genre: &str,
+    parent_genre: &str,
     label: &str,
     year: u16,
     hires: bool,
@@ -405,6 +553,21 @@ fn ensure_album(
         if albums[i].product_type.is_empty() && !product_type.trim().is_empty() {
             albums[i].product_type = product_type.trim().to_string();
         }
+        if (albums[i].parent_genre.is_empty() || albums[i].parent_genre == albums[i].genre)
+            && !parent_genre.trim().is_empty()
+            && parent_genre != albums[i].genre
+        {
+            albums[i].parent_genre = parent_genre.to_string();
+        }
+        if albums[i].label.is_empty() && !label.trim().is_empty() {
+            albums[i].label = label.to_string();
+        }
+        if albums[i].year == 0 && year > 0 {
+            albums[i].year = year;
+        }
+        if albums[i].cover.is_none() && cover.is_some() {
+            albums[i].cover = cover;
+        }
         return i;
     }
     let id = albums.len();
@@ -414,7 +577,11 @@ fn ensure_album(
         title: if title.trim().is_empty() { "Single".to_string() } else { title.to_string() },
         artist_id,
         genre: genre.to_string(),
-        parent_genre: genre.to_string(),
+        parent_genre: if parent_genre.trim().is_empty() {
+            genre.to_string()
+        } else {
+            parent_genre.to_string()
+        },
         label: label.to_string(),
         year,
         hires,
@@ -440,12 +607,14 @@ fn push_track(
     album_key: &mut HashMap<String, usize>,
     t: &RemoteTrack,
     in_library: bool,
+    genre_parents: &HashMap<u32, String>,
 ) -> usize {
     let k = track_key_of(t);
     if let Some(&i) = track_key.get(&k) {
         return i;
     }
     let genre = if t.genre.trim().is_empty() { NO_GENRE.to_string() } else { t.genre.clone() };
+    let parent_genre = resolve_parent_genre(&genre, &t.genre_path, genre_parents);
     let artist_id =
         ensure_artist(artists, artist_key, &t.artist_id, &t.artist, &genre, t.cover.clone());
     let album_id = ensure_album(
@@ -455,6 +624,7 @@ fn push_track(
         &t.album,
         artist_id,
         &genre,
+        &parent_genre,
         &t.label,
         t.year,
         t.hires,
@@ -477,8 +647,8 @@ fn push_track(
         title: t.title.clone(),
         artist_id,
         album_id,
-        genre: genre.clone(),
-        parent_genre: genre,
+        genre,
+        parent_genre,
         label: t.label.clone(),
         year: t.year,
         duration_s: t.duration_s,
@@ -515,6 +685,7 @@ mod tests {
             album_tracks_count: 0,
             album_release_type: String::new(),
             album_product_type: String::new(),
+            ..Default::default()
         }
     }
 
@@ -549,6 +720,7 @@ mod tests {
             cover: None,
             release_type: String::new(),
             product_type: String::new(),
+            ..Default::default()
         });
         // exactly one of its eleven tracks is saved here
         lib.tracks.push(track("t1", "Untitled 1", "9", "Djrum", "alb1", "Under Tangled Silence"));
@@ -595,6 +767,7 @@ mod tests {
             cover: Some("https://cdn/alb777.jpg".into()),
             release_type: "album".into(),
             product_type: "album".into(),
+            ..Default::default()
         });
         lib.tracks.push(track("900001", "Orange Sky", "55123", "Ada Larkin", "alb777", "Slow Light"));
         lib.tracks.push(track("900002", "Slow Light", "55123", "Ada Larkin", "alb777", "Slow Light"));
@@ -719,6 +892,7 @@ mod tests {
             cover: None,
             release_type: "album".into(),
             product_type: "album".into(),
+            ..Default::default()
         });
         // only one of the nine tracks is in the account's saved tracks
         lib.tracks.push(track("900001", "Orange Sky", "55123", "Ada Larkin", "alb777", "Slow Light"));
@@ -752,6 +926,7 @@ mod tests {
             cover: None,
             release_type: "single".into(),
             product_type: "single".into(),
+            ..Default::default()
         });
         lib.tracks.push(track("900010", "Blue Hour", "55123", "Ada Larkin", "alb1", "Blue Hour"));
 
@@ -869,6 +1044,7 @@ mod tests {
             cover: None,
             release_type: "album".into(),
             product_type: "album".into(),
+            ..Default::default()
         });
         for (id, title) in [("900001", "Orange Sky"), ("900002", "Slow Light"), ("900003", "Neon Harbour")] {
             lib.tracks.push(track(id, title, "55123", "Ada Larkin", "alb777", "Slow Light"));
