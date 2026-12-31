@@ -7,6 +7,7 @@
 //! candidates plus provider-scoped signals ([`SavedProviderSignals`]) that bind
 //! cleanly onto any rebuilt [`Catalog`] as a generic [`SignalContribution`].
 
+pub mod metabrainz;
 pub mod qobuz;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -15,8 +16,8 @@ use std::sync::Mutex;
 
 use resonance_search::{HostRateLimiter, PullBudget};
 use resonance_taste::{
-    CandidateProvenance, CreditLink, CreditRole, EntityTarget, LabelMetadata, SignalContribution,
-    SimilarityEdge, SimilarityKind,
+    CandidateProvenance, CreditLink, CreditRole, EntityTags, EntityTarget, LabelMetadata,
+    SignalContribution, SimilarityEdge, SimilarityKind, WeightedTag,
 };
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +78,12 @@ pub enum SavedEntityRef {
     Artist { qid: String },
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedEntityTags {
+    pub target: SavedEntityRef,
+    pub tags: Vec<WeightedTag>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedCredit {
     pub target: SavedEntityRef,
@@ -109,6 +116,8 @@ pub struct SavedProviderSignals {
     #[serde(default)]
     pub labels: Vec<LabelMetadata>,
     #[serde(default)]
+    pub entity_tags: Vec<SavedEntityTags>,
+    #[serde(default)]
     pub credits: Vec<SavedCredit>,
     #[serde(default)]
     pub similarity_edges: Vec<SavedSimilarity>,
@@ -119,6 +128,7 @@ pub struct SavedProviderSignals {
 impl SavedProviderSignals {
     pub fn is_empty(&self) -> bool {
         self.labels.is_empty()
+            && self.entity_tags.is_empty()
             && self.credits.is_empty()
             && self.similarity_edges.is_empty()
             && self.provenance.is_empty()
@@ -159,6 +169,41 @@ impl SavedProviderSignals {
             } else {
                 label_idx.insert(key, self.labels.len());
                 self.labels.push(l.clone());
+            }
+        }
+
+        let mut tag_idx: HashMap<SavedEntityRef, usize> = self
+            .entity_tags
+            .iter()
+            .enumerate()
+            .map(|(i, et)| (et.target.clone(), i))
+            .collect();
+        for et in &other.entity_tags {
+            if et.tags.is_empty() {
+                continue;
+            }
+            if let Some(&idx) = tag_idx.get(&et.target) {
+                let existing = &mut self.entity_tags[idx].tags;
+                let mut by_name: HashMap<String, usize> = existing
+                    .iter()
+                    .enumerate()
+                    .map(|(i, wt)| (wt.name.trim().to_ascii_lowercase(), i))
+                    .collect();
+                for wt in &et.tags {
+                    let k = wt.name.trim().to_ascii_lowercase();
+                    if k.is_empty() || wt.weight <= 0.0 {
+                        continue;
+                    }
+                    if let Some(&pos) = by_name.get(&k) {
+                        existing[pos].weight = existing[pos].weight.max(wt.weight);
+                    } else {
+                        by_name.insert(k, existing.len());
+                        existing.push(wt.clone());
+                    }
+                }
+            } else {
+                tag_idx.insert(et.target.clone(), self.entity_tags.len());
+                self.entity_tags.push(et.clone());
             }
         }
 
@@ -248,7 +293,19 @@ impl SavedProviderSignals {
         SignalContribution {
             provider: provider.to_string(),
             labels: self.labels.clone(),
-            entity_tags: Vec::new(),
+            entity_tags: self
+                .entity_tags
+                .iter()
+                .filter_map(|et| {
+                    if et.tags.is_empty() {
+                        return None;
+                    }
+                    Some(EntityTags {
+                        target: resolve(&et.target)?,
+                        tags: et.tags.clone(),
+                    })
+                })
+                .collect(),
             credits: self
                 .credits
                 .iter()
@@ -296,6 +353,9 @@ pub struct ProviderOutput {
     pub albums: Vec<RemoteAlbum>,
     pub genre_parents: HashMap<u32, String>,
     pub signals: SavedProviderSignals,
+    /// Additional provider-scoped signals (e.g. `"musicbrainz"` and
+    /// `"listenbrainz"` emitted alongside catalog-resolved artist leads).
+    pub extra_provider_signals: BTreeMap<String, SavedProviderSignals>,
     pub notes: Vec<String>,
     pub cache_hits: u32,
     pub live_calls: u32,
@@ -365,6 +425,13 @@ pub struct CandidatePool {
     pub genre_parents: HashMap<u32, String>,
     #[serde(default)]
     pub provider_signals: BTreeMap<String, SavedProviderSignals>,
+    /// Track Qobuz IDs already definitively processed by MetaBrainz trickle
+    /// (persisted across restarts so each session advances to new items).
+    #[serde(default)]
+    pub enriched_track_ids: HashSet<String>,
+    /// Artist MBIDs already definitively processed for MusicBrainz relations.
+    #[serde(default)]
+    pub enriched_artist_mbids: HashSet<String>,
 }
 
 #[allow(dead_code)]
@@ -378,6 +445,8 @@ impl CandidatePool {
             albums: Vec::new(),
             genre_parents: HashMap::new(),
             provider_signals: BTreeMap::new(),
+            enriched_track_ids: HashSet::new(),
+            enriched_artist_mbids: HashSet::new(),
         }
     }
 
@@ -442,7 +511,14 @@ impl CandidatePool {
         now_s: u64,
     ) {
         self.version = CANDIDATE_POOL_VERSION;
-        self.updated_at_s = now_s;
+        // Only catalog discovery pulls refresh `updated_at_s` (which governs
+        // the 6-hour Qobuz background top-up staleness check); background
+        // MetaBrainz enrichment must not suppress Qobuz top-ups.
+        let is_external_enrichment = output.provider_id == resonance_metabrainz::PROVIDER_LISTENBRAINZ
+            || output.provider_id == resonance_metabrainz::PROVIDER_MUSICBRAINZ;
+        if !is_external_enrichment {
+            self.updated_at_s = now_s;
+        }
 
         for (&gid, name) in &output.genre_parents {
             self.genre_parents.insert(gid, name.clone());
@@ -507,6 +583,14 @@ impl CandidatePool {
                 .entry(output.provider_id.clone())
                 .or_default()
                 .merge_from(&output.signals);
+        }
+        for (prov, sigs) in &output.extra_provider_signals {
+            if !prov.is_empty() && !sigs.is_empty() {
+                self.provider_signals
+                    .entry(prov.clone())
+                    .or_default()
+                    .merge_from(sigs);
+            }
         }
 
         self.prune(now_s);
@@ -576,12 +660,36 @@ impl CandidatePool {
         self.albums.iter().map(|a| a.album.clone()).collect()
     }
 
+    /// Remove all persisted signals for the named providers (e.g.
+    /// `["musicbrainz", "listenbrainz"]` when the user turns off external
+    /// metadata in Settings). Returns true if any entry was removed.
+    pub fn remove_provider_signals(&mut self, providers: &[&str]) -> bool {
+        let mut removed = false;
+        for &p in providers {
+            if self.provider_signals.remove(p).is_some() {
+                removed = true;
+            }
+        }
+        removed
+    }
+
     /// Bind all persisted provider signals (plus free library metadata from
     /// `lib`) to `cat` for `resonance_taste::Recommender`.
     pub fn signal_contributions(
         &self,
         lib: &QobuzLibrary,
         cat: &Catalog,
+    ) -> Vec<(String, SignalContribution)> {
+        self.signal_contributions_filtered(lib, cat, true)
+    }
+
+    /// Bind persisted provider signals to `cat`, excluding `"musicbrainz"` and
+    /// `"listenbrainz"` whenever `include_external_metadata` is false.
+    pub fn signal_contributions_filtered(
+        &self,
+        lib: &QobuzLibrary,
+        cat: &Catalog,
+        include_external_metadata: bool,
     ) -> Vec<(String, SignalContribution)> {
         let mut out = Vec::new();
         let mut qobuz_merged = qobuz::extract_library_signals(lib);
@@ -596,6 +704,12 @@ impl CandidatePool {
         }
         for (provider, sigs) in &self.provider_signals {
             if provider == qobuz::PROVIDER_ID || sigs.is_empty() {
+                continue;
+            }
+            if !include_external_metadata
+                && (provider == resonance_metabrainz::PROVIDER_MUSICBRAINZ
+                    || provider == resonance_metabrainz::PROVIDER_LISTENBRAINZ)
+            {
                 continue;
             }
             out.push((

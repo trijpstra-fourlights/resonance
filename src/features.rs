@@ -117,7 +117,12 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// `refreshAll`, `REFRESH_DEBOUNCE_MS`, `UNSHOWN_TRACK_FLOOR`,
 /// `UNSHOWN_ALBUM_FLOOR`, `UPSTREAM_TOPUP_MAX_AGE_S`, non-yanking top-up
 /// banner, and rich discovery reason copy); see `MECHANICS.md` §76.
-pub const REQUIRED_FEATURES: usize = 47;
+/// 47 → 48 on 2026-12-31 (Phase 4): "External music metadata via standalone
+/// MusicBrainz and ListenBrainz provider" — strictly decoupled pure-Rust
+/// `metabrainz/` crate + Desktop ureq adapter + Android OkHttp/Wi-Fi adapter,
+/// default ON Settings toggle with immediate signal retraction; see
+/// `MECHANICS.md` §77.
+pub const REQUIRED_FEATURES: usize = 48;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

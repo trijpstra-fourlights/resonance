@@ -86,6 +86,42 @@ pub const UNSHOWN_ALBUM_FLOOR: usize = 60;
 /// startup schedules a budgeted background top-up (**estimated**).
 pub const UPSTREAM_TOPUP_MAX_AGE_S: u64 = 6 * 3_600;
 
+/// Grace delay (60 seconds) after startup before the first low-rate MetaBrainz
+/// background trickle runs, guaranteeing zero startup network burst (**estimated**).
+pub const METABRAINZ_STARTUP_GRACE_S: u64 = 60;
+
+/// Payload sent back from the low-priority MetaBrainz trickle thread:
+/// `(merged_output, enriched_track_ids, enriched_artist_mbids)`.
+type MetaBrainzTrickleReply = (crate::providers::ProviderOutput, Vec<String>, Vec<String>);
+
+/// Decide whether the low-priority MetaBrainz background trickle worker should
+/// start a small (5–10 item) enrichment pass right now.
+///
+/// Pure and clock-injected so startup grace, 30-minute periodic cadence,
+/// settings toggle, and `--fixture` network isolation are all tested directly.
+#[allow(clippy::too_many_arguments)]
+pub fn should_metabrainz_trickle(
+    enabled: bool,
+    signed_in: bool,
+    fixture_active: bool,
+    lib_ready: bool,
+    in_flight: bool,
+    uptime_s: u64,
+    last_trickle_s: Option<u64>,
+    now_s: u64,
+) -> bool {
+    if !enabled || !signed_in || fixture_active || !lib_ready || in_flight {
+        return false;
+    }
+    if uptime_s < METABRAINZ_STARTUP_GRACE_S {
+        return false;
+    }
+    match last_trickle_s {
+        None => true,
+        Some(prev) => now_s.saturating_sub(prev) >= resonance_metabrainz::TRICKLE_INTERVAL_S,
+    }
+}
+
 /// Outcome of pressing the unified "Refresh all" action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefreshAllOutcome {
@@ -884,6 +920,17 @@ pub struct ResonanceApp {
     pub artist_disk: crate::search_cache::DiskCache,
     pub api_cache: crate::search_cache::ApiCache,
     qobuz_limiter: std::sync::Arc<std::sync::Mutex<resonance_search::HostRateLimiter>>,
+    mb_limiter: std::sync::Arc<std::sync::Mutex<resonance_search::HostRateLimiter>>,
+    lb_limiter: std::sync::Arc<std::sync::Mutex<resonance_search::HostRateLimiter>>,
+    /// Low-priority background MetaBrainz trickle worker (5–10 items per
+    /// session, periodic 30 min cadence; never runs under `--fixture` or when
+    /// `settings.external_metadata` is false).
+    metabrainz_rx: Option<std::sync::mpsc::Receiver<MetaBrainzTrickleReply>>,
+    metabrainz_enriched_tracks: std::collections::HashSet<String>,
+    metabrainz_enriched_artist_mbids: std::collections::HashSet<String>,
+    metabrainz_last_trickle_s: Option<u64>,
+    pub metabrainz_status: String,
+    app_started_s: u64,
     /// Persistent aging pool of upstream tracks, unexpanded candidate albums,
     /// localized genre-parent map, and per-provider signals.
     pub candidate_pool: crate::providers::CandidatePool,
@@ -1199,6 +1246,22 @@ impl ResonanceApp {
                     resonance_search::HostKind::QobuzDiscovery,
                 ),
             )),
+            mb_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::MusicBrainz,
+                ),
+            )),
+            lb_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::ListenBrainz,
+                ),
+            )),
+            metabrainz_rx: None,
+            metabrainz_enriched_tracks: std::collections::HashSet::new(),
+            metabrainz_enriched_artist_mbids: std::collections::HashSet::new(),
+            metabrainz_last_trickle_s: None,
+            metabrainz_status: String::new(),
+            app_started_s: crate::plays::now_unix(),
             candidate_pool: crate::providers::CandidatePool::default(),
             impressions: crate::impressions::ImpressionStore::default(),
             last_refresh_all_ms: None,
@@ -1272,6 +1335,8 @@ impl ResonanceApp {
             app.impressions = crate::impressions::ImpressionStore::load(&uid, now_s);
             if let Some(pool) = crate::providers::CandidatePool::load(&uid, now_s) {
                 app.upstream_rows = pool.remote_tracks();
+                app.metabrainz_enriched_tracks = pool.enriched_track_ids.clone();
+                app.metabrainz_enriched_artist_mbids = pool.enriched_artist_mbids.clone();
                 app.candidate_pool = pool;
             } else {
                 app.candidate_pool = crate::providers::CandidatePool::new(&uid);
@@ -1338,11 +1403,16 @@ impl ResonanceApp {
     fn sync_recommender_signals(&mut self) {
         let now_s = crate::plays::now_unix();
         let mut store = resonance_taste::SignalStore::new();
-        for (provider, contrib) in self
-            .candidate_pool
-            .signal_contributions(&self.library, &self.cat)
-        {
+        for (provider, contrib) in self.candidate_pool.signal_contributions_filtered(
+            &self.library,
+            &self.cat,
+            self.settings.external_metadata,
+        ) {
             store.set_provider(provider, contrib);
+        }
+        if !self.settings.external_metadata {
+            store.remove_provider(resonance_metabrainz::PROVIDER_MUSICBRAINZ);
+            store.remove_provider(resonance_metabrainz::PROVIDER_LISTENBRAINZ);
         }
         let imp = self.impressions.to_engine_impressions(&self.cat, now_s);
         let rec = std::mem::replace(
@@ -1354,6 +1424,43 @@ impl ResonanceApp {
             ),
         );
         self.rec = rec.with_signals(store).with_impressions(imp);
+    }
+
+    /// Enable or disable external music metadata (MusicBrainz & ListenBrainz).
+    /// Turning it off immediately stops any in-flight trickle, removes
+    /// `"musicbrainz"` and `"listenbrainz"` signals from the taste engine and
+    /// candidate pool, and re-ranks shelves cleanly.
+    pub fn set_external_metadata(&mut self, enabled: bool) {
+        if self.settings.external_metadata == enabled {
+            return;
+        }
+        self.settings.external_metadata = enabled;
+        let _ = self.settings.save();
+        if !enabled {
+            self.metabrainz_rx = None;
+            self.metabrainz_status.clear();
+            self.metabrainz_enriched_tracks.clear();
+            self.metabrainz_enriched_artist_mbids.clear();
+            self.candidate_pool.enriched_track_ids.clear();
+            self.candidate_pool.enriched_artist_mbids.clear();
+            self.candidate_pool.remove_provider_signals(&[
+                resonance_metabrainz::PROVIDER_MUSICBRAINZ,
+                resonance_metabrainz::PROVIDER_LISTENBRAINZ,
+            ]);
+            let _ = self.candidate_pool.save();
+            self.rec
+                .signals
+                .remove_provider(resonance_metabrainz::PROVIDER_MUSICBRAINZ);
+            self.rec
+                .signals
+                .remove_provider(resonance_metabrainz::PROVIDER_LISTENBRAINZ);
+        } else {
+            self.metabrainz_last_trickle_s = None;
+        }
+        self.sync_recommender_signals();
+        if self.lib_state == LibState::Ready && !self.cat.is_empty() {
+            self.refresh_suggestions();
+        }
     }
 
     /// Look at the clock — at most once a minute, from `update` — and re-rank
@@ -3522,6 +3629,11 @@ impl ResonanceApp {
         self.impressions.clear();
         self.impressions.user_id = uid.clone();
         self.candidate_pool = crate::providers::CandidatePool::new(uid);
+        self.metabrainz_rx = None;
+        self.metabrainz_enriched_tracks.clear();
+        self.metabrainz_enriched_artist_mbids.clear();
+        self.metabrainz_last_trickle_s = None;
+        self.metabrainz_status.clear();
         self.pending_discoveries = 0;
         self.topup_banner.clear();
         self.upstream_last = None;
@@ -4883,6 +4995,10 @@ impl eframe::App for ResonanceApp {
         self.poll_library();
         // Upstream candidates (album/suggest) arrive the same way.
         self.poll_upstream();
+        // Low-rate MetaBrainz background trickle (zero startup burst; periodic
+        // 30-minute cadence; 100% disabled under `--fixture` or when toggled off).
+        self.poll_metabrainz();
+        self.maybe_start_metabrainz_trickle(crate::plays::now_unix());
         // The search worker and the album/artist page workers are picked up
         // here, so no frame ever waits on the network.
         self.poll_page_fetches();
@@ -5221,6 +5337,8 @@ impl ResonanceApp {
             if self.candidate_pool.user_id != uid {
                 if let Some(pool) = crate::providers::CandidatePool::load(&uid, now_s) {
                     self.upstream_rows = pool.remote_tracks();
+                    self.metabrainz_enriched_tracks = pool.enriched_track_ids.clone();
+                    self.metabrainz_enriched_artist_mbids = pool.enriched_artist_mbids.clone();
                     self.candidate_pool = pool;
                 } else {
                     self.candidate_pool = crate::providers::CandidatePool::new(&uid);
@@ -5461,7 +5579,12 @@ impl ResonanceApp {
             self.upstream_rows.drain(0..cut);
         }
         let added_total = added_tracks + added_albums;
-        if added_total > 0 || !output.signals.is_empty() {
+        let has_signals = !output.signals.is_empty()
+            || output
+                .extra_provider_signals
+                .values()
+                .any(|s| !s.is_empty());
+        if added_total > 0 || has_signals {
             if added_tracks > 0 {
                 self.restore_saved_plays_from(before);
             }
@@ -5481,20 +5604,207 @@ impl ResonanceApp {
                 self.topup_banner = format_topup_ready(self.pending_discoveries);
             }
         }
-        let mut s = if added_total > 0 {
-            format!(
-                "{added_tracks} new tracks and {added_albums} new releases cached ({} cached, {} live)",
-                output.cache_hits, output.live_calls
-            )
-        } else if output.tracks.is_empty() && output.albums.is_empty() {
-            "no new records came back from Qobuz this time".to_string()
-        } else {
-            "Qobuz had nothing new this time".to_string()
-        };
-        if let Some(note) = output.notes.first() {
-            s.push_str(&format!(" · {note}"));
+        let is_external_enrichment = output.provider_id
+            == resonance_metabrainz::PROVIDER_LISTENBRAINZ
+            || output.provider_id == resonance_metabrainz::PROVIDER_MUSICBRAINZ;
+        if !is_external_enrichment {
+            let mut s = if added_total > 0 {
+                format!(
+                    "{added_tracks} new tracks and {added_albums} new releases cached ({} cached, {} live)",
+                    output.cache_hits, output.live_calls
+                )
+            } else if output.tracks.is_empty() && output.albums.is_empty() {
+                "no new records came back from Qobuz this time".to_string()
+            } else {
+                "Qobuz had nothing new this time".to_string()
+            };
+            if let Some(note) = output.notes.first() {
+                s.push_str(&format!(" · {note}"));
+            }
+            self.upstream_status = s;
         }
-        self.upstream_status = s;
+    }
+
+    /// Launch a low-rate background MetaBrainz trickle pass (5–10 unenriched
+    /// items per session, periodic 30-min cadence while open, zero startup
+    /// burst, never in `--fixture` mode or when external metadata is off).
+    pub fn maybe_start_metabrainz_trickle(&mut self, now_s: u64) -> bool {
+        let uptime_s = now_s.saturating_sub(self.app_started_s);
+        if !should_metabrainz_trickle(
+            self.settings.external_metadata,
+            self.qobuz.is_some(),
+            crate::fixture::is_active(),
+            self.lib_state == LibState::Ready && !self.cat.is_empty(),
+            self.metabrainz_rx.is_some(),
+            uptime_s,
+            self.metabrainz_last_trickle_s,
+            now_s,
+        ) {
+            return false;
+        }
+        let (items, artists, owned_names) =
+            crate::providers::metabrainz::descriptors_from_library(&self.library);
+        if items.is_empty() {
+            return false;
+        }
+        let already_tracks = self.metabrainz_enriched_tracks.clone();
+        let already_artists = self.metabrainz_enriched_artist_mbids.clone();
+        if resonance_metabrainz::select_trickle_items(
+            &items,
+            &already_tracks,
+            resonance_metabrainz::TRICKLE_ITEMS_PER_SESSION,
+        )
+        .is_empty()
+        {
+            self.metabrainz_last_trickle_s = Some(now_s);
+            return false;
+        }
+
+        // Cross-provider corroboration names: artists already surfaced by Qobuz.
+        let corroborated: std::collections::HashSet<String> = self
+            .candidate_pool
+            .albums
+            .iter()
+            .map(|a| a.album.artist.clone())
+            .chain(self.candidate_pool.tracks.iter().map(|t| t.track.artist.clone()))
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+
+        let profile = self.profile();
+        let seeds = crate::providers::qobuz::build_seed_snapshot(
+            &self.library,
+            &self.cat,
+            &profile,
+            &self.history,
+            &std::collections::HashSet::new(),
+            self.now_hour,
+            self.variety_salt,
+        );
+        let api = self.api();
+        let cache = self.api_cache.clone();
+        let mb_lim = self.mb_limiter.clone();
+        let lb_lim = self.lb_limiter.clone();
+        let q_lim = self.qobuz_limiter.clone();
+
+        self.metabrainz_last_trickle_s = Some(now_s);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.metabrainz_rx = Some(rx);
+        std::thread::spawn(move || {
+            let mb = crate::providers::metabrainz::MetaBrainzProvider::new(
+                crate::providers::metabrainz::MetaBrainzConfig::default(),
+            );
+            let mut mb_budget = resonance_search::PullBudget::new(10);
+            let mut lb_budget = resonance_search::PullBudget::new(15);
+            let enriched = mb.enrich(
+                &items,
+                &artists,
+                &owned_names,
+                &corroborated,
+                &already_tracks,
+                &already_artists,
+                &cache,
+                &mb_lim,
+                &lb_lim,
+                &mut mb_budget,
+                &mut lb_budget,
+                now_s,
+            );
+            let done_tracks = enriched.enriched_track_ids.clone();
+            let done_artists = enriched.enriched_artist_mbids.clone();
+            let leads = enriched.artist_leads.clone();
+            let mut merged = enriched.into_provider_output();
+
+            // Budgeted resolution of top 3–5 unowned artist leads via active
+            // catalog provider (QobuzTasteProvider, cached qobuz/resolve 14d neg).
+            if !leads.is_empty() {
+                let qobuz = crate::providers::qobuz::QobuzTasteProvider::new(&api);
+                let mut q_budget = resonance_search::PullBudget::new(10);
+                let resolved = qobuz.resolve_artist_leads(
+                    &leads,
+                    &seeds,
+                    &cache,
+                    &q_lim,
+                    &mut q_budget,
+                    now_s,
+                    resonance_metabrainz::MAX_ARTIST_LEADS_PER_REFRESH,
+                );
+                merged.tracks.extend(resolved.tracks);
+                merged.albums.extend(resolved.albums);
+                merged.cache_hits += resolved.cache_hits;
+                merged.live_calls += resolved.live_calls;
+                merged.notes.extend(resolved.notes);
+                if !resolved.signals.is_empty() {
+                    merged
+                        .extra_provider_signals
+                        .entry(crate::providers::qobuz::PROVIDER_ID.to_string())
+                        .or_default()
+                        .merge_from(&resolved.signals);
+                }
+                for (prov, sigs) in resolved.extra_provider_signals {
+                    if prov == merged.provider_id {
+                        merged.signals.merge_from(&sigs);
+                    } else {
+                        merged
+                            .extra_provider_signals
+                            .entry(prov)
+                            .or_default()
+                            .merge_from(&sigs);
+                    }
+                }
+            }
+            let _ = tx.send((merged, done_tracks, done_artists));
+        });
+        true
+    }
+
+    fn poll_metabrainz(&mut self) {
+        let arrived = match &self.metabrainz_rx {
+            Some(rx) => match rx.try_recv() {
+                Ok(v) => Some(Ok(v)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Err(())),
+            },
+            None => None,
+        };
+        match arrived {
+            Some(Ok((output, done_tracks, done_artists))) => {
+                self.metabrainz_rx = None;
+                // Respect toggling off mid-flight: discard cleanly.
+                if !self.settings.external_metadata {
+                    return;
+                }
+                for id in done_tracks {
+                    self.candidate_pool.enriched_track_ids.insert(id.clone());
+                    self.metabrainz_enriched_tracks.insert(id);
+                }
+                for mbid in done_artists {
+                    self.candidate_pool
+                        .enriched_artist_mbids
+                        .insert(mbid.clone());
+                    self.metabrainz_enriched_artist_mbids.insert(mbid);
+                }
+                let now_s = crate::plays::now_unix();
+                let notes = output.notes.first().cloned().unwrap_or_default();
+                let calls = output.live_calls;
+                let hits = output.cache_hits;
+                self.apply_upstream_output(output, now_s);
+                self.metabrainz_status = if notes.is_empty() {
+                    format!(
+                        "metadata enriched ({} tracks trickled · {hits} cached, {calls} live)",
+                        self.metabrainz_enriched_tracks.len()
+                    )
+                } else {
+                    format!(
+                        "metadata enriched ({} cached, {calls} live) · {notes}",
+                        hits
+                    )
+                };
+            }
+            Some(Err(())) => {
+                self.metabrainz_rx = None;
+            }
+            None => {}
+        }
     }
 
     /// Real plays saved by earlier runs, matched back to the library by Qobuz
@@ -5951,6 +6261,11 @@ impl ResonanceApp {
             // the library belonged to the account that just left
             self.library = qobuz::QobuzLibrary::default();
             self.candidate_pool = crate::providers::CandidatePool::default();
+            self.metabrainz_rx = None;
+            self.metabrainz_enriched_tracks.clear();
+            self.metabrainz_enriched_artist_mbids.clear();
+            self.metabrainz_last_trickle_s = None;
+            self.metabrainz_status.clear();
             self.impressions = crate::impressions::ImpressionStore::default();
             self.pending_discoveries = 0;
             self.topup_banner.clear();
@@ -11170,6 +11485,43 @@ impl ResonanceApp {
         });
         ui.add_space(theme::GAP_SECTION);
 
+        // ── Discovery sources (External music metadata) ─────────────────────
+        shell::section_header(ui, "DISCOVERY SOURCES", None);
+        ui.add_space(theme::GAP_XS);
+        theme::card_frame().show(ui, |ui| {
+            ui.set_width(inner);
+            let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+            let mut ext = self.settings.external_metadata;
+            let cb = ui
+                .checkbox(
+                    &mut ext,
+                    egui::RichText::new(
+                        "External music metadata (MusicBrainz & ListenBrainz)",
+                    )
+                    .size(theme::SIZE_LEAD),
+                )
+                .on_hover_text(
+                    "On by default. Trickles artist names, track ISRCs, and release titles \
+                     (never Qobuz credentials or user identity) in small cached batches to \
+                     MusicBrainz and ListenBrainz for fine-grained tags, band connections, \
+                     and co-listen discovery.",
+                );
+            ui.horizontal(|ui| {
+                ui.add_space(indent);
+                wrapped(
+                    ui,
+                    "Sends artist names, track ISRCs, and release titles (never Qobuz credentials or account identity) in small cached batches for community tags, band-member links, and co-listen discovery. Turning this off stops requests and removes those signals immediately.",
+                    account_ui::HELP_SIZE,
+                    TEXT_DIM,
+                    inner - indent,
+                );
+            });
+            if cb.changed() {
+                self.set_external_metadata(ext);
+            }
+        });
+        ui.add_space(theme::GAP_SECTION);
+
         // ── The weights ─────────────────────────────────────────────────────
         shell::section_header(ui, "THE ENGINE'S WEIGHTS", None);
         ui.add_space(theme::GAP_XS);
@@ -13528,6 +13880,22 @@ mod tests {
                     resonance_search::HostKind::QobuzDiscovery,
                 ),
             )),
+            mb_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::MusicBrainz,
+                ),
+            )),
+            lb_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::ListenBrainz,
+                ),
+            )),
+            metabrainz_rx: None,
+            metabrainz_enriched_tracks: std::collections::HashSet::new(),
+            metabrainz_enriched_artist_mbids: std::collections::HashSet::new(),
+            metabrainz_last_trickle_s: None,
+            metabrainz_status: String::new(),
+            app_started_s: crate::plays::now_unix(),
             candidate_pool: crate::providers::CandidatePool::default(),
             impressions: crate::impressions::ImpressionStore::default(),
             last_refresh_all_ms: None,
@@ -13721,6 +14089,7 @@ mod tests {
             }],
             genre_parents: std::collections::HashMap::new(),
             signals: crate::providers::SavedProviderSignals::default(),
+            extra_provider_signals: std::collections::BTreeMap::new(),
             notes: Vec::new(),
             cache_hits: 1,
             live_calls: 2,
@@ -13794,6 +14163,7 @@ mod tests {
             albums: Vec::new(),
             genre_parents: std::collections::HashMap::new(),
             signals: crate::providers::SavedProviderSignals::default(),
+            extra_provider_signals: std::collections::BTreeMap::new(),
             notes: Vec::new(),
             cache_hits: 0,
             live_calls: 1,
@@ -14526,6 +14896,170 @@ mod tests {
         assert_eq!(click(first.cancel.center()), Some(QueueClearAnswer::Cancel));
         assert_eq!(click(egui::pos2(10.0, 10.0)), Some(QueueClearAnswer::Cancel), "outside");
         assert_eq!(frame(&ctx, vec![key(egui::Key::Enter)]).answer, Some(QueueClearAnswer::Cancel));
+    }
+
+    #[test]
+    fn metabrainz_trickle_respects_startup_grace_30min_cadence_toggle_and_fixture_isolation() {
+        let t0 = 1_760_000_000u64;
+        // Zero startup burst during the grace window.
+        assert!(!should_metabrainz_trickle(true, true, false, true, false, 0, None, t0));
+        assert!(!should_metabrainz_trickle(
+            true,
+            true,
+            false,
+            true,
+            false,
+            METABRAINZ_STARTUP_GRACE_S - 1,
+            None,
+            t0
+        ));
+        // Eligible once settled.
+        assert!(should_metabrainz_trickle(
+            true,
+            true,
+            false,
+            true,
+            false,
+            METABRAINZ_STARTUP_GRACE_S,
+            None,
+            t0
+        ));
+        // Disabled under --fixture, when toggle is off, when signed out, or while in flight.
+        assert!(!should_metabrainz_trickle(true, true, true, true, false, 120, None, t0));
+        assert!(!should_metabrainz_trickle(false, true, false, true, false, 120, None, t0));
+        assert!(!should_metabrainz_trickle(true, false, false, true, false, 120, None, t0));
+        assert!(!should_metabrainz_trickle(true, true, false, true, true, 120, None, t0));
+        // Enforces 30-minute periodic cadence after a trickle ran.
+        assert!(!should_metabrainz_trickle(
+            true,
+            true,
+            false,
+            true,
+            false,
+            300,
+            Some(t0),
+            t0 + resonance_metabrainz::TRICKLE_INTERVAL_S - 1
+        ));
+        assert!(should_metabrainz_trickle(
+            true,
+            true,
+            false,
+            true,
+            false,
+            2_000,
+            Some(t0),
+            t0 + resonance_metabrainz::TRICKLE_INTERVAL_S
+        ));
+    }
+
+    #[test]
+    fn toggling_external_metadata_off_immediately_retracts_metabrainz_signals() {
+        let mut app = build_refresh_test_app();
+        assert!(app.settings.external_metadata, "must default ON");
+
+        let mut mb_sigs = crate::providers::SavedProviderSignals::default();
+        mb_sigs.labels.push(resonance_taste::LabelMetadata {
+            label_key: "Polydor".into(),
+            total_releases: None,
+            parent_group: Some("Universal Music Group".into()),
+            is_conglomerate: Some(true),
+        });
+        let mut lb_sigs = crate::providers::SavedProviderSignals::default();
+        let first_artist_qid = app.cat.artists[0].qobuz_id.clone();
+        lb_sigs.entity_tags.push(crate::providers::SavedEntityTags {
+            target: crate::providers::SavedEntityRef::Artist {
+                qid: first_artist_qid,
+            },
+            tags: vec![resonance_taste::WeightedTag {
+                name: "krautrock".into(),
+                weight: 1.0,
+            }],
+        });
+        app.candidate_pool.provider_signals.insert(
+            resonance_metabrainz::PROVIDER_MUSICBRAINZ.to_string(),
+            mb_sigs,
+        );
+        app.candidate_pool.provider_signals.insert(
+            resonance_metabrainz::PROVIDER_LISTENBRAINZ.to_string(),
+            lb_sigs,
+        );
+        app.sync_recommender_signals();
+        assert!(app
+            .rec
+            .signals
+            .provider_names()
+            .contains(&resonance_metabrainz::PROVIDER_MUSICBRAINZ));
+        assert!(app
+            .rec
+            .signals
+            .provider_names()
+            .contains(&resonance_metabrainz::PROVIDER_LISTENBRAINZ));
+
+        app.set_external_metadata(false);
+        assert!(!app.settings.external_metadata);
+        assert!(!app
+            .rec
+            .signals
+            .provider_names()
+            .contains(&resonance_metabrainz::PROVIDER_MUSICBRAINZ));
+        assert!(!app
+            .rec
+            .signals
+            .provider_names()
+            .contains(&resonance_metabrainz::PROVIDER_LISTENBRAINZ));
+        assert!(!app
+            .candidate_pool
+            .provider_signals
+            .contains_key(resonance_metabrainz::PROVIDER_MUSICBRAINZ));
+        assert!(!app
+            .candidate_pool
+            .provider_signals
+            .contains_key(resonance_metabrainz::PROVIDER_LISTENBRAINZ));
+        assert!(app.metabrainz_enriched_tracks.is_empty());
+        assert!(app.candidate_pool.enriched_track_ids.is_empty());
+    }
+
+    #[test]
+    fn metabrainz_only_extra_signals_sync_without_clobbering_qobuz_status_or_staleness() {
+        let mut app = build_refresh_test_app();
+        app.candidate_pool.updated_at_s = 10_000;
+        app.upstream_status = "5 new tracks cached".to_string();
+
+        let mut mb_sigs = crate::providers::SavedProviderSignals::default();
+        mb_sigs.labels.push(resonance_taste::LabelMetadata {
+            label_key: "Polydor".into(),
+            total_releases: None,
+            parent_group: Some("Universal Music Group".into()),
+            is_conglomerate: Some(true),
+        });
+        let mut extra = std::collections::BTreeMap::new();
+        extra.insert(
+            resonance_metabrainz::PROVIDER_MUSICBRAINZ.to_string(),
+            mb_sigs,
+        );
+        let output = crate::providers::ProviderOutput {
+            provider_id: resonance_metabrainz::PROVIDER_LISTENBRAINZ.to_string(),
+            tracks: Vec::new(),
+            albums: Vec::new(),
+            genre_parents: std::collections::HashMap::new(),
+            signals: crate::providers::SavedProviderSignals::default(),
+            extra_provider_signals: extra,
+            notes: Vec::new(),
+            cache_hits: 1,
+            live_calls: 1,
+        };
+
+        app.apply_upstream_output(output, 50_000);
+
+        // MusicBrainz-only extra signals must reach self.rec immediately.
+        assert!(app
+            .rec
+            .signals
+            .provider_names()
+            .contains(&resonance_metabrainz::PROVIDER_MUSICBRAINZ));
+        // Qobuz staleness timestamp & status must NOT be clobbered by MetaBrainz trickle.
+        assert_eq!(app.candidate_pool.updated_at_s, 10_000);
+        assert_eq!(app.upstream_status, "5 new tracks cached");
     }
 }
 

@@ -430,6 +430,7 @@ class QobuzApi(
                 year = if (t.year > 0) t.year else album.year,
                 cover = t.cover ?: album.cover,
                 artist = t.artist.ifBlank { album.artist },
+                artistId = t.artistId.ifBlank { album.artistId },
                 // the release's own size and kinds sit on the album object, and
                 // an `album/get` track carries no album to read them from
                 albumTracksCount = if (t.albumTracksCount > 0) t.albumTracksCount else album.tracksCount,

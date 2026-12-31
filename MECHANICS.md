@@ -8345,3 +8345,72 @@ unified local-rotation refresh button.
     `EditorialPick`) render identically in natural English across Desktop and
     Android, handling singular/plural counts, zero counts, empty optional
     fields, multi-artist lists, and provider display names.
+
+## 77. Standalone MetaBrainz Provider Module (MusicBrainz & ListenBrainz) (Phase 4, 2026-12-31)
+
+Every constant in this section is this rebuild's own design choice (`estimated`
+in `mechanics.json`): the original Qobuz app has no MusicBrainz or ListenBrainz
+integration.
+
+* **Strict provider modularity (`metabrainz/` crate)**:
+  * `resonance-metabrainz` (`metabrainz/Cargo.toml`) is a standalone optional
+    pure-Rust workspace crate depending **only** on `serde`, `serde_json`, and
+    `resonance-taste`. Neither `taste/` nor `taste-ffi/` nor the `:taste`
+    Android AAR ever depends on `metabrainz`, keeping the shared taste engine
+    100% vendor- and IO-agnostic.
+  * Holds pure request planners, batch splitters, response parsers, multi-seed
+    triangulator, generic `SignalContribution` mappers, and trickle selectors.
+  * Thin HTTP adapters live in `src/providers/metabrainz.rs` (Desktop, `ureq`,
+    surfacing `Retry-After`, `X-RateLimit-Remaining`, `X-RateLimit-Reset-In`
+    into `HostRateLimiter`, and strictly disabled under `--fixture`) and
+    `android/app/src/main/java/com/resonance/music/providers/MetaBrainzProvider.kt`
+    (Android, `OkHttpClient` + `ConnectivityManager` unmetered/Wi-Fi gate).
+* **Batch-first, MusicBrainz-light API pipeline (100% cached in `ApiCache`)**:
+  1. **MBID resolution** (`mb/isrc` / `lb/lookup`, 90d positive / 30d negative):
+     * Valid 12-char ISRC -> `GET https://musicbrainz.org/ws/2/isrc/{ISRC}?inc=artist-credits&fmt=json`
+       (`1 req / 1.15 s`, `User-Agent: Resonance/<version> (+https://github.com/trijpstra-fourlights/resonance)`).
+     * Missing ISRC -> `GET https://api.listenbrainz.org/1/metadata/lookup/?artist_name=...&recording_name=...&release_name=...`
+       (`1 req / 1 s`).
+  2. **Bulk tags & metadata** (`lb/meta_rec` / `lb/meta_artist`, 30d per MBID):
+     * `POST https://api.listenbrainz.org/1/metadata/recording/` (`inc = "artist tag release"`)
+       and `POST /1/metadata/artist/` (`inc = "tag"`) in batches of
+       `LB_META_BATCH_SIZE = 50` (within `25..=100`). Responses are split per
+       MBID into `ApiCache` and emit generic `EntityTags` (log-compressed vote
+       counts, capped at `MAX_TAGS_PER_ENTITY = 12`) under `"listenbrainz"`.
+  3. **Selective MusicBrainz artist/label relations** (`mb/artist`, 30d):
+     * Trickled `MB_ARTIST_RELATIONS_PER_SESSION = 4` (2–5 range) top
+       unenriched artists per session via
+       `GET https://musicbrainz.org/ws/2/artist/{mbid}?inc=tags+artist-rels+label-rels&fmt=json`.
+       Emits `CreditLink`s (`BandMember`, `Founder`, `Collaborator`,
+       `Producer`, `Composer`), corporate-parent `LabelMetadata`, and artist
+       tags under `"musicbrainz"`, plus side-project `ArtistLead`s.
+  4. **Batch co-listen similarity via ListenBrainz Labs** (`lb/sim_artists` / `lb/sim_recordings`, 14d per seed MBID):
+     * `POST https://labs.api.listenbrainz.org/similar-artists/json` and
+       `/similar-recordings/json` with **datasethoster array payload**
+       `[{"artist_mbids": [...batch...], "algorithm": "<active_algorithm>"}]`
+       (`LB_SIMILAR_BATCH_SIZE = 25`).
+     * Soft-fails on HTTP 400 without tripping the circuit breaker, dynamically
+       extracting active `session_based_days_*` algorithms from the 400 body or
+       a `GET` probe and stepping through fallback algorithms so MetaBrainz
+       snapshot rotations never break discovery.
+  5. **Multi-seed triangulation & budgeted catalog resolution**:
+     * Aggregates discovered artist leads locally, filters owned artists, and
+       prioritizes candidates endorsed by ≥2 independent user seeds
+       (`TRIANGULATION_MULTI_SEED_BOOST = 0.55` per extra seed) or corroborated
+       across independent providers (`TRIANGULATION_CORROBORATION_BOOST = 0.45`).
+     * Hands at most `MAX_ARTIST_LEADS_PER_REFRESH = 4` (3–5 range) top unowned
+       leads to `QobuzTasteProvider::resolve_artist_leads` / `resolveArtistLeads`,
+       which resolves via cached `qobuz/resolve` (30d positive / 14d negative on
+       miss) + `catalog/search` + cached `artist/get?extra=albums` (7d).
+* **Background trickle & Settings toggle (default ON)**:
+  * Zero startup burst: waits `METABRAINZ_STARTUP_GRACE_S = 60` s after startup
+    before trickling `TRICKLE_ITEMS_PER_SESSION = 8` (5–10 range) unenriched
+    items, then repeats every `TRICKLE_INTERVAL_S = 1800` s (30 min) on Desktop
+    while open (and only on unmetered/Wi-Fi networks on Android via
+    `ConnectivityManager`).
+  * Settings toggle **"External music metadata (MusicBrainz & ListenBrainz)"**
+    (`Settings::external_metadata` / `Settings.externalMetadata`) defaults ON
+    (`true`, backwards-compatible with older settings files). Turning it off
+    immediately stops enrichment, removes `"musicbrainz"` and `"listenbrainz"`
+    signals from the taste engine (`SignalStore` / `Engine.removeSignals`) and
+    candidate pool, and re-ranks shelves cleanly.

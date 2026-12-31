@@ -1119,6 +1119,346 @@ impl<'a> TasteProvider for QobuzTasteProvider<'a> {
     }
 }
 
+fn canonical_artist_match_key(name: &str) -> String {
+    let norm = resonance_metabrainz::normalize_name(name);
+    norm.strip_prefix("the ").unwrap_or(&norm).trim().to_string()
+}
+
+fn alnum_artist_match_key(name: &str) -> String {
+    canonical_artist_match_key(name)
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+fn pick_best_artist_match(
+    query: &str,
+    candidates: &[crate::qobuz::RemoteArtist],
+) -> Option<crate::qobuz::RemoteArtist> {
+    let target = canonical_artist_match_key(query);
+    if target.is_empty() {
+        return None;
+    }
+    // 1. Exact normalized match, preferring the artist entry with the most albums.
+    if let Some(exact) = candidates
+        .iter()
+        .filter(|a| !a.id.is_empty() && canonical_artist_match_key(&a.name) == target)
+        .max_by_key(|a| a.albums_count)
+    {
+        return Some(exact.clone());
+    }
+    // 2. Exact punctuation-insensitive match (e.g. "Neu!" vs "Neu", "A.R. Kane" vs "AR Kane"),
+    //    never arbitrary substring prefixes like "Can" -> "Candlemass".
+    let target_alnum = alnum_artist_match_key(query);
+    if target_alnum.len() >= 2 {
+        if let Some(alnum) = candidates
+            .iter()
+            .filter(|a| !a.id.is_empty() && alnum_artist_match_key(&a.name) == target_alnum)
+            .max_by_key(|a| a.albums_count)
+        {
+            return Some(alnum.clone());
+        }
+    }
+    None
+}
+
+impl<'a> QobuzTasteProvider<'a> {
+    /// Budgeted resolution of up to `max_leads` (default 3–5) triangulated
+    /// unowned [`resonance_metabrainz::ArtistLead`]s via cached
+    /// `qobuz/resolve` (30d positive / 14d negative on miss) + `catalog/search`
+    /// + `artist/get?extra=albums` (7d cache).
+    ///
+    /// Keeps `resonance-metabrainz` 100% catalog-agnostic: MetaBrainz emits
+    /// artist leads, and the active catalog provider (`QobuzTasteProvider`)
+    /// resolves them to playable releases and emits generic `SimilarityEdge`s /
+    /// `CreditLink`s under the originating provider IDs (`"listenbrainz"` /
+    /// `"musicbrainz"`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_artist_leads(
+        &self,
+        leads: &[resonance_metabrainz::ArtistLead],
+        seeds: &SeedSnapshot,
+        cache: &ApiCache,
+        limiter: &Mutex<HostRateLimiter>,
+        budget: &mut PullBudget,
+        now_s: u64,
+        max_leads: usize,
+    ) -> ProviderOutput {
+        let mut out = ProviderOutput {
+            provider_id: PROVIDER_ID.to_string(),
+            ..Default::default()
+        };
+        let cap = max_leads.min(resonance_metabrainz::MAX_ARTIST_LEADS_HARD_CAP);
+        if cap == 0 || leads.is_empty() {
+            return out;
+        }
+        let mut vclock = now_s.saturating_mul(1_000);
+        let mut seen_albums: HashSet<String> = HashSet::new();
+        let mut seen_tracks: HashSet<String> = HashSet::new();
+        let mut resolved_count = 0usize;
+
+        for lead in leads {
+            if resolved_count >= cap {
+                break;
+            }
+            let name = lead.artist_name.trim();
+            let norm_key = resonance_metabrainz::normalize_name(name);
+            if norm_key.is_empty() {
+                continue;
+            }
+
+            // 1. Resolve artist name -> Qobuz artist_id via `qobuz/resolve`
+            //    (30d positive / 14d negative cache on miss).
+            let mut aborted = false;
+            let resolved_artist: Option<(String, String)> = match cache.get_or_fetch(
+                CacheTiers::QOBUZ_RESOLVE,
+                &norm_key,
+                now_s,
+                || {
+                    let t0 = self.now_ms(&mut vclock);
+                    if limiter.lock().expect("limiter lock").circuit_state(t0) == CircuitState::Open
+                    {
+                        aborted = true;
+                        return Err("circuit breaker open".to_string());
+                    }
+                    if !budget.try_consume() {
+                        aborted = true;
+                        return Err("discovery budget exhausted".to_string());
+                    }
+                    let slot = loop {
+                        let t = self.now_ms(&mut vclock);
+                        match limiter.lock().expect("limiter lock").try_acquire(t) {
+                            AcquireOutcome::Granted => {
+                                break LimiterSlotGuard {
+                                    limiter,
+                                    released: false,
+                                };
+                            }
+                            AcquireOutcome::Wait { wait_ms } => {
+                                if self.sleep_on_wait {
+                                    std::thread::sleep(Duration::from_millis(wait_ms.min(2_000)));
+                                } else {
+                                    vclock = vclock.saturating_add(wait_ms.max(1));
+                                }
+                            }
+                            AcquireOutcome::CircuitOpen { .. } => {
+                                aborted = true;
+                                return Err("circuit breaker open".to_string());
+                            }
+                        }
+                    };
+
+                    let res = self.api.get_raw("catalog/search", &[("query", name), ("limit", "5")]);
+                    let done_ms = self.now_ms(&mut vclock);
+                    match res {
+                        Ok(body) => {
+                            slot.release_success(done_ms);
+                            out.live_calls += 1;
+                            let v: serde_json::Value = serde_json::from_str(&body)
+                                .map_err(|e| format!("catalog/search: {e}"))?;
+                            let artists = parse_artist_similar(&v);
+                            if let Some(best) = pick_best_artist_match(name, &artists) {
+                                let stored = serde_json::json!({
+                                    "artist_id": best.id,
+                                    "name": best.name,
+                                });
+                                Ok(Some(stored.to_string()))
+                            } else {
+                                // Negative-cache miss for 14 days so unresolvable
+                                // leads are not re-searched every refresh.
+                                Ok(None)
+                            }
+                        }
+                        Err(e) if is_not_found_error(&e) => {
+                            slot.release_status(done_ms, 404);
+                            out.live_calls += 1;
+                            Ok(None)
+                        }
+                        Err(e) => {
+                            if let Some(code) = http_status_from_error(&e) {
+                                slot.release_status(done_ms, code);
+                            } else {
+                                slot.release_network_error(done_ms);
+                            }
+                            out.live_calls += 1;
+                            Err(format!("catalog/search: {e}"))
+                        }
+                    }
+                },
+            ) {
+                Ok(fetch) => {
+                    if fetch.from_cache {
+                        out.cache_hits += 1;
+                    }
+                    match fetch.lookup {
+                        CacheLookup::Hit(body) => serde_json::from_str::<serde_json::Value>(&body)
+                            .ok()
+                            .and_then(|v| {
+                                let id = v.get("artist_id")?.as_str()?.trim().to_string();
+                                let n = v
+                                    .get("name")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or(name)
+                                    .to_string();
+                                if id.is_empty() { None } else { Some((id, n)) }
+                            }),
+                        CacheLookup::Miss | CacheLookup::Absent => None,
+                    }
+                }
+                Err(e) => {
+                    if aborted {
+                        break;
+                    }
+                    out.notes.push(e);
+                    None
+                }
+            };
+
+            let Some((artist_qid, _artist_name)) = resolved_artist else {
+                continue;
+            };
+            if seeds.owned_artist_ids.contains(&artist_qid) {
+                continue;
+            }
+            resolved_count += 1;
+
+            // 2. Emit generic co-listen / band-connection signals under their
+            //    originating provider IDs (`listenbrainz` / `musicbrainz`).
+            let has_lb = lead
+                .providers
+                .iter()
+                .any(|p| p == resonance_metabrainz::PROVIDER_LISTENBRAINZ);
+            if has_lb {
+                let lb_sigs = out
+                    .extra_provider_signals
+                    .entry(resonance_metabrainz::PROVIDER_LISTENBRAINZ.to_string())
+                    .or_default();
+                for seed_qid in &lead.seed_local_artist_ids {
+                    if !seed_qid.is_empty() && seed_qid != &artist_qid {
+                        lb_sigs.similarity_edges.push(SavedSimilarity {
+                            seed: SavedEntityRef::Artist {
+                                qid: seed_qid.clone(),
+                            },
+                            candidate: SavedEntityRef::Artist {
+                                qid: artist_qid.clone(),
+                            },
+                            weight: lead.max_score.clamp(0.2, 0.95),
+                            kind: SimilarityKind::CoListen,
+                        });
+                    }
+                }
+            }
+            if let Some(ref member) = lead.via_band_member {
+                let mb_sigs = out
+                    .extra_provider_signals
+                    .entry(resonance_metabrainz::PROVIDER_MUSICBRAINZ.to_string())
+                    .or_default();
+                mb_sigs.credits.push(SavedCredit {
+                    target: SavedEntityRef::Artist {
+                        qid: artist_qid.clone(),
+                    },
+                    person_name: member.clone(),
+                    role: CreditRole::BandMember,
+                    via_artist_name: lead.seed_artist_names.first().cloned(),
+                });
+            }
+
+            // 3. Fetch artist's discography via cached `artist/get?extra=albums` (7d).
+            let channel = if lead.via_band_member.is_some() && !has_lb {
+                "band_connection"
+            } else {
+                "co_listen"
+            };
+            match self.cached_get(
+                cache,
+                limiter,
+                budget,
+                now_s,
+                &mut vclock,
+                CacheTiers::QOBUZ_ARTIST,
+                &artist_qid,
+                "artist/get",
+                &[("artist_id", artist_qid.as_str()), ("extra", "albums")],
+                &mut out.cache_hits,
+                &mut out.live_calls,
+            ) {
+                Ok(Some(v)) => {
+                    let albums: Vec<RemoteAlbum> = parse_artist_albums(&v)
+                        .into_iter()
+                        .filter(|al| !al.id.is_empty() && !seeds.owned_album_ids.contains(&al.id))
+                        .take(4)
+                        .collect();
+                    let top_album_id = albums.first().map(|a| a.id.clone());
+                    for al in albums {
+                        if !al.label.trim().is_empty() {
+                            out.signals.labels.push(LabelMetadata {
+                                label_key: al.label.clone(),
+                                total_releases: (al.label_albums_count > 0)
+                                    .then_some(al.label_albums_count),
+                                parent_group: None,
+                                is_conglomerate: None,
+                            });
+                        }
+                        out.signals.provenance.push(SavedProvenance {
+                            target: SavedEntityRef::Album { qid: al.id.clone() },
+                            channel: channel.to_string(),
+                            editorial_shelf: None,
+                        });
+                        if seen_albums.insert(al.id.clone()) {
+                            out.albums.push(al);
+                        }
+                    }
+                    // Expand the top album via cached `album/get` (30d) if budget allows
+                    // so the new artist also gets playable track candidates immediately.
+                    if let Some(alb_id) = top_album_id {
+                        match self.cached_get(
+                            cache,
+                            limiter,
+                            budget,
+                            now_s,
+                            &mut vclock,
+                            CacheTiers::QOBUZ_ALBUM,
+                            &alb_id,
+                            "album/get",
+                            &[("album_id", alb_id.as_str())],
+                            &mut out.cache_hits,
+                            &mut out.live_calls,
+                        ) {
+                            Ok(Some(av)) => {
+                                for t in album_tracks_from_reply(&av) {
+                                    if t.id.is_empty()
+                                        || !t.streamable
+                                        || seeds.owned_track_ids.contains(&t.id)
+                                    {
+                                        continue;
+                                    }
+                                    out.signals.provenance.push(SavedProvenance {
+                                        target: SavedEntityRef::Track { qid: t.id.clone() },
+                                        channel: channel.to_string(),
+                                        editorial_shelf: None,
+                                    });
+                                    if seen_tracks.insert(t.id.clone()) {
+                                        out.tracks.push(t);
+                                    }
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(CallAbort::BudgetExhausted | CallAbort::CircuitOpen) => break,
+                            Err(CallAbort::Error(e)) => out.notes.push(e),
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(CallAbort::BudgetExhausted | CallAbort::CircuitOpen) => break,
+                Err(CallAbort::Error(e)) => out.notes.push(e),
+            }
+        }
+
+        cache.flush();
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -33,7 +33,13 @@ data class Settings(
     /** The name of the template currently applied, or empty for the defaults
      *  with nothing applied. */
     val active: String = "Balanced",
-    val templates: List<ShelfTemplate> = starterTemplates()
+    val templates: List<ShelfTemplate> = starterTemplates(),
+    /** Whether external music metadata enrichment (MusicBrainz & ListenBrainz)
+     *  is enabled. Defaults ON (`true`); sends only artist names, track ISRCs,
+     *  and release titles on unmetered/Wi-Fi networks (never Qobuz credentials
+     *  or user identity). Turning it off removes `"musicbrainz"` and
+     *  `"listenbrainz"` signals immediately. */
+    val externalMetadata: Boolean = true
 ) {
     fun template(name: String): ShelfTemplate? = templates.firstOrNull { it.name == name }
 }
@@ -180,6 +186,7 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
                 .put("active", s.active)
                 .put("tuning", tuningToJson(s.tuning))
                 .put("templates", arr)
+                .put("external_metadata", s.externalMetadata)
         }
 
         fun fromJson(o: JSONObject): Settings {
@@ -202,7 +209,8 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
             return Settings(
                 tuning = tuningFromJson(o.optJSONObject("tuning") ?: JSONObject()),
                 active = o.optString("active"),
-                templates = if (templates.isEmpty()) starterTemplates() else templates
+                templates = if (templates.isEmpty()) starterTemplates() else templates,
+                externalMetadata = if (o.has("external_metadata")) o.optBoolean("external_metadata", true) else true
             )
         }
     }

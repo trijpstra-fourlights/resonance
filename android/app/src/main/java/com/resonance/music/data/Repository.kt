@@ -26,6 +26,7 @@ import com.resonance.music.net.StreamLadder
 import com.resonance.music.play.SignedTrack
 import com.resonance.music.providers.CandidatePoolStore
 import com.resonance.music.providers.LabelSeed
+import com.resonance.music.providers.MetaBrainzProvider
 import com.resonance.music.providers.QobuzTasteProvider
 import com.resonance.music.providers.SavedProviderSignals
 import com.resonance.music.providers.SeedSnapshot
@@ -398,8 +399,11 @@ class Repository private constructor(private val ctx: Context) {
 
     private fun boundProviderSignals(cat: Catalog): Map<String, FfiSignalContribution> {
         if (providerSignals.isEmpty()) return emptyMap()
+        val extOn = store.settings().externalMetadata
         val out = LinkedHashMap<String, FfiSignalContribution>(providerSignals.size)
         for ((prov, saved) in providerSignals) {
+            if (!extOn && (prov == MetaBrainzProvider.PROVIDER_MUSICBRAINZ ||
+                    prov == MetaBrainzProvider.PROVIDER_LISTENBRAINZ)) continue
             if (!saved.isEmpty) out[prov] = saved.toFfiContribution(prov, cat)
         }
         return out
@@ -472,6 +476,12 @@ class Repository private constructor(private val ctx: Context) {
     private val albumCache = SearchCache(apiCache, "qobuz/album")
     private val artistCache = SearchCache(apiCache, "qobuz/artist")
     private val qobuzLimiter = HostLimiter(HostKind.QOBUZ_DISCOVERY)
+    private val mbLimiter = HostLimiter(HostKind.MUSIC_BRAINZ)
+    private val lbLimiter = HostLimiter(HostKind.LISTEN_BRAINZ)
+    private val metaBrainzInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastMetaBrainzTrickleAtS: Long = 0L
+    private val enrichedTrackIds: MutableSet<String> = HashSet()
+    private val enrichedArtistMbids: MutableSet<String> = HashSet()
     private val candidatePoolStore = CandidatePoolStore(ctx)
     internal val impressionStore = ImpressionStore(ctx)
     internal var impressions = ImpressionStore.Data(userId = "")
@@ -539,6 +549,9 @@ class Repository private constructor(private val ctx: Context) {
             topUpBanner = ""
             genreParents = emptyMap()
             providerSignals.clear()
+            enrichedTrackIds.clear()
+            enrichedArtistMbids.clear()
+            lastMetaBrainzTrickleAtS = 0L
             trackAges.clear()
             albumAges.clear()
             searchExtra = Catalog()
@@ -613,6 +626,10 @@ class Repository private constructor(private val ctx: Context) {
             providerSignals = LinkedHashMap(pooled.providerSignals)
             trackAges = HashMap(pooled.trackAges)
             albumAges = HashMap(pooled.albumAges)
+            enrichedTrackIds.clear()
+            enrichedTrackIds.addAll(pooled.enrichedTrackIds)
+            enrichedArtistMbids.clear()
+            enrichedArtistMbids.addAll(pooled.enrichedArtistMbids)
             lastDiscoveryAt = if (pooled.updatedAtS > 0L) pooled.updatedAtS * 1000L else store.upstreamPulledAt()
             return
         }
@@ -808,6 +825,46 @@ class Repository private constructor(private val ctx: Context) {
             val sigs = boundProviderSignals(catalog)
             profile = TasteProfile.build(catalog, history, providerSignals = sigs)
             rankLists(set.tuning, set.tuning.share(), sigs)
+            pushPage()
+        }
+    }
+
+    /** Enable or disable external music metadata (MusicBrainz & ListenBrainz).
+     *  Turning it off immediately removes `"musicbrainz"` and `"listenbrainz"`
+     *  signals from the in-memory pool, persisted pool, and taste engine, then
+     *  re-ranks shelves cleanly. */
+    fun setExternalMetadataEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            val current = store.settings()
+            if (current.externalMetadata == enabled) return
+            val next = current.copy(externalMetadata = enabled)
+            store.saveSettings(next)
+            if (!enabled) {
+                providerSignals.remove(MetaBrainzProvider.PROVIDER_MUSICBRAINZ)
+                providerSignals.remove(MetaBrainzProvider.PROVIDER_LISTENBRAINZ)
+                enrichedTrackIds.clear()
+                enrichedArtistMbids.clear()
+                if (store.userId.isNotBlank()) {
+                    candidatePoolStore.save(
+                        CandidatePoolStore.PoolData(
+                            userId = store.userId,
+                            updatedAtS = if (lastDiscoveryAt > 0L) lastDiscoveryAt / 1000L else 0L,
+                            catalog = upstream,
+                            genreParents = genreParents,
+                            providerSignals = providerSignals,
+                            trackAges = trackAges,
+                            albumAges = albumAges,
+                            enrichedTrackIds = enrichedTrackIds,
+                            enrichedArtistMbids = enrichedArtistMbids
+                        )
+                    )
+                }
+            } else {
+                lastMetaBrainzTrickleAtS = 0L
+            }
+            val sigs = boundProviderSignals(catalog)
+            profile = TasteProfile.build(catalog, history, providerSignals = sigs)
+            rankLists(next.tuning, next.tuning.share(), sigs)
             pushPage()
         }
     }
@@ -1175,7 +1232,8 @@ class Repository private constructor(private val ctx: Context) {
                     albumTracksCount = t.albumTracksCount,
                     albumReleaseType = t.albumReleaseType,
                     albumProductType = t.albumProductType,
-                    parentGenre = parent
+                    parentGenre = parent,
+                    isrc = t.isrc
                 )
                 if (t.label.isNotBlank()) {
                     libSignals.labels.add(
@@ -1534,7 +1592,8 @@ class Repository private constructor(private val ctx: Context) {
                 albumTracksCount = t.albumTracksCount,
                 albumReleaseType = t.albumReleaseType,
                 albumProductType = t.albumProductType,
-                parentGenre = parent
+                parentGenre = parent,
+                isrc = t.isrc
             )
         }
         for (a in output.albums) {
@@ -1593,7 +1652,7 @@ class Repository private constructor(private val ctx: Context) {
                     s.qid, s.title, s.artist, s.album, s.label, s.genre, s.year,
                     s.durationS, s.plays, s.hires, s.cover, false,
                     s.artistQid, s.albumQid, s.albumTracksCount, s.albumReleaseType,
-                    s.albumProductType, s.parent
+                    s.albumProductType, s.parent, s.isrc
                 )
             }
             var keptAlbumCount = kept.albumTitles.size
@@ -1629,24 +1688,51 @@ class Repository private constructor(private val ctx: Context) {
             }
 
             if (!output.signals.isEmpty) {
-                val slot = providerSignals.getOrPut(output.providerId) { SavedProviderSignals() }
-                slot.mergeFrom(output.signals)
+                val extOn = store.settings().externalMetadata
+                val isExt = output.providerId == MetaBrainzProvider.PROVIDER_MUSICBRAINZ ||
+                    output.providerId == MetaBrainzProvider.PROVIDER_LISTENBRAINZ
+                if (extOn || !isExt) {
+                    val slot = providerSignals.getOrPut(output.providerId) { SavedProviderSignals() }
+                    slot.mergeFrom(output.signals)
+                }
+            }
+            for ((prov, sigs) in output.extraProviderSignals) {
+                if (prov.isBlank() || sigs.isEmpty) continue
+                val extOn = store.settings().externalMetadata
+                val isExt = prov == MetaBrainzProvider.PROVIDER_MUSICBRAINZ ||
+                    prov == MetaBrainzProvider.PROVIDER_LISTENBRAINZ
+                if (!extOn && isExt) continue
+                val slot = providerSignals.getOrPut(prov) { SavedProviderSignals() }
+                slot.mergeFrom(sigs)
             }
 
+            val isExternalEnrichment = output.providerId == MetaBrainzProvider.PROVIDER_LISTENBRAINZ ||
+                output.providerId == MetaBrainzProvider.PROVIDER_MUSICBRAINZ
             upstream = kept
             upstreamTracks = kept.size
-            upstreamNote = output.notes.distinct().take(2).joinToString("; ")
-            lastDiscoveryAt = nowS * 1000L
-            store.setUpstreamPulledAt(lastDiscoveryAt)
+            if (!isExternalEnrichment) {
+                upstreamNote = output.notes.distinct().take(2).joinToString("; ")
+                lastDiscoveryAt = nowS * 1000L
+                store.setUpstreamPulledAt(lastDiscoveryAt)
+            }
+            val poolUpdatedAtS = if (!isExternalEnrichment) {
+                nowS
+            } else if (lastDiscoveryAt > 0L) {
+                lastDiscoveryAt / 1000L
+            } else {
+                0L
+            }
             candidatePoolStore.save(
                 CandidatePoolStore.PoolData(
                     userId = store.userId,
-                    updatedAtS = nowS,
+                    updatedAtS = poolUpdatedAtS,
                     catalog = kept,
                     genreParents = genreParents,
                     providerSignals = providerSignals,
                     trackAges = trackAges,
-                    albumAges = albumAges
+                    albumAges = albumAges,
+                    enrichedTrackIds = HashSet(enrichedTrackIds),
+                    enrichedArtistMbids = HashSet(enrichedArtistMbids)
                 )
             )
             // Append newly discovered candidates onto an index-preserving copy
@@ -1674,8 +1760,10 @@ class Repository private constructor(private val ctx: Context) {
                 pendingDiscoveries += addedTotal
                 topUpBanner = Brakes.formatTopUpReady(pendingDiscoveries)
             }
-            status = "$freshCount new records & ${output.albums.size} releases cached " +
-                "(${kept.size} kept · ${output.cacheHits} cached, ${output.liveCalls} live)"
+            if (!isExternalEnrichment) {
+                status = "$freshCount new records & ${output.albums.size} releases cached " +
+                    "(${kept.size} kept · ${output.cacheHits} cached, ${output.liveCalls} live)"
+            }
         }
         return addedTotal
     }
@@ -1865,9 +1953,146 @@ class Repository private constructor(private val ctx: Context) {
             pendingDiscoveries = 0
             topUpBanner = ""
             providerSignals.clear()
+            enrichedTrackIds.clear()
+            enrichedArtistMbids.clear()
+            lastMetaBrainzTrickleAtS = 0L
             trackAges.clear()
             albumAges.clear()
             genreParents = emptyMap()
+        }
+    }
+
+    /** Low-priority background MetaBrainz trickle worker (5–10 unenriched items
+     *  per session, unmetered/Wi-Fi only via [ConnectivityManager], zero startup
+     *  burst, periodic 30-min cadence). Hands at most 3–5 triangulated unowned
+     *  artist leads to [QobuzTasteProvider.resolveArtistLeads] and merges
+     *  quietly without yanking the screen. */
+    suspend fun trickleMetaBrainzInBackground(
+        nowS: Long = ApiCache.nowSeconds(),
+        unmeteredCheck: () -> Boolean = { MetaBrainzProvider.isUnmeteredNetwork(ctx) }
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (!store.settings().externalMetadata || !isSignedIn || demo) {
+            return@withContext Result.success(0)
+        }
+        if (lastMetaBrainzTrickleAtS > 0L &&
+            (nowS - lastMetaBrainzTrickleAtS) < MetaBrainzProvider.TRICKLE_INTERVAL_S
+        ) {
+            return@withContext Result.success(0)
+        }
+        if (!unmeteredCheck()) {
+            return@withContext Result.success(0)
+        }
+        if (!metaBrainzInFlight.compareAndSet(false, true)) {
+            return@withContext Result.success(0)
+        }
+        try {
+            val client = api() ?: return@withContext Result.success(0)
+            val (items, artists, ownedNames) = synchronized(lock) {
+                MetaBrainzProvider.descriptorsFromCatalog(library)
+            }
+            if (items.isEmpty()) return@withContext Result.success(0)
+            val corroborated = synchronized(lock) {
+                buildSet {
+                    for (s in upstream.songs) if (s.artist.isNotBlank()) add(s.artist)
+                    for (k in upstream.albumTitles.indices) {
+                        upstream.albumMeta(k)?.artist?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
+            val alreadyTracks = synchronized(lock) { HashSet(enrichedTrackIds) }
+            val alreadyArtists = synchronized(lock) { HashSet(enrichedArtistMbids) }
+            val mb = MetaBrainzProvider(unmeteredCheck = unmeteredCheck)
+            val mbBudget = DiscoveryBudget(10)
+            val lbBudget = DiscoveryBudget(15)
+            val enriched = mb.enrich(
+                items = items,
+                artists = artists,
+                ownedArtistNames = ownedNames,
+                corroboratedArtistNames = corroborated,
+                alreadyEnrichedTracks = alreadyTracks,
+                alreadyEnrichedArtistMbids = alreadyArtists,
+                cache = apiCache,
+                mbLimiter = mbLimiter,
+                lbLimiter = lbLimiter,
+                mbBudget = mbBudget,
+                lbBudget = lbBudget,
+                nowS = nowS
+            )
+            lastMetaBrainzTrickleAtS = nowS
+            if (!store.settings().externalMetadata || enriched.skippedMetered) {
+                return@withContext Result.success(0)
+            }
+            synchronized(lock) {
+                enrichedTrackIds.addAll(enriched.enrichedTrackIds)
+                enrichedArtistMbids.addAll(enriched.enrichedArtistMbids)
+            }
+            var combined = enriched.toProviderOutput()
+            if (enriched.artistLeads.isNotEmpty()) {
+                val ownedArtists = synchronized(lock) {
+                    buildSet {
+                        for (s in library.songs) if (s.artistQid.isNotBlank()) add(s.artistQid)
+                        for (k in library.savedAlbumKeys()) {
+                            library.albumMeta(k)?.artistQid?.takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                        for (k in library.followedArtistKeys()) {
+                            library.artistMeta(k)?.qid?.takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                val ownedAlbums = synchronized(lock) {
+                    buildSet {
+                        for (s in library.songs) if (s.albumQid.isNotBlank()) add(s.albumQid)
+                        for (k in library.savedAlbumKeys()) {
+                            library.albumQobuzId(k).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                val ownedTracks = synchronized(lock) { library.songs.mapTo(HashSet()) { it.qid } }
+                val seeds = SeedSnapshot(
+                    ownedTrackIds = ownedTracks,
+                    ownedAlbumIds = ownedAlbums,
+                    ownedArtistIds = ownedArtists
+                )
+                val qobuz = QobuzTasteProvider(client)
+                val resolved = qobuz.resolveArtistLeads(
+                    leads = enriched.artistLeads,
+                    seeds = seeds,
+                    cache = apiCache,
+                    limiter = qobuzLimiter,
+                    budget = DiscoveryBudget(10),
+                    nowS = nowS,
+                    maxLeads = MetaBrainzProvider.MAX_ARTIST_LEADS_PER_REFRESH
+                )
+                val extra = LinkedHashMap<String, SavedProviderSignals>()
+                for ((p, s) in combined.extraProviderSignals) {
+                    extra.getOrPut(p) { SavedProviderSignals() }.mergeFrom(s)
+                }
+                if (!resolved.signals.isEmpty) {
+                    extra.getOrPut(QobuzTasteProvider.PROVIDER_ID) { SavedProviderSignals() }
+                        .mergeFrom(resolved.signals)
+                }
+                val lbMerged = SavedProviderSignals().apply { mergeFrom(combined.signals) }
+                for ((p, s) in resolved.extraProviderSignals) {
+                    if (p == combined.providerId) lbMerged.mergeFrom(s)
+                    else extra.getOrPut(p) { SavedProviderSignals() }.mergeFrom(s)
+                }
+                combined = combined.copy(
+                    tracks = resolved.tracks,
+                    albums = resolved.albums,
+                    signals = lbMerged,
+                    extraProviderSignals = extra,
+                    notes = combined.notes + resolved.notes,
+                    cacheHits = combined.cacheHits + resolved.cacheHits,
+                    liveCalls = combined.liveCalls + resolved.liveCalls
+                )
+            }
+            val added = applyDiscoveryOutput(combined, nowS, yankScreen = false)
+            Result.success(added)
+        } catch (e: Exception) {
+            Log.e("Resonance", "MetaBrainz trickle failed", e)
+            Result.failure(e)
+        } finally {
+            metaBrainzInFlight.set(false)
         }
     }
 

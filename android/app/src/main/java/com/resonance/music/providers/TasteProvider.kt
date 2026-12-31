@@ -10,12 +10,14 @@ import com.resonance.music.taste.ffi.CandidateProvenance as FfiCandidateProvenan
 import com.resonance.music.taste.ffi.CreditLink as FfiCreditLink
 import com.resonance.music.taste.ffi.CreditRole as FfiCreditRole
 import com.resonance.music.taste.ffi.DiscoveryBudget
+import com.resonance.music.taste.ffi.EntityTags as FfiEntityTags
 import com.resonance.music.taste.ffi.EntityTarget as FfiEntityTarget
 import com.resonance.music.taste.ffi.HostLimiter
 import com.resonance.music.taste.ffi.LabelMetadata as FfiLabelMetadata
 import com.resonance.music.taste.ffi.SignalContribution as FfiSignalContribution
 import com.resonance.music.taste.ffi.SimilarityEdge as FfiSimilarityEdge
 import com.resonance.music.taste.ffi.SimilarityKind as FfiSimilarityKind
+import com.resonance.music.taste.ffi.WeightedTag as FfiWeightedTag
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -76,6 +78,16 @@ data class SavedLabelMeta(
     val isConglomerate: Boolean? = null
 )
 
+data class SavedWeightedTag(
+    val name: String,
+    val weight: Float
+)
+
+data class SavedEntityTags(
+    val target: SavedEntityRef,
+    val tags: MutableList<SavedWeightedTag> = ArrayList()
+)
+
 data class SavedCredit(
     val target: SavedEntityRef,
     val personName: String,
@@ -100,12 +112,13 @@ data class SavedProvenance(
  *  rebuilt [Catalog] as a generic [FfiSignalContribution]. */
 data class SavedProviderSignals(
     val labels: MutableList<SavedLabelMeta> = ArrayList(),
+    val entityTags: MutableList<SavedEntityTags> = ArrayList(),
     val credits: MutableList<SavedCredit> = ArrayList(),
     val similarityEdges: MutableList<SavedSimilarity> = ArrayList(),
     val provenance: MutableList<SavedProvenance> = ArrayList()
 ) {
     val isEmpty: Boolean
-        get() = labels.isEmpty() && credits.isEmpty() &&
+        get() = labels.isEmpty() && entityTags.isEmpty() && credits.isEmpty() &&
             similarityEdges.isEmpty() && provenance.isEmpty()
 
     fun mergeFrom(other: SavedProviderSignals) {
@@ -129,6 +142,31 @@ data class SavedProviderSignals(
             } else {
                 labelIdx[k] = labels.size
                 labels.add(l)
+            }
+        }
+        val tagIdx = HashMap<SavedEntityRef, Int>()
+        entityTags.forEachIndexed { idx, et -> tagIdx[et.target] = idx }
+        for (et in other.entityTags) {
+            if (et.tags.isEmpty()) continue
+            val existingIdx = tagIdx[et.target]
+            if (existingIdx != null) {
+                val dest = entityTags[existingIdx].tags
+                val byName = HashMap<String, Int>()
+                dest.forEachIndexed { i, wt -> byName[wt.name.trim().lowercase()] = i }
+                for (wt in et.tags) {
+                    val k = wt.name.trim().lowercase()
+                    if (k.isBlank() || wt.weight <= 0f) continue
+                    val pos = byName[k]
+                    if (pos != null) {
+                        if (wt.weight > dest[pos].weight) dest[pos] = dest[pos].copy(weight = wt.weight)
+                    } else {
+                        byName[k] = dest.size
+                        dest.add(wt)
+                    }
+                }
+            } else {
+                tagIdx[et.target] = entityTags.size
+                entityTags.add(SavedEntityTags(et.target, ArrayList(et.tags)))
             }
         }
         val seenCredits = credits.mapTo(HashSet()) { Triple(it.target, it.personName.trim().lowercase(), it.role) }
@@ -168,7 +206,14 @@ data class SavedProviderSignals(
                     isConglomerate = it.isConglomerate
                 )
             },
-            entityTags = emptyList(),
+            entityTags = entityTags.mapNotNull { et ->
+                if (et.tags.isEmpty()) return@mapNotNull null
+                val t = resolve(et.target) ?: return@mapNotNull null
+                FfiEntityTags(
+                    target = t,
+                    tags = et.tags.map { FfiWeightedTag(name = it.name, weight = it.weight) }
+                )
+            },
             credits = credits.mapNotNull { c ->
                 val t = resolve(c.target) ?: return@mapNotNull null
                 FfiCreditLink(
@@ -208,6 +253,15 @@ data class SavedProviderSignals(
             l.isConglomerate?.let { o.put("isConglomerate", it) }
             lArr.put(o)
         }
+        val tArr = JSONArray()
+        for (et in entityTags) {
+            if (et.tags.isEmpty()) continue
+            val tagsJson = JSONArray()
+            for (wt in et.tags) {
+                tagsJson.put(JSONObject().put("name", wt.name).put("weight", wt.weight.toDouble()))
+            }
+            tArr.put(JSONObject().put("target", et.target.toJson()).put("tags", tagsJson))
+        }
         val cArr = JSONArray()
         for (c in credits) {
             val o = JSONObject()
@@ -237,6 +291,7 @@ data class SavedProviderSignals(
         }
         return JSONObject()
             .put("labels", lArr)
+            .put("entityTags", tArr)
             .put("credits", cArr)
             .put("similarityEdges", eArr)
             .put("provenance", pArr)
@@ -259,6 +314,20 @@ data class SavedProviderSignals(
                         isConglomerate = if (it.has("isConglomerate")) it.optBoolean("isConglomerate") else null
                     )
                 )
+            }
+            val tArr = o.optJSONArray("entityTags")
+            if (tArr != null) for (i in 0 until tArr.length()) {
+                val it = tArr.optJSONObject(i) ?: continue
+                val target = SavedEntityRef.fromJson(it.optJSONObject("target")) ?: continue
+                val tagsJson = it.optJSONArray("tags") ?: continue
+                val tags = ArrayList<SavedWeightedTag>()
+                for (j in 0 until tagsJson.length()) {
+                    val wt = tagsJson.optJSONObject(j) ?: continue
+                    val name = wt.optString("name").trim()
+                    val weight = wt.optDouble("weight", 1.0).toFloat()
+                    if (name.isNotEmpty() && weight > 0f) tags.add(SavedWeightedTag(name, weight))
+                }
+                if (tags.isNotEmpty()) out.entityTags.add(SavedEntityTags(target, tags))
             }
             val cArr = o.optJSONArray("credits")
             if (cArr != null) for (i in 0 until cArr.length()) {
@@ -338,6 +407,7 @@ data class ProviderOutput(
     val albums: List<RemoteAlbum> = emptyList(),
     val genreParents: Map<Int, String> = emptyMap(),
     val signals: SavedProviderSignals = SavedProviderSignals(),
+    val extraProviderSignals: Map<String, SavedProviderSignals> = emptyMap(),
     val notes: List<String> = emptyList(),
     val cacheHits: Int = 0,
     val liveCalls: Int = 0
@@ -387,7 +457,9 @@ class CandidatePoolStore(private val cacheDir: File) {
         val genreParents: Map<Int, String>,
         val providerSignals: Map<String, SavedProviderSignals>,
         val trackAges: Map<String, Pair<Long, Int>>,
-        val albumAges: Map<String, Pair<Long, Int>>
+        val albumAges: Map<String, Pair<Long, Int>>,
+        val enrichedTrackIds: Set<String> = emptySet(),
+        val enrichedArtistMbids: Set<String> = emptySet()
     )
 
     fun fileFor(userId: String): File {
@@ -432,6 +504,14 @@ class CandidatePoolStore(private val cacheDir: File) {
                 val q = prunedCat.albumQobuzId(k)
                 if (q.isNotBlank()) keptAlbumQids.add(q)
             }
+            val enrichedTracks = HashSet<String>()
+            root.optJSONArray("enrichedTrackIds")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(enrichedTracks::add)
+            }
+            val enrichedArtists = HashSet<String>()
+            root.optJSONArray("enrichedArtistMbids")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(enrichedArtists::add)
+            }
             PoolData(
                 userId = storedUser.ifBlank { userId },
                 updatedAtS = root.optLong("updatedAtS", 0L),
@@ -439,7 +519,9 @@ class CandidatePoolStore(private val cacheDir: File) {
                 genreParents = gp,
                 providerSignals = sigs,
                 trackAges = tAges.filterKeys { prunedCat.byQid(it) != null },
-                albumAges = aAges.filterKeys { it in keptAlbumQids }
+                albumAges = aAges.filterKeys { it in keptAlbumQids },
+                enrichedTrackIds = enrichedTracks,
+                enrichedArtistMbids = enrichedArtists
             )
         }.getOrNull()
     }
@@ -458,6 +540,8 @@ class CandidatePoolStore(private val cacheDir: File) {
         root.put("providerSignals", sigsObj)
         root.put("trackAges", writeAges(data.trackAges))
         root.put("albumAges", writeAges(data.albumAges))
+        root.put("enrichedTrackIds", JSONArray(data.enrichedTrackIds.toList()))
+        root.put("enrichedArtistMbids", JSONArray(data.enrichedArtistMbids.toList()))
         return ApiCache.atomicWriteText(fileFor(data.userId), root.toString())
     }
 
