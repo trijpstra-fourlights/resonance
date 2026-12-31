@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +70,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -359,7 +363,7 @@ fun ReleasePickRow(
 
 // ── For You ──────────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int) -> Unit) {
     // read the version so a rebuild of the engines repaints the list
@@ -392,11 +396,43 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
         contentPadding = ScreenPadding
     ) {
         item {
-            ScreenTitle(
-                "For you",
-                count = forYouCountLabel(picks.size),
-                countDescription = forYouCountDescription(picks.size)
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ScreenTitle(
+                    "For you",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    count = forYouCountLabel(picks.size),
+                    countDescription = forYouCountDescription(picks.size)
+                )
+                Button(
+                    onClick = { model.refreshAll() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Palette.accent,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .heightIn(min = MinTouchTarget)
+                        .testTag(FOR_YOU_REFRESH_ALL_TAG)
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Refresh all",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 "Picked from your own plays across genre, artist, label and era — then re-ranked for " +
@@ -405,6 +441,15 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                 fontSize = 14.sp,
                 lineHeight = 20.sp
             )
+            if (model.topUpBanner.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    model.topUpBanner,
+                    color = Palette.accentSoft,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
             Spacer(Modifier.height(10.dp))
         }
 
@@ -450,14 +495,12 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     icon = Icons.Filled.Album,
                     title = null,
                     body = "Nothing on the wheel yet — follow a few artists, play something, or tap " +
-                        "“New from Qobuz” below, and the wheel fills in."
+                        "“Refresh all”, and the wheel fills in."
                 ) {
-                    // the same action as the Stretch card's, right where the
-                    // empty wheel asks for it
-                    TextButton(onClick = { model.discover() }) {
+                    TextButton(onClick = { model.refreshAll() }) {
                         Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
+                        Text("Refresh all", color = Palette.accentSoft, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -540,10 +583,6 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     PillAction("Play playlist", filled = true) { model.playPage() }
                     Spacer(Modifier.width(8.dp))
                     PillAction("Queue it") { model.queuePage() }
-                    Spacer(Modifier.width(8.dp))
-                    // other records from the same taste, as a new page (the
-                    // desktop's "new batch"); this page stays one step back
-                    PillAction("New batch") { model.newBatch() }
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -787,13 +826,7 @@ fun ForYouScreen(model: AppModel, onOpenArtist: (Int) -> Unit, onOpenAlbum: (Int
                     "Batch ${SUGGESTION_BATCH} · Autoplay ${AUTOPLAY_LIMIT} · seeds ${RADIO_SEEDS_PER_KIND}/kind",
                     color = Palette.textDim, fontSize = 12.sp
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { model.discover() }) {
-                        Icon(Icons.Filled.Refresh, null, tint = Palette.accentSoft, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("New from Qobuz", color = Palette.accentSoft, fontSize = 13.sp)
-                    }
-                }
+                Spacer(Modifier.height(6.dp))
                 if (EXCLUDE_QUEUED_TRACKS) {
                     Text(
                         "A track already in the play queue, or playing, is never offered back as a suggestion",

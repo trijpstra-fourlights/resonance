@@ -1,5 +1,6 @@
 package com.resonance.music.taste
 
+import com.resonance.music.data.ImpressionStore
 import com.resonance.music.model.Catalog
 import com.resonance.music.model.PlayEvent
 import com.resonance.music.model.PlaySource
@@ -10,6 +11,8 @@ import com.resonance.music.taste.ffi.Artist as FfiArtist
 import com.resonance.music.taste.ffi.CatalogData as FfiCatalogData
 import com.resonance.music.taste.ffi.Constants as FfiConstants
 import com.resonance.music.taste.ffi.Engine as FfiEngine
+import com.resonance.music.taste.ffi.ImpressionEntry as FfiImpressionEntry
+import com.resonance.music.taste.ffi.Impressions as FfiImpressions
 import com.resonance.music.taste.ffi.LibrarySignals as FfiLibrarySignals
 import com.resonance.music.taste.ffi.ListenOutcome
 import com.resonance.music.taste.ffi.PlayEvent as FfiPlayEvent
@@ -787,6 +790,54 @@ fun albumsOf(cat: Catalog): List<AlbumGroup> {
     return out
 }
 
+/** Build clock-free FFI impressions (ages in seconds) indexed against [cat]. */
+internal fun buildFfiImpressions(
+    cat: Catalog,
+    data: ImpressionStore.Data,
+    nowS: Long
+): FfiImpressions {
+    if (data.isEmpty) return FfiImpressions(emptyList(), emptyList(), emptyList())
+    val ec = engineCatalog(cat)
+    val tracks = ArrayList<FfiImpressionEntry>()
+    for (s in cat.songs) {
+        val ts = data.tracks[ImpressionStore.trackKey(s)] ?: continue
+        val age = (nowS - ts).coerceAtLeast(0L)
+        if (age <= ImpressionStore.IMPRESSIONS_MAX_AGE_S) {
+            tracks.add(FfiImpressionEntry(id = s.id, ageS = age))
+        }
+    }
+    val albums = ArrayList<FfiImpressionEntry>()
+    for ((albumKey, ffiAlbumId) in ec.ffiAlbumOf) {
+        val k = ImpressionStore.albumKey(cat, albumKey) ?: continue
+        val ts = data.albums[k] ?: continue
+        val age = (nowS - ts).coerceAtLeast(0L)
+        if (age <= ImpressionStore.IMPRESSIONS_MAX_AGE_S) {
+            albums.add(FfiImpressionEntry(id = ffiAlbumId, ageS = age))
+        }
+    }
+    val artists = ArrayList<FfiImpressionEntry>()
+    for (ar in ec.data.artists) {
+        val k = ImpressionStore.artistKey(ar.qobuzId, ar.name) ?: continue
+        val ts = data.artists[k] ?: continue
+        val age = (nowS - ts).coerceAtLeast(0L)
+        if (age <= ImpressionStore.IMPRESSIONS_MAX_AGE_S) {
+            artists.add(FfiImpressionEntry(id = ar.id, ageS = age))
+        }
+    }
+    return FfiImpressions(tracks = tracks, albums = albums, artists = artists)
+}
+
+private fun formatProviderName(raw: String): String {
+    val trimmed = raw.trim()
+    return when (trimmed.lowercase()) {
+        "" -> ""
+        "qobuz" -> "Qobuz"
+        "listenbrainz" -> "ListenBrainz"
+        "musicbrainz" -> "MusicBrainz"
+        else -> trimmed
+    }
+}
+
 /** The phone's wording for the engine's reasons. Each UI renders its own; these
  *  are the strings the phone's screens have always carried. */
 internal fun reasonText(reason: FfiReason): String = when (reason) {
@@ -811,29 +862,62 @@ internal fun reasonText(reason: FfiReason): String = when (reason) {
     FfiReason.StretchFromQobuzRelease ->
         "new to you — a whole release picked from a Qobuz record like the ones you play"
     FfiReason.WholeReleaseOfTrack -> "new to you — the whole release this track came from"
-    is FfiReason.NicheLabel -> reason.releasesCount?.let {
-        "small label ${reason.label} ($it releases) matching your taste"
-    } ?: "independent label ${reason.label} matching your taste"
-    is FfiReason.SharedCollaborator -> if (reason.viaArtist.isBlank()) {
-        "${reason.role} ${reason.name}"
-    } else {
-        "${reason.role} ${reason.name} (from ${reason.viaArtist})"
+    is FfiReason.NicheLabel -> {
+        val label = reason.label.trim()
+        val count = reason.releasesCount
+        when {
+            label.isEmpty() -> "independent label matching your taste"
+            count == 1 -> "small label $label (1 release) matching your taste"
+            count != null && count > 1 -> "small label $label ($count releases) matching your taste"
+            else -> "independent label $label matching your taste"
+        }
     }
-    is FfiReason.BandConnection -> if (reason.viaArtist.isBlank()) {
-        "band connection via ${reason.member}"
-    } else {
-        "${reason.member} (from ${reason.viaArtist})"
+    is FfiReason.SharedCollaborator -> {
+        val name = reason.name.trim()
+        val role = reason.role.trim().ifEmpty { "collaborator" }
+        val via = reason.viaArtist.trim()
+        when {
+            name.isEmpty() -> "shared $role with artists you play"
+            via.isEmpty() -> "shared $role $name"
+            else -> "shared $role $name (with $via)"
+        }
+    }
+    is FfiReason.BandConnection -> {
+        val member = reason.member.trim()
+        val via = reason.viaArtist.trim()
+        when {
+            member.isEmpty() && via.isEmpty() -> "band connection to an artist you play"
+            member.isEmpty() -> "band connection to $via"
+            via.isEmpty() -> "band connection via $member"
+            else -> "band connection: $member (from $via)"
+        }
     }
     is FfiReason.CoListenedWith -> {
-        val names = reason.viaArtists.joinToString(", ")
-        if (reason.provider.isBlank()) "co-listened with $names"
-        else "co-listened with $names (${reason.provider})"
+        val names = reason.viaArtists.map { it.trim() }.filter { it.isNotEmpty() }
+        val prov = formatProviderName(reason.provider)
+        val suffix = if (prov.isEmpty()) "" else " ($prov)"
+        when (names.size) {
+            0 -> "fans of your artists also listen to this$suffix"
+            1 -> "fans of ${names[0]} also listen to this$suffix"
+            2 -> "fans of ${names[0]} and ${names[1]} also listen to this$suffix"
+            3 -> "fans of ${names[0]}, ${names[1]} and ${names[2]} also listen to this$suffix"
+            else -> "fans of ${names[0]}, ${names[1]} and ${names.size - 2} more also listen to this$suffix"
+        }
     }
-    is FfiReason.TagMatch -> "matching tags: ${reason.tags.joinToString(", ")}"
+    is FfiReason.TagMatch -> {
+        val clean = reason.tags.map { it.trim() }.filter { it.isNotEmpty() }.take(3)
+        when (clean.size) {
+            0 -> "matches your subgenre tags"
+            1 -> "matches your tag: ${clean[0]}"
+            else -> "matches your tags: ${clean.joinToString(", ")}"
+        }
+    }
     is FfiReason.EditorialPick -> {
-        val g = if (reason.genre.isBlank()) "" else " (${reason.genre})"
-        if (reason.provider.isBlank()) "${reason.shelf}$g"
-        else "${reason.shelf}$g · ${reason.provider}"
+        val shelf = reason.shelf.trim().ifEmpty { "editorial pick" }
+        val genre = reason.genre.trim()
+        val g = if (genre.isEmpty()) "" else " ($genre)"
+        val prov = formatProviderName(reason.provider)
+        if (prov.isEmpty()) "$shelf$g" else "$shelf$g · $prov"
     }
 }
 
@@ -849,6 +933,7 @@ class Recommender(
     /** The variety seed (see [varietySeed]); 0 keeps the old, fixed ranking. */
     seed: Long = 0L,
     providerSignals: Map<String, FfiSignalContribution> = emptyMap(),
+    impressions: FfiImpressions = FfiImpressions(emptyList(), emptyList(), emptyList()),
     private val nowHour: () -> Int? = { currentLocalHour() }
 ) {
     private val engine: FfiEngine
@@ -859,6 +944,12 @@ class Recommender(
         engine = e
         map = m
         engine.setVarietySeed(seed)
+        if (impressions.tracks.isNotEmpty() ||
+            impressions.albums.isNotEmpty() ||
+            impressions.artists.isNotEmpty()
+        ) {
+            engine.setImpressions(impressions)
+        }
     }
 
     /** Every release the catalogue carries, grouped the way the screens do. */
@@ -880,12 +971,21 @@ class Recommender(
         n: Int = SUGGESTION_BATCH,
         tuning: Tuning = Tuning(),
         dismissed: Set<Int> = emptySet(),
-        skip: Set<Int> = emptySet()
+        skip: Set<Int> = emptySet(),
+        excludeTracks: Set<Int> = emptySet()
     ): List<Suggestion> {
         engine.setTuning(tuning.toFfi())
         engine.setNowHour(nowHour())
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
-        return suggestions(engine.suggest(history.map { it.toFfi() }, n, skip.toList(), dismissedIds))
+        return suggestions(
+            engine.suggestExcluding(
+                history.map { it.toFfi() },
+                n,
+                skip.toList(),
+                dismissedIds,
+                excludeTracks.toList()
+            )
+        )
     }
 
     fun suggestAlbums(
@@ -893,13 +993,20 @@ class Recommender(
         history: List<PlayEvent>,
         n: Int = ALBUM_SUGGESTION_LIMIT,
         tuning: Tuning = Tuning(),
-        dismissed: Set<Int> = emptySet()
+        dismissed: Set<Int> = emptySet(),
+        excludeAlbums: Set<Int> = emptySet()
     ): List<AlbumSuggestion> {
         engine.setTuning(tuning.toFfi())
         engine.setNowHour(nowHour())
         val groups = albumsOf(cat).associateBy { it.key }
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
-        return engine.suggestAlbums(history.map { it.toFfi() }, n, dismissedIds).mapNotNull { a ->
+        val excludedIds = excludeAlbums.mapNotNull { map.ffiAlbumOf[it] }
+        return engine.suggestAlbumsExcluding(
+            history.map { it.toFfi() },
+            n,
+            dismissedIds,
+            excludedIds
+        ).mapNotNull { a ->
             val key = map.albumKeyOf[a.albumId] ?: return@mapNotNull null
             val g = groups[key]
             if (g != null) {
@@ -943,14 +1050,24 @@ class Recommender(
         n: Int = SUGGESTION_BATCH,
         tuning: Tuning = Tuning(),
         dismissed: Set<Int> = emptySet(),
-        skip: Set<Int> = emptySet()
+        skip: Set<Int> = emptySet(),
+        excludeTracks: Set<Int> = emptySet(),
+        excludeAlbums: Set<Int> = emptySet()
     ): List<ShelfEntry> {
         engine.setTuning(tuning.toFfi())
         engine.setNowHour(nowHour())
         val groups = albumsOf(cat).associateBy { it.key }
         val songs = cat.songs.associateBy { it.id }
         val dismissedIds = dismissed.mapNotNull { map.ffiAlbumOf[it] }
-        return engine.shelfEntries(history.map { it.toFfi() }, n, skip.toList(), dismissedIds)
+        val excludedAlbumIds = excludeAlbums.mapNotNull { map.ffiAlbumOf[it] }
+        return engine.shelfEntriesExcluding(
+            history.map { it.toFfi() },
+            n,
+            skip.toList(),
+            dismissedIds,
+            excludeTracks.toList(),
+            excludedAlbumIds
+        )
             .mapNotNull { entry ->
                 when (entry) {
                     is FfiShelfEntry.Track -> {

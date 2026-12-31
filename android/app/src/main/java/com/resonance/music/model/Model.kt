@@ -441,6 +441,26 @@ class Catalog {
         return song.id
     }
 
+    /** Return a fresh [Catalog] instance with identical song IDs, artist keys,
+     *  album keys, and metadata maps — unlike `Catalog().apply { addAll(old) }`,
+     *  which reorders album keys whenever unexpanded albums precede songs. */
+    fun copy(): Catalog {
+        val out = Catalog()
+        out.songList.addAll(songList)
+        out.artistList.addAll(artistList)
+        out.albumList.addAll(albumList)
+        out.byQid.putAll(byQid)
+        out.artistKeys.putAll(artistKeys)
+        out.albumKeys.putAll(albumKeys)
+        out.albumTracks.putAll(albumTracks)
+        out.albumTypes.putAll(albumTypes)
+        out.albumProducts.putAll(albumProducts)
+        out.albumQobuzIds.putAll(albumQobuzIds)
+        out.albumDetails.putAll(albumDetails)
+        out.artistDetails.putAll(artistDetails)
+        return out
+    }
+
     fun addAll(other: Catalog) {
         for (s in other.songList) {
             put(

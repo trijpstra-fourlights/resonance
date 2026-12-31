@@ -909,21 +909,21 @@
       ],
       "markers": {
         "desktop": [
-          "fn new_batch",
+          "fn refresh_all",
           "fn variety_seed",
           "upstream_seed_order",
           "fn fresh_salt"
         ],
         "phone": [
-          "fun newBatch(",
-          "New batch",
+          "fun refreshAll(",
+          "Refresh all",
           "fun varietySeed(",
           "fun upstreamSeedOrder(",
           "fun restoreUpstream(",
           "fun discoverInBackground("
         ]
       },
-      "note": "The person's report of 2026-12-20 (Dutch): \"de suggestions zijn elke keer hetzelfde; er moet een seed inzitten en misschien ook wel moment van de dag; daarnaast lijkt het erop alsof alles nog steeds vooral \\\"eigen account\\\" gebruikt als data, en niet qobuz \\\"full\\\"\". The engine was a pure function of catalogue and history. taste/src/variety.rs adds variety_seed, variety_jitter (VARIETY_JITTER = 0.30, a seed of 0 is no nudge, so the tests and the golden fixture keep the old ranking) and upstream_seed_order (Efraimidis-Spirakis weighted draw; weight recency x time_of_day_factor, library-seed rows x0.25). The phone pulled from Qobuz only on a button press and forgot the pull on restart, so its catalogue was mostly the account's own library; Repository.restoreUpstream, Store.saveUpstream and AppModel.discoverInBackground fix that (UPSTREAM_KEPT = 1500, UPSTREAM_PULL_CAP = 240, UPSTREAM_ALBUMS_EXPANDED = 8, UPSTREAM_STALE_MS = 6 h). Under --fixture the desktop keeps the seed at 0, so its screenshots are unchanged."
+      "note": "The person's report of 2026-12-20 (Dutch): \"de suggestions zijn elke keer hetzelfde; er moet een seed inzitten en misschien ook wel moment van de dag; daarnaast lijkt het erop alsof alles nog steeds vooral \\\"eigen account\\\" gebruikt als data, en niet qobuz \\\"full\\\"\". The engine was a pure function of catalogue and history. taste/src/variety.rs adds variety_seed, variety_jitter (VARIETY_JITTER = 0.30, a seed of 0 is no nudge, so the tests and the golden fixture keep the old ranking) and upstream_seed_order (Efraimidis-Spirakis weighted draw; weight recency x time_of_day_factor, library-seed rows x0.25). The phone pulled from Qobuz only on a button press and forgot the pull on restart, so its catalogue was mostly the account's own library; Repository.restoreUpstream, Store.saveUpstream and AppModel.discoverInBackground fix that (UPSTREAM_KEPT = 1500, UPSTREAM_PULL_CAP = 240, UPSTREAM_ALBUMS_EXPANDED = 8, UPSTREAM_STALE_MS = 6 h). Under --fixture the desktop keeps the seed at 0, so its screenshots are unchanged. 2026-12-31 (Phase 3): the separate \"new batch\" / \"New batch\" / \"rebuild list\" / \"rebuild albums\" / \"More from Qobuz\" / \"New from Qobuz\" buttons were consolidated into one debounced \"Refresh all\" action (`fn refresh_all` / `fun refreshAll(`); see the `refresh-all-and-impressions` row."
     },
     {
       "id": "save-playing-track",
@@ -960,6 +960,39 @@
         ]
       },
       "note": "The person's report of 2026-12-21 (Dutch, translated): \"sound output on linux v3 not working anymore\", and then \"in my opinion this should just be settable in the settings\". On that Fedora computer ALSA's default was the bare first card, a USB microphone with a headphone jack, so the music went there and never reached PipeWire. Not carried by the phone: Android routes the sound to the speaker, headphones or car by itself."
+    },
+    {
+      "id": "refresh-all-and-impressions",
+      "name": "One Refresh all action with persistent impressions, 0%-overlap rotation and non-yanking background top-up",
+      "plain": "One prominent \"Refresh all\" button at the top of For you (and Desktop's Discover and Quick pick headers) replaces the scattered refresh buttons. Debounced at 500 ms with a single-flight guard, it rotates all taste surfaces immediately in 0 ms with 0% overlap against the prior batch, logs every shown track, album and artist into a persistent per-account Impressions store (capped at 2,000 entries / 14 days, wiped on sign-out and Clear all cached data), keeps Back / Earlier page pointing to the exact previous batch, and only triggers a budgeted background upstream top-up when unshown fresh candidates drop below threshold (<250 tracks or <60 albums) or the last pull is older than 6 hours (respecting UPSTREAM_MIN_GAP_S = 45 s). Background top-ups never yank the screen mid-browse; they announce quietly when new discoveries are ready for the next Refresh all, and every rich multi-signal discovery reason renders in clear English on both copies.",
+      "since": "1.32.0 (Phase 3, 2026-12-31)",
+      "carried_by": [
+        "desktop",
+        "phone"
+      ],
+      "markers": {
+        "desktop": [
+          "struct ImpressionStore",
+          "fn refresh_all(",
+          "REFRESH_DEBOUNCE_MS",
+          "UNSHOWN_TRACK_FLOOR",
+          "UNSHOWN_ALBUM_FLOOR",
+          "UPSTREAM_TOPUP_MAX_AGE_S",
+          "fn should_background_topup(",
+          "fn format_topup_ready("
+        ],
+        "phone": [
+          "class ImpressionStore",
+          "fun refreshAll(",
+          "REFRESH_DEBOUNCE_MS",
+          "UNSHOWN_TRACK_FLOOR",
+          "UNSHOWN_ALBUM_FLOOR",
+          "UPSTREAM_TOPUP_MAX_AGE_S",
+          "fun shouldBackgroundTopUp(",
+          "fun formatTopUpReady("
+        ]
+      },
+      "note": "Phase 3 of the Taste Engine Overhaul (2026-12-31): persistent impression store (~/.local/share/resonance/impressions-<user>.json on Desktop, context.filesDir/impressions-<user>.json on Android) fed into resonance-taste on every rebuild/refresh; consolidated Refresh all button replacing Desktop's rebuild list, rebuild albums, new batch, More from Qobuz and Android's New batch, New from Qobuz; 500 ms debounce + single-flight guard; instant 0 ms local rotation with exclude_tracks/exclude_albums + fresh variety_salt + page history preservation; budgeted non-yanking background top-up with quiet ready banner; rich discovery reason copy (NicheLabel, SharedCollaborator, BandConnection, CoListenedWith, TagMatch, EditorialPick) in src/taste_text.rs and Taste.kt; see MECHANICS.md §76."
     }
   ]
 }

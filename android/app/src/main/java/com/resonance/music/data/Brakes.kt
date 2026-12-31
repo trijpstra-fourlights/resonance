@@ -1,25 +1,12 @@
 package com.resonance.music.data
 
 /**
- * The brakes on the Qobuz API, so the app does not hammer it — the same four the
- * desktop copy carries in `src/app.rs`, with the same numbers.
+ * The brakes on the Qobuz API and the unified "Refresh all" action, matching
+ * the desktop copy in `src/app.rs` with the exact same numbers.
  *
  * The person asked for this in as many words on 2026-11-12: "make sure you dont
  * hammer the qobuz api too much, use debounce everywhere and cache results".
- * Three of the four are this rebuild's own design (the original is a client of
- * its own service and has no such brakes to read); they are marked as such in
- * `mechanics.json`. The fourth, the query cache, mirrors the desktop's
- * `REMOTE_CACHE_QUERIES`.
- *
- * * [SEARCH_DEBOUNCE_S] — the live catalogue search waits for the typing to
- *   stop before it asks. One keystroke is not one request.
- * * [MIN_REMOTE_QUERY] — a query shorter than this is answered locally only;
- *   two characters is where a prefix starts meaning something.
- * * [REMOTE_CACHE_QUERIES] — a query already fetched is answered from what is
- *   already here, and the kept replies are capped so a long session cannot grow
- *   without end.
- * * [UPSTREAM_MIN_GAP_S] — the "new music from Qobuz" pull is not repeated
- *   inside this many seconds, however many times the button is pressed.
+ * These are this rebuild's own design (marked `estimated` in `mechanics.json`).
  */
 object Brakes {
     /** The shared `DEFAULT_DEBOUNCE_MS` (300 ms): the same wait as the desktop. */
@@ -34,6 +21,41 @@ object Brakes {
     /** The desktop's `REMOTE_CACHE_QUERIES`: how many replies are kept. */
     const val REMOTE_CACHE_QUERIES = 32
 
-    /** The desktop's `UPSTREAM_MIN_GAP_S`: the least gap between two pulls. */
-    const val UPSTREAM_MIN_GAP_S = 30L
+    /** The desktop's `UPSTREAM_MIN_GAP_S`: the least gap between two pulls (45 s). */
+    const val UPSTREAM_MIN_GAP_S = 45L
+
+    /** Minimum wait between two consecutive "Refresh all" taps (500 ms). */
+    const val REFRESH_DEBOUNCE_MS = 500L
+
+    /** Minimum unshown fresh upstream tracks before background top-up triggers. */
+    const val UNSHOWN_TRACK_FLOOR = 250
+
+    /** Minimum unshown fresh upstream albums before background top-up triggers. */
+    const val UNSHOWN_ALBUM_FLOOR = 60
+
+    /** Maximum age (6 hours) of the last upstream pull before background top-up triggers. */
+    const val UPSTREAM_TOPUP_MAX_AGE_S = 6L * 3_600L
+
+    /** Pure, clock-injected decision for whether a budgeted background top-up should run. */
+    fun shouldBackgroundTopUp(
+        unshownTracks: Int,
+        unshownAlbums: Int,
+        lastPullAgeS: Long?,
+        sinceLastAttemptS: Long?,
+        inFlight: Boolean
+    ): Boolean {
+        if (inFlight) return false
+        if (sinceLastAttemptS != null && sinceLastAttemptS < UPSTREAM_MIN_GAP_S) return false
+        return unshownTracks < UNSHOWN_TRACK_FLOOR ||
+            unshownAlbums < UNSHOWN_ALBUM_FLOOR ||
+            lastPullAgeS == null ||
+            lastPullAgeS > UPSTREAM_TOPUP_MAX_AGE_S
+    }
+
+    /** Quiet non-yanking status line shown when background discoveries land. */
+    fun formatTopUpReady(count: Int): String = when {
+        count <= 0 -> ""
+        count == 1 -> "1 new discovery ready for your next Refresh all"
+        else -> "$count new discoveries ready for your next Refresh all"
+    }
 }
