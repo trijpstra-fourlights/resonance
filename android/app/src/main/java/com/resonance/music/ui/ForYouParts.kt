@@ -42,9 +42,10 @@ import kotlinx.coroutines.launch
 // where each section starts in the list, and the box an empty section shows.
 // The screen itself is `ForYouScreen` in Screens.kt.
 
-/** Test tags of the For you screen's list and of its sticky section index. */
+/** Test tags of the For you screen's list, sticky section index, and Refresh all button. */
 const val FOR_YOU_LIST_TAG = "forYouList"
 const val FOR_YOU_INDEX_TAG = "forYouSectionIndex"
+const val FOR_YOU_REFRESH_ALL_TAG = "forYouRefreshAll"
 
 /** The list item that is the sticky section index: after the title (item 0). */
 internal const val FOR_YOU_INDEX_ITEM = 1

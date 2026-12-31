@@ -171,6 +171,10 @@ class LevelTest {
         assertEquals(300L, Brakes.SEARCH_DEBOUNCE_MS)
         assertEquals(2, Brakes.MIN_REMOTE_QUERY)
         assertEquals(32, Brakes.REMOTE_CACHE_QUERIES)
-        assertEquals(30L, Brakes.UPSTREAM_MIN_GAP_S)
+        assertEquals(45L, Brakes.UPSTREAM_MIN_GAP_S)
+        assertEquals(500L, Brakes.REFRESH_DEBOUNCE_MS)
+        assertEquals(250, Brakes.UNSHOWN_TRACK_FLOOR)
+        assertEquals(60, Brakes.UNSHOWN_ALBUM_FLOOR)
+        assertEquals(6L * 3_600L, Brakes.UPSTREAM_TOPUP_MAX_AGE_S)
     }
 }

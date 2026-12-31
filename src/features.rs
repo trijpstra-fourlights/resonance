@@ -111,7 +111,13 @@ pub const REGISTRY_JSON: &str = include_str!("../features.json");
 /// presses that find nothing leave the music alone. Carried by the phone only
 /// (the desktop has no dashboard to answer). The registry now holds 43 rows:
 /// 37 every copy carries, and 6 carried by one copy on purpose.
-pub const REQUIRED_FEATURES: usize = 46;
+/// 46 → 47 on 2026-12-31 (Phase 3): "One Refresh all action with persistent
+/// impressions, 0%-overlap rotation and non-yanking background top-up" —
+/// carried by both desktop and phone (`ImpressionStore`, `refresh_all` /
+/// `refreshAll`, `REFRESH_DEBOUNCE_MS`, `UNSHOWN_TRACK_FLOOR`,
+/// `UNSHOWN_ALBUM_FLOOR`, `UPSTREAM_TOPUP_MAX_AGE_S`, non-yanking top-up
+/// banner, and rich discovery reason copy); see `MECHANICS.md` §76.
+pub const REQUIRED_FEATURES: usize = 47;
 /// One copy of the program as a place on disk to look for source files.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Copy {

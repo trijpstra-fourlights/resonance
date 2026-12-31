@@ -217,10 +217,17 @@ class ForYouScreenTest {
     }
 
     @Test
-    fun emptyWheelOffersNewFromQobuzRightThere() {
+    fun emptyWheelOffersRefreshAllRightThereAndTopHeaderHasRefreshAll() {
+        compose.onNodeWithTag(FOR_YOU_REFRESH_ALL_TAG).assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithText("Nothing on the wheel yet", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("New from Qobuz").assertIsDisplayed().assertHasClickAction().performClick()
-        assertEquals("Sign in first — discovery pulls new releases from Qobuz.", model.notice)
+        compose.onNodeWithTag(FOR_YOU_REFRESH_ALL_TAG).performClick()
+        ScreenshotHarness.idleUntil("Refresh all updates notice") {
+            model.notice?.contains("Refreshed:") == true
+        }
+        assertTrue(
+            "Refresh all rotates sample picks and mentions signing in for Qobuz discoveries: ${model.notice}",
+            model.notice?.contains("sign in to pull new releases from Qobuz") == true
+        )
     }
 
     /** The caption over an empty wheel claims no five (DialCaptionTest has the

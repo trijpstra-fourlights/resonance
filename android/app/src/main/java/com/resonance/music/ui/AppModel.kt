@@ -114,6 +114,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var busy by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
+    /** Quiet non-yanking banner announcing background discoveries ready for the next Refresh all. */
+    var topUpBanner by mutableStateOf("")
     /** The action offered with [notice], if any — see [NoticeAction]. */
     var noticeAction by mutableStateOf<NoticeAction?>(null)
 
@@ -159,23 +161,44 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * failure stays quiet: the button still says what went wrong.
      */
     private fun discoverInBackground() {
-        if (!repo.isSignedIn || repo.demo || !repo.upstreamIsStale()) return
+        if (!repo.isSignedIn || repo.demo || !repo.shouldBackgroundTopUp()) return
         viewModelScope.launch {
-            repo.discover()
+            repo.topUpInBackground()
+            topUpBanner = repo.topUpBanner
             version++
         }
     }
 
-    /** A fresh batch of suggestions: other records from the same taste, filed
-     *  as a new page so the one on screen stays one step back. */
-    fun newBatch() {
+    /** Unified "Refresh all": 500 ms debounced, instant local rotation with 0%
+     *  overlap and persistent impression logging, keeping Earlier page intact,
+     *  followed by a budgeted non-yanking background top-up when unshown
+     *  candidates drop below floor or are stale (>6h). */
+    fun refreshAll() {
         viewModelScope.launch(Dispatchers.Default) {
-            repo.newBatch()
+            val res = repo.refreshAll()
             withContext(Dispatchers.Main) {
-                notice = "New batch: For you page ${repo.pageIndex + 1} of ${repo.pageCount}"
+                if (res.debounced) return@withContext
+                topUpBanner = repo.topUpBanner
+                notice = if (!repo.isSignedIn) {
+                    "Refreshed: For you page ${res.pageIndex + 1} of ${res.pageCount} — sign in to pull new releases from Qobuz."
+                } else {
+                    "Refreshed: For you page ${res.pageIndex + 1} of ${res.pageCount}"
+                }
                 version++
             }
+            if (!res.debounced && res.shouldTopUp) {
+                repo.topUpInBackground()
+                withContext(Dispatchers.Main) {
+                    topUpBanner = repo.topUpBanner
+                    version++
+                }
+            }
         }
+    }
+
+    /** Legacy delegate kept for compatibility; routes through [refreshAll]. */
+    fun newBatch() {
+        refreshAll()
     }
 
     /** The engine's own re-rank is a real pass over the catalogue, so it is kept
@@ -200,6 +223,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun refresh() {
         exploration = repo.store.exploration
         recent = repo.store.recentSearches()
+        topUpBanner = repo.topUpBanner
         version++
     }
 
@@ -744,6 +768,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun clearAllCached() {
         repo.clearSearchCaches()
         val (files, bytes) = com.resonance.music.play.SongCache.clearAll(getApplication())
+        topUpBanner = repo.topUpBanner
         notice = "Cleared all cached data: $files files, ${com.resonance.music.play.SongCache.humanBytes(bytes)} freed. You are still signed in."
         version++
     }

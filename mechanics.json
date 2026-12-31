@@ -1407,10 +1407,10 @@
   {
    "name": "extra pull from Qobuz, minimum gap",
    "group": "api",
-   "value": 30,
+   "value": 45,
    "unit": "s",
    "estimated": true,
-   "note": "src/app.rs UPSTREAM_MIN_GAP_S. One pull is up to twenty album/suggest calls plus a radio call per artist seed; the package has no such interval to read, so this is the rebuild's own brake."
+   "note": "src/app.rs UPSTREAM_MIN_GAP_S (raised from 30 s to 45 s in Phase 3, 2026-12-31). One pull spans multiple discovery channels; the package has no such interval to read, so this is the rebuild's own brake; MECHANICS.md §76."
   },
   {
    "name": "song cache ceiling",
@@ -1674,9 +1674,10 @@
   {
    "name": "phone extra pull from Qobuz, minimum gap",
    "group": "api",
-   "value": 30,
+   "value": 45,
    "unit": "s",
-   "source": "the desktop copy's UPSTREAM_MIN_GAP_S; android data/Brakes.kt + Repository.discover(), which refuses a second pull inside the gap and says how long is left"
+   "estimated": true,
+   "source": "the desktop copy's UPSTREAM_MIN_GAP_S (raised from 30 s to 45 s in Phase 3, 2026-12-31); android data/Brakes.kt + Repository.topUpInBackground() / discover(), which enforces the 45 s minimum gap"
   },
   {
    "name": "phone wheel thumb-down threshold",
@@ -2739,6 +2740,36 @@
    "value": "3500 tracks / 600 albums (Desktop), 3000 tracks / 500 albums (Android), 30-day max age, 5 unplayed shows cap",
    "estimated": true,
    "note": "providers::CANDIDATE_TRACK_POOL_CAP = 3500, CANDIDATE_ALBUM_POOL_CAP = 600, CANDIDATE_MAX_AGE_S = 2592000, CANDIDATE_MAX_UNPLAYED_SHOWS = 5 (Android CandidatePoolStore: 3000 / 500 / 30d / 5) — stored atomically in <cache>/candidates-<user>.json; MECHANICS.md §75."
+  },
+  {
+   "name": "Refresh all button debounce window",
+   "group": "ui",
+   "value": 500,
+   "unit": "ms",
+   "estimated": true,
+   "note": "src/app.rs REFRESH_DEBOUNCE_MS = 500, android data/Brakes.kt REFRESH_DEBOUNCE_MS = 500 — guards against accidental double-taps on the unified Refresh all button; MECHANICS.md §76."
+  },
+  {
+   "name": "background top-up unshown fresh candidate floors",
+   "group": "recommendations",
+   "value": "250 unshown tracks / 60 unshown albums",
+   "estimated": true,
+   "note": "src/app.rs UNSHOWN_TRACK_FLOOR = 250, UNSHOWN_ALBUM_FLOOR = 60; android data/Brakes.kt UNSHOWN_TRACK_FLOOR = 250, UNSHOWN_ALBUM_FLOOR = 60 — Refresh all triggers a budgeted non-yanking background top-up only when unshown fresh candidates drop below either floor or last pull age exceeds UPSTREAM_TOPUP_MAX_AGE_S; MECHANICS.md §76."
+  },
+  {
+   "name": "background top-up maximum pull age",
+   "group": "recommendations",
+   "value": 21600,
+   "unit": "seconds",
+   "estimated": true,
+   "note": "src/app.rs UPSTREAM_TOPUP_MAX_AGE_S = 6 * 3600 (6 hours); android data/Brakes.kt UPSTREAM_TOPUP_MAX_AGE_S = 6 * 3600 — matches the 6-hour part-of-day freshness window; MECHANICS.md §76."
+  },
+  {
+   "name": "persistent impression store schema, cap, and retention",
+   "group": "recommendations",
+   "value": "version 1, 2000 entries per map (tracks / albums / artists), 14 days retention",
+   "estimated": true,
+   "note": "src/impressions.rs IMPRESSIONS_VERSION = 1 (IMPRESSIONS_CAP = 2000, IMPRESSIONS_MAX_AGE_S = 14d, stored atomically at ~/.local/share/resonance/impressions-<user>.json); android data/ImpressionStore.kt (context.filesDir/impressions-<user>.json); wiped on logout and Clear all cached data; MECHANICS.md §76."
   }
  ]
 }

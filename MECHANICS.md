@@ -8290,3 +8290,58 @@ or pluggable discovery provider contract.
     tracks / `500` albums, migrated out of `SharedPreferences`), evicting
     unplayed entries past `CANDIDATE_MAX_AGE_S = 30 days` or
     `CANDIDATE_MAX_UNPLAYED_SHOWS = 5`.
+
+## 76. Unified "Refresh all" UX, Persistent Impressions & Non-Yanking Background Top-Up (Phase 3, 2026-12-31)
+
+Every constant in this section is this rebuild's own design choice (`estimated`
+in `mechanics.json`): the original Qobuz app has no local impression memory or
+unified local-rotation refresh button.
+
+* **Persistent Impression Store (`src/impressions.rs` & `data/ImpressionStore.kt`)**:
+  * Persists shown track, album, and artist Unix timestamps atomically (`.tmp`
+    -> rename) per signed-in account under
+    `~/.local/share/resonance/impressions-<user>.json` (Desktop, via
+    `paths::data_dir`) and `context.filesDir/impressions-<user>.json` (Android).
+  * Keyed by stable external Qobuz IDs (`q:<qid>`) with normalized name-based
+    fallbacks (`n:<key>`) so impressions survive catalogue rebuilds across
+    restarts when integer catalogue indices change.
+  * Pruned on load and write to `IMPRESSIONS_MAX_AGE_S = 14 days` and
+    `IMPRESSIONS_CAP = 2000` entries per map (keeping newest entries,
+    deterministic key tie-break), fed into `resonance-taste` on every rebuild
+    and refresh, and wiped on sign-out and "Clear all cached data".
+* **Unified "Refresh all" action (`src/app.rs`, `Repository.kt`, `AppModel.kt`, `Screens.kt`)**:
+  * Consolidates Desktop's `rebuild list`, `rebuild albums`, `new batch`, and
+    `More from Qobuz` and Android's `New batch` and `New from Qobuz` into one
+    prominent **Refresh all** button at the top of For you (and Desktop's
+    Discover and Quick pick headers), drawn with shared shell components
+    (`shell::primary_button` on Desktop; Material 3 `Button` on Android).
+  * **Debounce & single-flight**: `REFRESH_DEBOUNCE_MS = 500` prevents rapid
+    double-taps from double-rotating or double-logging impressions; background
+    network pulls are strictly single-flight (`upstream_rx.is_some()` on Desktop,
+    `AtomicBoolean topUpInFlight` on Android).
+  * **Instant 0 ms local rotation**: records all currently shown Quick pick,
+    Albums for you, and For you playlist/shelf items into `ImpressionStore`,
+    passes their track & album IDs into `suggest_excluding` /
+    `suggest_albums_excluding` / `shelf_entries_excluding` for **0% overlap**
+    against the previous batch, rolls a fresh non-zero `variety_salt` (advancing
+    the taste-cluster spotlight), updates all taste surfaces together, and
+    pushes onto the `pages` stack so `◀ back` / Earlier page returns cleanly to
+    the exact previous batch.
+  * **Budgeted non-yanking background top-up**: `should_background_topup` /
+    `Brakes.shouldBackgroundTopUp` triggers a background pull only when unshown
+    fresh upstream candidates fall below `UNSHOWN_TRACK_FLOOR = 250` or
+    `UNSHOWN_ALBUM_FLOOR = 60`, or the last pull is older than
+    `UPSTREAM_TOPUP_MAX_AGE_S = 21600` s (6 hours), always respecting
+    `UPSTREAM_MIN_GAP_S = 45` s (raised from 30 s). When new discoveries arrive
+    while the user is viewing a populated screen, they are merged into the
+    persistent pool and appended to the catalogue without shifting existing IDs
+    or replacing the active batch; a quiet banner announces
+    *"N new discoveries ready for your next Refresh all"* and clears once the
+    next Refresh all folds them in. Empty shelves fill automatically on first
+    arrival.
+* **Rich discovery reason copy (`src/taste_text.rs` & `taste/Taste.kt`)**:
+  * All six provider-agnostic `Reason` variants (`NicheLabel`,
+    `SharedCollaborator`, `BandConnection`, `CoListenedWith`, `TagMatch`,
+    `EditorialPick`) render identically in natural English across Desktop and
+    Android, handling singular/plural counts, zero counts, empty optional
+    fields, multi-artist lists, and provider display names.

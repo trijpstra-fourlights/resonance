@@ -64,12 +64,85 @@ pub const LONG_PRESS_S: f64 = 0.5;
 /// "For you playlist" for that page.
 pub const SUGGESTION_PAGES_KEPT: usize = resonance_taste::SUGGESTION_PAGES_KEPT;
 
-/// The shortest gap between two pulls of outside candidates from Qobuz
-/// (`album/suggest` and artist radio — up to twenty seeds each, so one pull is
-/// dozens of calls). The package holds no such constant — this is the rebuild's
-/// own brake, so it is marked **estimated** — and it is the answer to the
+/// The shortest gap between two pulls of outside candidates from Qobuz.
+/// The package holds no such constant — this is the rebuild's own brake
+/// (**estimated**, raised from 30 s to 45 s in Phase 3) — and it answers the
 /// person's "make sure you don't hammer the Qobuz API".
-pub const UPSTREAM_MIN_GAP_S: u64 = 30;
+pub const UPSTREAM_MIN_GAP_S: u64 = 45;
+
+/// Minimum wait between two consecutive "Refresh all" clicks so accidental
+/// double-taps cannot double-rotate or log a batch twice (**estimated**).
+pub const REFRESH_DEBOUNCE_MS: u64 = 500;
+
+/// Minimum unshown fresh upstream tracks before "Refresh all" triggers a
+/// budgeted background top-up (**estimated**).
+pub const UNSHOWN_TRACK_FLOOR: usize = 250;
+
+/// Minimum unshown fresh upstream albums before "Refresh all" triggers a
+/// budgeted background top-up (**estimated**).
+pub const UNSHOWN_ALBUM_FLOOR: usize = 60;
+
+/// Maximum age (6 hours) of the last upstream pull before "Refresh all" or
+/// startup schedules a budgeted background top-up (**estimated**).
+pub const UPSTREAM_TOPUP_MAX_AGE_S: u64 = 6 * 3_600;
+
+/// Outcome of pressing the unified "Refresh all" action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefreshAllOutcome {
+    /// Ignored because another "Refresh all" ran less than [`REFRESH_DEBOUNCE_MS`] ago.
+    Debounced,
+    /// Instant local rotation completed (0% overlap with prior batch);
+    /// `topup_requested` is true when a budgeted background top-up was started.
+    Rotated { topup_requested: bool },
+}
+
+/// Decide whether a budgeted background upstream top-up should run.
+///
+/// Pure and clock-injected so every threshold can be tested deterministically.
+pub fn should_background_topup(
+    unshown_tracks: usize,
+    unshown_albums: usize,
+    last_pull_age_s: Option<u64>,
+    since_last_attempt_s: Option<u64>,
+    in_flight: bool,
+) -> bool {
+    if in_flight {
+        return false;
+    }
+    if since_last_attempt_s.is_some_and(|waited| waited < UPSTREAM_MIN_GAP_S) {
+        return false;
+    }
+    unshown_tracks < UNSHOWN_TRACK_FLOOR
+        || unshown_albums < UNSHOWN_ALBUM_FLOOR
+        || last_pull_age_s.is_none_or(|age| age > UPSTREAM_TOPUP_MAX_AGE_S)
+}
+
+/// Quiet non-yanking banner shown when background top-up discoveries land.
+pub fn format_topup_ready(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 new discovery ready for your next Refresh all".to_string(),
+        n => format!("{n} new discoveries ready for your next Refresh all"),
+    }
+}
+
+/// Roll a guaranteed-fresh non-zero variety salt (different from `current`) so
+/// consecutive "Refresh all" presses advance the taste-cluster spotlight.
+pub fn next_variety_salt(current: u64) -> u64 {
+    if crate::fixture::is_active() {
+        return if current == 0 {
+            1
+        } else {
+            current.wrapping_add(2) | 1
+        };
+    }
+    let rolled = fresh_salt();
+    if rolled == 0 || rolled == current {
+        current.wrapping_add(2) | 1
+    } else {
+        rolled
+    }
+}
 
 /// How many pulled upstream records are kept for re-merging after a library
 /// re-read (`ResonanceApp::upstream_rows`). One pull is at most twenty
@@ -814,6 +887,21 @@ pub struct ResonanceApp {
     /// Persistent aging pool of upstream tracks, unexpanded candidate albums,
     /// localized genre-parent map, and per-provider signals.
     pub candidate_pool: crate::providers::CandidatePool,
+    /// Persistent impression store: timestamps of shown tracks, albums, and
+    /// artists across restarts (`<data>/impressions-<user>.json`).
+    pub impressions: crate::impressions::ImpressionStore,
+    /// Monotonic ms timestamp of the last accepted "Refresh all" press (for the
+    /// 500 ms debounce guard).
+    last_refresh_all_ms: Option<u64>,
+    /// Unix timestamp (seconds) of the last upstream pull attempt (for
+    /// `UPSTREAM_MIN_GAP_S`).
+    upstream_last_s: Option<u64>,
+    /// New tracks + albums merged by background top-ups since the last "Refresh
+    /// all" press — held quietly without yanking the screen.
+    pub pending_discoveries: usize,
+    /// Quiet status note shown while new background discoveries await the next
+    /// "Refresh all" press.
+    pub topup_banner: String,
     /// The back stack: Search → Album → Artist → Back → Album → Back → Search.
     pub nav: Vec<NavEntry>,
     /// An album or artist the catalogue does not hold, opened from a result.
@@ -1112,6 +1200,11 @@ impl ResonanceApp {
                 ),
             )),
             candidate_pool: crate::providers::CandidatePool::default(),
+            impressions: crate::impressions::ImpressionStore::default(),
+            last_refresh_all_ms: None,
+            upstream_last_s: None,
+            pending_discoveries: 0,
+            topup_banner: String::new(),
             nav: Vec::new(),
             remote_album_page: None,
             remote_artist_page: None,
@@ -1176,6 +1269,7 @@ impl ResonanceApp {
         // on an empty Discover for the several seconds the library calls take.
         if let Some(uid) = app.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
             let now_s = crate::plays::now_unix();
+            app.impressions = crate::impressions::ImpressionStore::load(&uid, now_s);
             if let Some(pool) = crate::providers::CandidatePool::load(&uid, now_s) {
                 app.upstream_rows = pool.remote_tracks();
                 app.candidate_pool = pool;
@@ -1240,8 +1334,9 @@ impl ResonanceApp {
     }
 
     /// Bind all provider signals (free library metadata + cached provider
-    /// discovery signals) onto `self.rec`.
+    /// discovery signals) and persistent impressions onto `self.rec`.
     fn sync_recommender_signals(&mut self) {
+        let now_s = crate::plays::now_unix();
         let mut store = resonance_taste::SignalStore::new();
         for (provider, contrib) in self
             .candidate_pool
@@ -1249,6 +1344,7 @@ impl ResonanceApp {
         {
             store.set_provider(provider, contrib);
         }
+        let imp = self.impressions.to_engine_impressions(&self.cat, now_s);
         let rec = std::mem::replace(
             &mut self.rec,
             Recommender::with_settings(
@@ -1257,7 +1353,7 @@ impl ResonanceApp {
                 crate::rating_prefs::rating_settings(),
             ),
         );
-        self.rec = rec.with_signals(store);
+        self.rec = rec.with_signals(store).with_impressions(imp);
     }
 
     /// Look at the clock — at most once a minute, from `update` — and re-rank
@@ -1306,11 +1402,22 @@ impl ResonanceApp {
     }
 
     pub fn refresh_suggestions(&mut self) {
+        let empty = std::collections::HashSet::new();
+        self.refresh_suggestions_excluding(&empty, &empty, crate::plays::now_unix());
+    }
+
+    fn refresh_suggestions_excluding(
+        &mut self,
+        exclude_tracks: &std::collections::HashSet<usize>,
+        exclude_albums: &std::collections::HashSet<usize>,
+        now_s: u64,
+    ) {
         // The engine is built with, and kept on, the settings in use: a change
         // to a switch or a weight reaches the next batch through here.
         self.rec.tuning = self.settings.tuning;
         self.rec.rating = crate::rating_prefs::rating_settings();
         self.rec.seed = self.variety_seed();
+        self.rec.impressions = self.impressions.to_engine_impressions(&self.cat, now_s);
         let profile = self.profile();
         // The original's own filter (`Lfr4;->a`, classes3.dex): a track it is
         // told the person has listened to never comes back. Here that is the
@@ -1321,22 +1428,24 @@ impl ResonanceApp {
         // swap out never returns and its artist and genre fall with it. The
         // gesture covers both shelves: a dismissed release hides its tracks too.
         let dismissed = self.dismissed_albums();
-        let tracks = self.rec.suggest_skipping(
+        let tracks = self.rec.suggest_excluding(
             &self.cat,
             &profile,
             &self.history,
             SUGGESTION_BATCH,
             &keep_out,
             &dismissed,
+            exclude_tracks,
         );
         // The album suggester: whole releases, next to the single tracks, from
         // the same profile and the same stretch setting.
-        let albums = self.rec.suggest_albums(
+        let albums = self.rec.suggest_albums_excluding(
             &self.cat,
             &profile,
             &self.history,
             ALBUM_SUGGESTION_BATCH,
             &dismissed,
+            exclude_albums,
         );
         // A fresh batch is a new page: kept, so the person can step back to the
         // batch they were looking at a moment ago.
@@ -1357,13 +1466,74 @@ impl ResonanceApp {
         )
     }
 
-    /// "new batch": a new salt, so the same taste gives other records, filed as
-    /// a new page with the one on screen one step back.
-    pub fn new_batch(&mut self) {
-        if self.variety_salt != 0 {
-            self.variety_salt = fresh_salt();
+    /// Unified "Refresh all": debounced (500 ms), instant 0 ms local rotation
+    /// across all taste surfaces with 0% overlap against the current batch,
+    /// persistent impression logging, `◀ back` page preservation, and budgeted
+    /// async background top-up only when unshown candidates are thin or stale.
+    pub fn refresh_all(&mut self) -> RefreshAllOutcome {
+        let now_ms = self.scene_started.elapsed().as_millis() as u64;
+        let now_s = crate::plays::now_unix();
+        self.refresh_all_at(now_ms, now_s)
+    }
+
+    /// Clock-injected entry point for [`Self::refresh_all`].
+    pub fn refresh_all_at(&mut self, now_ms: u64, now_s: u64) -> RefreshAllOutcome {
+        if let Some(prev) = self.last_refresh_all_ms {
+            if now_ms.saturating_sub(prev) < REFRESH_DEBOUNCE_MS {
+                return RefreshAllOutcome::Debounced;
+            }
         }
-        self.refresh_suggestions();
+        self.last_refresh_all_ms = Some(now_ms);
+
+        // 1. Log everything currently displayed into persistent Impressions
+        //    and record show counts on the candidate pool.
+        let shown_tracks: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
+        let shown_albums: Vec<usize> = self.album_suggestions.iter().map(|a| a.album_id).collect();
+        if !shown_tracks.is_empty() || !shown_albums.is_empty() {
+            if self.impressions.user_id.is_empty() {
+                if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+                    self.impressions.user_id = uid;
+                }
+            }
+            self.impressions
+                .record_from_catalog(&self.cat, &shown_tracks, &shown_albums, now_s);
+            let _ = self.impressions.save();
+
+            let shown_track_qids: Vec<String> = shown_tracks
+                .iter()
+                .filter_map(|&tid| self.cat.tracks.get(tid))
+                .filter(|t| !t.qobuz_id.is_empty())
+                .map(|t| t.qobuz_id.clone())
+                .collect();
+            let shown_album_qids: Vec<String> = shown_albums
+                .iter()
+                .filter_map(|&aid| self.cat.albums.get(aid))
+                .filter(|a| !a.qobuz_id.is_empty())
+                .map(|a| a.qobuz_id.clone())
+                .collect();
+            self.candidate_pool
+                .record_shown(&shown_track_qids, &shown_album_qids);
+        }
+
+        // 2. Prior-batch exclusions for 0% overlap with the batch leaving the screen.
+        let exclude_tracks: std::collections::HashSet<usize> = shown_tracks.into_iter().collect();
+        let exclude_albums: std::collections::HashSet<usize> = shown_albums.into_iter().collect();
+
+        // 3. Clear any "ready for your next Refresh all" banner — those new
+        //    candidates are now folded into the batch built below.
+        self.pending_discoveries = 0;
+        self.topup_banner.clear();
+
+        // 4. Roll a fresh variety salt (advancing cluster spotlight) and rebuild
+        //    all taste surfaces together, pushing a new page so `◀ back` stays intact.
+        self.variety_salt = next_variety_salt(self.variety_salt);
+        self.quick_pick.selected = 0;
+        self.refresh_suggestions_excluding(&exclude_tracks, &exclude_albums, now_s);
+
+        // 5. Budgeted async background top-up only when unshown candidates are
+        //    below floor or the last pull is older than 6 h, respecting UPSTREAM_MIN_GAP_S.
+        let topup_requested = self.maybe_start_background_topup(now_s);
+        RefreshAllOutcome::Rotated { topup_requested }
     }
 
     /// The tracks a fresh suggestion batch must not offer back: the play queue,
@@ -1408,6 +1578,10 @@ impl ResonanceApp {
                         .iter()
                         .zip(tracks.iter())
                         .all(|(a, b)| a.track_id == b.track_id)
+                    && p.albums
+                        .iter()
+                        .zip(albums.iter())
+                        .all(|(a, b)| a.album_id == b.album_id)
             })
             .unwrap_or(false);
         if same_as_now {
@@ -1625,6 +1799,11 @@ impl ResonanceApp {
         let _ = suggested;
         let at = crate::plays::now_unix();
         let hour = crate::plays::local_hour(at);
+        if let Some(t) = self.cat.tracks.get(id) {
+            if !t.qobuz_id.is_empty() {
+                self.candidate_pool.record_played(&t.qobuz_id);
+            }
+        }
         self.now_playing = Some(id);
         self.position_s = 0.0;
         self.playing = true;
@@ -3225,6 +3404,7 @@ impl ResonanceApp {
                         self.settings.tuning,
                         crate::rating_prefs::rating_settings(),
                     );
+                    self.sync_recommender_signals();
                     self.page_gen = self.page_gen.wrapping_add(1);
                 }
                 // If the person pressed Back while the release was loading, the
@@ -3338,7 +3518,15 @@ impl ResonanceApp {
             .as_ref()
             .and_then(|s| s.user_id.clone())
             .unwrap_or_default();
+        crate::impressions::ImpressionStore::remove_for(&uid);
+        self.impressions.clear();
+        self.impressions.user_id = uid.clone();
         self.candidate_pool = crate::providers::CandidatePool::new(uid);
+        self.pending_discoveries = 0;
+        self.topup_banner.clear();
+        self.upstream_last = None;
+        self.upstream_last_s = None;
+        self.sync_recommender_signals();
         self.search_throttle.forget();
         self.storage_status = format!(
             "All cached data cleared — {files} file(s) removed, {} freed. The covers, the saved library copy and the played songs are gone; the Qobuz sign-in is kept, and the last library is still in memory until the next Refresh.",
@@ -5025,6 +5213,20 @@ impl ResonanceApp {
         // The play running on the old catalogue ends here (its outcome line is
         // saved, so the restore below reads it back).
         self.end_listen();
+        let now_s = crate::plays::now_unix();
+        if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+            if self.impressions.user_id != uid {
+                self.impressions = crate::impressions::ImpressionStore::load(&uid, now_s);
+            }
+            if self.candidate_pool.user_id != uid {
+                if let Some(pool) = crate::providers::CandidatePool::load(&uid, now_s) {
+                    self.upstream_rows = pool.remote_tracks();
+                    self.candidate_pool = pool;
+                } else {
+                    self.candidate_pool = crate::providers::CandidatePool::new(&uid);
+                }
+            }
+        }
         self.library = lib;
         self.cat = Catalog::from_qobuz_with_genres(
             &self.library,
@@ -5086,46 +5288,63 @@ impl ResonanceApp {
         if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
             qobuz::save_library_cache(&uid, &self.library);
         }
-        // ...and reach out for records the library does not hold, so the list is
-        // not the same records over again (worker thread, so nothing waits).
-        self.start_upstream_fetch();
+        // ...and schedule a budgeted background top-up only if unshown fresh
+        // candidates are below threshold or the pool is stale (>6h).
+        self.maybe_start_background_topup(crate::plays::now_unix());
+    }
+
+    /// Check whether unshown fresh candidates are below floor or stale (>6h)
+    /// and — respecting single-flight and `UPSTREAM_MIN_GAP_S` (45 s) — launch
+    /// a budgeted background top-up without blocking or yanking the UI.
+    pub fn maybe_start_background_topup(&mut self, now_s: u64) -> bool {
+        if self.qobuz.is_none() || self.cat.is_empty() {
+            return false;
+        }
+        let owned_albums: std::collections::HashSet<String> =
+            self.library.albums.iter().map(|a| a.id.clone()).collect();
+        let (unshown_tracks, unshown_albums) = self.impressions.count_unshown_upstream(
+            &self.cat,
+            &owned_albums,
+            self.settings.tuning.include_eps_in_albums,
+            now_s,
+        );
+        let last_pull_age_s = if self.candidate_pool.updated_at_s > 0 {
+            Some(now_s.saturating_sub(self.candidate_pool.updated_at_s))
+        } else {
+            None
+        };
+        let since_last_attempt_s = self
+            .upstream_last_s
+            .map(|prev| now_s.saturating_sub(prev))
+            .or_else(|| self.upstream_last.map(|t| t.elapsed().as_secs()));
+        if !should_background_topup(
+            unshown_tracks,
+            unshown_albums,
+            last_pull_age_s,
+            since_last_attempt_s,
+            self.upstream_rx.is_some(),
+        ) {
+            return false;
+        }
+        self.start_upstream_fetch(now_s)
     }
 
     /// Ask Qobuz for candidate records *outside* the account's library, seeded
     /// by what the account actually plays, on a worker thread. `poll_upstream`
-    /// takes the result, so no frame ever waits on the network.
-    ///
-    /// A pull is not free: it is a handful of `album/suggest` calls plus a radio
-    /// call per artist seed (up to twenty of each), so the same pull is not made
-    /// twice within `UPSTREAM_MIN_GAP_S` — the brake the person asked for, on the
-    /// one part of the app that could quietly hammer the API. The buttons ask
-    /// *on purpose*, and go through `start_upstream_fetch_now`.
-    pub fn start_upstream_fetch(&mut self) {
-        self.start_upstream_fetch_with(false)
-    }
-
-    /// The same pull, asked for by a button: the gap does not apply.
-    pub fn start_upstream_fetch_now(&mut self) {
-        self.start_upstream_fetch_with(true)
-    }
-
-    pub fn start_upstream_fetch_with(&mut self, force: bool) {
+    /// takes the result quietly without yanking the screen.
+    pub fn start_upstream_fetch(&mut self, now_s: u64) -> bool {
         if self.upstream_rx.is_some() || self.qobuz.is_none() || self.cat.is_empty() {
-            return;
+            return false;
         }
-        if !force {
-            if let Some(last) = self.upstream_last {
-                let waited = last.elapsed().as_secs();
-                if waited < UPSTREAM_MIN_GAP_S {
-                    self.upstream_status = format!(
-                        "the last pull from Qobuz was {waited}s ago — waiting another {}s, so the API is not asked twice for the same thing (\"More from Qobuz\" asks straight away)",
-                        UPSTREAM_MIN_GAP_S - waited
-                    );
-                    return;
-                }
+        let since = self
+            .upstream_last_s
+            .map(|prev| now_s.saturating_sub(prev))
+            .or_else(|| self.upstream_last.map(|t| t.elapsed().as_secs()));
+        if let Some(waited) = since {
+            if waited < UPSTREAM_MIN_GAP_S {
+                return false;
             }
         }
-        self.upstream_last = Some(std::time::Instant::now());
         // The seed lists are built from the account's own plays and then cut to
         // the original's own shape by `taste::radio_seed_plan` (`Lthc;->k`:
         // at most twenty album-kind and twenty artist-kind seeds).
@@ -5145,11 +5364,16 @@ impl ResonanceApp {
             self.now_hour,
             pull_seed,
         );
-        if seeds.album_seeds.is_empty() && seeds.artist_seeds.is_empty() {
-            return;
+        if seeds.album_seeds.is_empty()
+            && seeds.artist_seeds.is_empty()
+            && seeds.niche_label_seeds.is_empty()
+        {
+            return false;
         }
+        self.upstream_last = Some(std::time::Instant::now());
+        self.upstream_last_s = Some(now_s);
         self.upstream_status = format!(
-            "looking for new discoveries across {} albums, {} artists and {} labels…",
+            "topping up discoveries in the background ({} albums, {} artists, {} labels)…",
             seeds.album_seeds.len().min(crate::providers::qobuz::SUGGEST_SEEDS_PER_PULL),
             seeds.artist_seeds.len().min(crate::providers::qobuz::SIMILAR_SEEDS_PER_PULL),
             seeds.niche_label_seeds.len().min(crate::providers::qobuz::NICHE_LABELS_PER_PULL),
@@ -5157,7 +5381,6 @@ impl ResonanceApp {
         let api = self.api();
         let cache = self.api_cache.clone();
         let limiter = self.qobuz_limiter.clone();
-        let now_s = crate::plays::now_unix();
         let (tx, rx) = std::sync::mpsc::channel();
         self.upstream_rx = Some(rx);
         std::thread::spawn(move || {
@@ -5167,11 +5390,11 @@ impl ResonanceApp {
             let output = provider.discover(&seeds, &cache, &limiter, &mut budget, now_s);
             let _ = tx.send(output);
         });
+        true
     }
 
     /// The upstream worker finished: merge its candidates and provider signals
-    /// into the persistent aging pool and catalogue, rebuild the index and the
-    /// recommender, and re-rank.
+    /// into the persistent aging pool and catalogue without yanking the screen.
     fn poll_upstream(&mut self) {
         let arrived = match &self.upstream_rx {
             Some(rx) => match rx.try_recv() {
@@ -5185,78 +5408,93 @@ impl ResonanceApp {
             Some(Ok(output)) => {
                 self.upstream_rx = None;
                 let now_s = crate::plays::now_unix();
-                if self.candidate_pool.user_id.is_empty() {
-                    if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
-                        self.candidate_pool.user_id = uid;
-                    }
-                }
-                let owned_tracks: std::collections::HashSet<String> = self
-                    .library
-                    .tracks
-                    .iter()
-                    .chain(
-                        self.library
-                            .playlist_tracks
-                            .iter()
-                            .flat_map(|(_, pts)| pts.iter()),
-                    )
-                    .map(|t| t.id.clone())
-                    .collect();
-                let owned_albums: std::collections::HashSet<String> =
-                    self.library.albums.iter().map(|a| a.id.clone()).collect();
-                self.candidate_pool
-                    .merge_output(&output, &owned_tracks, &owned_albums, now_s);
-                let _ = self.candidate_pool.save();
-
-                let before = self.cat.tracks.len();
-                let added_tracks = self.cat.add_upstream_tracks_with_genres(
-                    &output.tracks,
-                    &self.candidate_pool.genre_parents,
-                );
-                let added_albums = self.cat.add_upstream_albums_with_genres(
-                    &output.albums,
-                    &self.candidate_pool.genre_parents,
-                );
-                self.upstream_rows = self.candidate_pool.remote_tracks();
-                if self.upstream_rows.len() > UPSTREAM_ROWS_KEPT {
-                    let cut = self.upstream_rows.len() - UPSTREAM_ROWS_KEPT;
-                    self.upstream_rows.drain(0..cut);
-                }
-                if added_tracks > 0 || added_albums > 0 || !output.signals.is_empty() {
-                    if added_tracks > 0 {
-                        self.restore_saved_plays_from(before);
-                    }
-                    self.rebuild_index();
-                    self.rec = Recommender::with_settings(
-                        &self.cat,
-                        self.settings.tuning,
-                        crate::rating_prefs::rating_settings(),
-                    );
-                    self.sync_recommender_signals();
-                    self.refresh_suggestions();
-                }
-                let mut s = if added_tracks > 0 || added_albums > 0 {
-                    format!(
-                        "{added_tracks} new tracks and {added_albums} new releases to discover ({} cached, {} live)",
-                        output.cache_hits, output.live_calls
-                    )
-                } else if output.tracks.is_empty() && output.albums.is_empty() {
-                    "no new records came back from Qobuz this time".to_string()
-                } else {
-                    "Qobuz had nothing new this time".to_string()
-                };
-                if let Some(note) = output.notes.first() {
-                    s.push_str(&format!(" · {note}"));
-                }
-                self.upstream_status = s;
+                self.apply_upstream_output(output, now_s);
             }
             Some(Err(())) => {
                 self.upstream_rx = None;
                 self.upstream_status =
-                    "the upstream fetch stopped — press More from Qobuz to try again".to_string();
+                    "the background top-up stopped — press Refresh all to try again".to_string();
             }
             None => {}
         }
+    }
+
+    /// Merge a completed background discovery pass into the persistent pool and
+    /// catalogue. Never yanks an already-populated screen mid-browse: records a
+    /// quiet banner instead, and only populates shelves when they are empty.
+    fn apply_upstream_output(&mut self, output: crate::providers::ProviderOutput, now_s: u64) {
+        if self.candidate_pool.user_id.is_empty() {
+            if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
+                self.candidate_pool.user_id = uid;
+            }
+        }
+        let owned_tracks: std::collections::HashSet<String> = self
+            .library
+            .tracks
+            .iter()
+            .chain(
+                self.library
+                    .playlist_tracks
+                    .iter()
+                    .flat_map(|(_, pts)| pts.iter()),
+            )
+            .map(|t| t.id.clone())
+            .collect();
+        let owned_albums: std::collections::HashSet<String> =
+            self.library.albums.iter().map(|a| a.id.clone()).collect();
+        self.candidate_pool
+            .merge_output(&output, &owned_tracks, &owned_albums, now_s);
+        let _ = self.candidate_pool.save();
+
+        let before = self.cat.tracks.len();
+        let added_tracks = self.cat.add_upstream_tracks_with_genres(
+            &output.tracks,
+            &self.candidate_pool.genre_parents,
+        );
+        let added_albums = self.cat.add_upstream_albums_with_genres(
+            &output.albums,
+            &self.candidate_pool.genre_parents,
+        );
+        self.upstream_rows = self.candidate_pool.remote_tracks();
+        if self.upstream_rows.len() > UPSTREAM_ROWS_KEPT {
+            let cut = self.upstream_rows.len() - UPSTREAM_ROWS_KEPT;
+            self.upstream_rows.drain(0..cut);
+        }
+        let added_total = added_tracks + added_albums;
+        if added_total > 0 || !output.signals.is_empty() {
+            if added_tracks > 0 {
+                self.restore_saved_plays_from(before);
+            }
+            self.rebuild_index();
+            self.rec = Recommender::with_settings(
+                &self.cat,
+                self.settings.tuning,
+                crate::rating_prefs::rating_settings(),
+            );
+            self.sync_recommender_signals();
+            // Never yank an active screen mid-browse: only fill empty shelves
+            // automatically; otherwise announce quietly for the next Refresh all.
+            if self.suggestions.is_empty() || self.album_suggestions.is_empty() {
+                self.refresh_suggestions();
+            } else if added_total > 0 {
+                self.pending_discoveries = self.pending_discoveries.saturating_add(added_total);
+                self.topup_banner = format_topup_ready(self.pending_discoveries);
+            }
+        }
+        let mut s = if added_total > 0 {
+            format!(
+                "{added_tracks} new tracks and {added_albums} new releases cached ({} cached, {} live)",
+                output.cache_hits, output.live_calls
+            )
+        } else if output.tracks.is_empty() && output.albums.is_empty() {
+            "no new records came back from Qobuz this time".to_string()
+        } else {
+            "Qobuz had nothing new this time".to_string()
+        };
+        if let Some(note) = output.notes.first() {
+            s.push_str(&format!(" · {note}"));
+        }
+        self.upstream_status = s;
     }
 
     /// Real plays saved by earlier runs, matched back to the library by Qobuz
@@ -5702,6 +5940,7 @@ impl ResonanceApp {
         if flags.sign_out {
             if let Some(uid) = self.qobuz.as_ref().and_then(|s| s.user_id.clone()) {
                 crate::providers::CandidatePool::remove_for(&uid);
+                crate::impressions::ImpressionStore::remove_for(&uid);
             }
             match qobuz::Session::clear() {
                 Ok(()) => self.note(StatusTone::Info, "signed out"),
@@ -5712,6 +5951,11 @@ impl ResonanceApp {
             // the library belonged to the account that just left
             self.library = qobuz::QobuzLibrary::default();
             self.candidate_pool = crate::providers::CandidatePool::default();
+            self.impressions = crate::impressions::ImpressionStore::default();
+            self.pending_discoveries = 0;
+            self.topup_banner.clear();
+            self.last_refresh_all_ms = None;
+            self.upstream_last_s = None;
             self.cat = Catalog::empty();
             self.rebuild_index();
             self.rec = Recommender::with_settings(
@@ -6540,30 +6784,41 @@ impl ResonanceApp {
                 return;
             }
             ui.add_space(6.0);
-            ui.label(heading("Discover"));
+            let mut do_refresh_all = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(heading("Discover"));
+                ui.add_space(theme::GAP_M);
+                if shell::primary_button(ui, "Refresh all", theme::SIZE_BODY)
+                    .on_hover_text(
+                        "Rotate all recommendations immediately with 0% overlap and top up fresh discoveries in the background when needed.",
+                    )
+                    .clicked()
+                {
+                    do_refresh_all = true;
+                }
+            });
+            if do_refresh_all {
+                self.refresh_all();
+            }
             wrapped(ui,
-                "Your Qobuz library and what you play here, re-ranked by this app's own suggestion engine — plus fresh candidates pulled from Qobuz itself (album/suggest and artist radio), so the list is not just the records you already hold. Below the track shelf, an album suggester offers whole releases rather than single tracks. No 'top 50 similar artists'.",
+                "Your Qobuz library and what you play here, re-ranked by this app's own suggestion engine — plus fresh candidates pulled from Qobuz itself, so the list is not just the records you already hold. Below the track shelf, an album suggester offers whole releases rather than single tracks. No 'top 50 similar artists'.",
                 12.5, TEXT_DIM, maxw);
             ui.add_space(4.0);
             if !self.library_status.is_empty() {
                 ui.label(egui::RichText::new(self.library_status.clone()).size(11.5).color(theme::ACCENT_TEXT));
             }
-            if !self.upstream_status.is_empty() {
-                if ui
-                    .add(
-                        egui::Label::new(
-                            egui::RichText::new(self.upstream_status.clone())
-                                .size(11.5)
-                                .color(theme::ACCENT_TEXT),
-                        )
-                        .sense(egui::Sense::click()),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text("Click for more records from Qobuz like the ones you play.")
-                    .clicked()
-                {
-                    self.start_upstream_fetch_now();
-                }
+            if !self.topup_banner.is_empty() {
+                ui.label(
+                    egui::RichText::new(self.topup_banner.clone())
+                        .size(11.5)
+                        .color(theme::ACCENT_TEXT),
+                );
+            } else if !self.upstream_status.is_empty() {
+                ui.label(
+                    egui::RichText::new(self.upstream_status.clone())
+                        .size(11.5)
+                        .color(TEXT_DIM),
+                );
             }
             if self.cat.is_empty() {
                 self.whats_new_card(ui, maxw);
@@ -6653,21 +6908,6 @@ impl ResonanceApp {
     fn suggestion_row(&mut self, ui: &mut egui::Ui, heading: &str, n: usize, explain: bool) {
         ui.horizontal(|ui| {
             ui.label(shell::page_section(heading));
-            if ui.button("rebuild list").clicked() {
-                self.refresh_suggestions();
-            }
-            // Pull more candidate records from Qobuz itself (album/suggest),
-            // seeded by what is played here: the list keeps moving beyond the
-            // library instead of re-ranking the same records.
-            if ui
-                .button("More from Qobuz")
-                .on_hover_text(
-                    "Ask Qobuz for records like the ones you play that your library does not hold.",
-                )
-                .clicked()
-            {
-                self.start_upstream_fetch_now();
-            }
             // The original's own name for the dynamic/suggest feature is
             // **Autoplay**: `Lcx8;->f` (classes3.dex @00cf–00e6) builds the
             // request's `TrackingPath` with the label "Autoplay" and the value
@@ -6902,11 +7142,6 @@ impl ResonanceApp {
             ui.set_max_width(maxw);
             ui.horizontal(|ui| {
                 ui.label(shell::page_section(heading));
-                // The buttons come first and the descriptive line last: a
-                // truncated line then gives up its own width, not theirs.
-                if ui.button("rebuild albums").clicked() {
-                    self.refresh_suggestions();
-                }
             });
         });
         wrapped(
@@ -6942,11 +7177,11 @@ impl ResonanceApp {
         if self.album_suggestions.is_empty() {
             if empty_note(
                 ui,
-                "No release suggestions yet — play something, or press More from Qobuz, and this fills in.",
-                Some(("More from Qobuz", "Ask Qobuz for records like the ones you play that your library does not hold.")),
+                "No release suggestions yet — play something, or press Refresh all, and this fills in.",
+                Some(("Refresh all", "Rotate your recommendations now and top up fresh discoveries from Qobuz when needed.")),
                 maxw,
             ) {
-                self.start_upstream_fetch_now();
+                self.refresh_all();
             }
             return;
         }
@@ -8428,11 +8663,11 @@ impl ResonanceApp {
             // the phone's empty wheel does.
             if empty_note(
                 ui,
-                "No release to put on the wheel yet — play something, or press More from Qobuz, and it fills in.",
-                Some(("More from Qobuz", "Ask Qobuz for records like the ones you play that your library does not hold.")),
+                "No release to put on the wheel yet — play something, or press Refresh all, and it fills in.",
+                Some(("Refresh all", "Rotate your recommendations now and top up fresh discoveries from Qobuz when needed.")),
                 side.max(ui.available_width().min(560.0)),
             ) {
-                self.start_upstream_fetch_now();
+                self.refresh_all();
             }
             return;
         }
@@ -9968,10 +10203,33 @@ impl ResonanceApp {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 ui.add_space(6.0);
-                ui.label(heading("Quick pick"));
+                let mut do_refresh_all = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(heading("Quick pick"));
+                    ui.add_space(theme::GAP_M);
+                    if shell::primary_button(ui, "Refresh all", theme::SIZE_BODY)
+                        .on_hover_text(
+                            "Rotate all recommendations immediately with 0% overlap and top up fresh discoveries in the background when needed.",
+                        )
+                        .clicked()
+                    {
+                        do_refresh_all = true;
+                    }
+                });
+                if do_refresh_all {
+                    self.refresh_all();
+                }
                 wrapped(ui,
                     "The wheel of the releases picked for you: turn it, bring one to the middle, and it plays. It is one gesture away from music, which is the point — the phone app has the same wheel, and both copies keep it.",
                     12.5, TEXT_DIM, maxw);
+                if !self.topup_banner.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(self.topup_banner.clone())
+                            .size(11.5)
+                            .color(theme::ACCENT_TEXT),
+                    );
+                }
                 ui.add_space(theme::GAP_M);
                 self.quick_pick_lead(ui, maxw);
                 ui.add_space(theme::GAP_SECTION);
@@ -10010,10 +10268,40 @@ impl ResonanceApp {
         let maxw = ui.available_width() - 24.0;
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
             ui.add_space(6.0);
-            ui.label(heading("For you"));
+            let mut do_refresh_all = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(heading("For you"));
+                ui.add_space(theme::GAP_M);
+                if shell::primary_button(ui, "Refresh all", theme::SIZE_BODY)
+                    .on_hover_text(
+                        "Rotate all recommendations immediately with 0% overlap and top up fresh discoveries in the background when needed.",
+                    )
+                    .clicked()
+                {
+                    do_refresh_all = true;
+                }
+            });
+            if do_refresh_all {
+                self.refresh_all();
+            }
             wrapped(ui,
                 "Not a similar-artist list. A taste profile is built from your Qobuz library and your plays — genre, parent genre, artist, label and era — weighted by how recently and how fully you listened, then every record the account holds is scored against it with rarity weighting, a played-again penalty and a diversity pass.",
                 12.5, TEXT_DIM, maxw);
+            if !self.topup_banner.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(self.topup_banner.clone())
+                        .size(11.5)
+                        .color(theme::ACCENT_TEXT),
+                );
+            } else if self.upstream_rx.is_some() && !self.upstream_status.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(self.upstream_status.clone())
+                        .size(11.5)
+                        .color(TEXT_DIM),
+                );
+            }
             ui.add_space(theme::GAP_M);
 
             // The page's sections, named once under its title: a long page
@@ -10075,7 +10363,7 @@ impl ResonanceApp {
             let mut step: Option<isize> = None;
             let mut queue_page = false;
             let mut play_page = false;
-            let mut new_batch = false;
+            let mut refresh_from_empty = false;
             ui.horizontal_wrapped(|ui| {
                 ui.label(shell::page_section("For you playlist"));
                 let pages = self.pages.len().max(1);
@@ -10119,25 +10407,20 @@ impl ResonanceApp {
                 {
                     queue_page = true;
                 }
-                if ui
-                    .button("new batch")
-                    .on_hover_text("Build a fresh batch, leaving this one behind you on the page list.")
-                    .clicked()
-                {
-                    new_batch = true;
-                }
             });
             wrapped(ui,
                 "One page is one batch of suggestions — it updates as you listen, and the pages before it are kept so you can go back and forth between what you were offered.",
                 11.5, TEXT_DIM, maxw);
             ui.add_space(theme::GAP_XS);
             if self.suggestions.is_empty() {
-                empty_note(
+                if empty_note(
                     ui,
-                    "Nothing on this page yet — press new batch, or play something and it fills in.",
-                    None,
+                    "Nothing on this page yet — press Refresh all, or play something and it fills in.",
+                    Some(("Refresh all", "Rotate your recommendations now and top up fresh discoveries from Qobuz when needed.")),
                     maxw,
-                );
+                ) {
+                    refresh_from_empty = true;
+                }
             } else {
                 let page_ids: Vec<usize> = self.suggestions.iter().map(|s| s.track_id).collect();
                 let mut play_at: Option<usize> = None;
@@ -10272,8 +10555,8 @@ impl ResonanceApp {
             if play_page {
                 self.play_page_from(0);
             }
-            if new_batch {
-                self.new_batch();
+            if refresh_from_empty {
+                self.refresh_all();
             }
             section_break(ui, maxw);
             anchor(ui, &mut jump, ForYouSection::Mixes);
@@ -13055,9 +13338,493 @@ mod tests {
         assert!((SEARCH_DEBOUNCE_S - 0.3).abs() < f64::EPSILON);
         assert_eq!(MIN_REMOTE_QUERY, 2);
         assert_eq!(REMOTE_CACHE_QUERIES, 32);
-        assert_eq!(UPSTREAM_MIN_GAP_S, 30);
+        assert_eq!(UPSTREAM_MIN_GAP_S, 45);
+        assert_eq!(REFRESH_DEBOUNCE_MS, 500);
+        assert_eq!(UNSHOWN_TRACK_FLOOR, 250);
+        assert_eq!(UNSHOWN_ALBUM_FLOOR, 60);
+        assert_eq!(UPSTREAM_TOPUP_MAX_AGE_S, 6 * 3_600);
         assert_eq!(SUGGESTION_PAGES_KEPT, 8);
         assert!((LONG_PRESS_S - 0.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn background_topup_thresholds_respect_floors_age_min_gap_and_single_flight() {
+        // Sufficient unshown pool & recent pull -> no top-up.
+        assert!(!should_background_topup(250, 60, Some(3_600), Some(120), false));
+        // Tracks below floor -> top-up.
+        assert!(should_background_topup(249, 60, Some(3_600), Some(120), false));
+        // Albums below floor -> top-up.
+        assert!(should_background_topup(250, 59, Some(3_600), Some(120), false));
+        // Pull age exactly 6h -> no top-up; 6h + 1s -> top-up; None -> top-up.
+        assert!(!should_background_topup(300, 80, Some(UPSTREAM_TOPUP_MAX_AGE_S), Some(120), false));
+        assert!(should_background_topup(300, 80, Some(UPSTREAM_TOPUP_MAX_AGE_S + 1), Some(120), false));
+        assert!(should_background_topup(300, 80, None, None, false));
+        // Respects UPSTREAM_MIN_GAP_S (45 s): 44 s blocked, 45 s allowed.
+        assert!(!should_background_topup(0, 0, None, Some(44), false));
+        assert!(should_background_topup(0, 0, None, Some(45), false));
+        // Single-flight guard blocks concurrent top-ups even when pool is empty.
+        assert!(!should_background_topup(0, 0, None, Some(600), true));
+    }
+
+    #[test]
+    fn topup_ready_banner_wording() {
+        assert_eq!(format_topup_ready(0), "");
+        assert_eq!(
+            format_topup_ready(1),
+            "1 new discovery ready for your next Refresh all"
+        );
+        assert_eq!(
+            format_topup_ready(48),
+            "48 new discoveries ready for your next Refresh all"
+        );
+    }
+
+    fn build_refresh_test_app() -> ResonanceApp {
+        let dir = std::env::temp_dir().join(format!(
+            "resonance-refresh-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let api_cache = crate::search_cache::ApiCache::new(dir.join("api-cache"));
+        let search_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_SEARCH,
+        );
+        let album_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ALBUM,
+        );
+        let artist_disk = crate::search_cache::DiskCache::from_api_cache(
+            &api_cache,
+            resonance_search::CacheTiers::QOBUZ_ARTIST,
+        );
+
+        let mut cat = Catalog::empty();
+        // 10 library artists/albums/tracks + 260 upstream artists/albums/tracks so
+        // two consecutive batches of SUGGESTION_BATCH (100) and ALBUM_SUGGESTION_BATCH (16)
+        // have ample room for strict 0% overlap.
+        for i in 0..270usize {
+            let in_lib = i < 10;
+            let genre = match i % 3 {
+                0 => "Indie Rock",
+                1 => "Jazz",
+                _ => "Electronic",
+            };
+            cat.artists.push(crate::catalog::Artist {
+                id: i,
+                qobuz_id: format!("ar-{i}"),
+                name: format!("Artist {i}"),
+                main_genre: genre.into(),
+                plays: if in_lib { 5 } else { 0 },
+                cover: None,
+            });
+            cat.albums.push(crate::catalog::Album {
+                id: i,
+                qobuz_id: format!("al-{i}"),
+                title: format!("Album {i}"),
+                artist_id: i,
+                genre: genre.into(),
+                parent_genre: genre.into(),
+                label: format!("Label {}", i % 25),
+                year: 2015 + (i % 10) as u16,
+                hires: false,
+                track_ids: vec![i],
+                plays: 0,
+                popularity: 10.0,
+                cover: None,
+                tracks_count: 10,
+                release_type: "album".into(),
+                product_type: "album".into(),
+            });
+            cat.tracks.push(crate::catalog::Track {
+                id: i,
+                qobuz_id: format!("tr-{i}"),
+                title: format!("Track {i}"),
+                artist_id: i,
+                album_id: i,
+                genre: genre.into(),
+                parent_genre: genre.into(),
+                label: format!("Label {}", i % 25),
+                year: 2015 + (i % 10) as u16,
+                duration_s: 210,
+                hires: false,
+                plays: 0,
+                cover: None,
+                in_library: in_lib,
+            });
+        }
+        let history: Vec<PlayEvent> = (0..10)
+            .map(|i| PlayEvent {
+                track_id: i,
+                age_s: (i as u64 + 1) * 3_600,
+                completed: true,
+                source: PlaySource::Library,
+                skipped: false,
+                local_hour: Some(20),
+            })
+            .collect();
+
+        let settings = Settings::default();
+        let index = SearchIndex::build(&cat);
+        let rec = Recommender::with_settings(
+            &cat,
+            settings.tuning,
+            crate::rating_prefs::rating_settings(),
+        );
+        let mut app = ResonanceApp {
+            cat,
+            index,
+            rec,
+            history,
+            search_history: Vec::new(),
+            clock: 1_700_000_000,
+            query: String::new(),
+            view: View::ForYou,
+            kind_filter: None,
+            genre_filter: None,
+            sort: Sort::Relevance,
+            genre_chips: Vec::new(),
+            author_chips: Vec::new(),
+            search_cache: None,
+            index_gen: 0,
+            now_playing: None,
+            playing: false,
+            position_s: 0.0,
+            volume: crate::audio::GAIN_DEFAULT,
+            audio: crate::audio::AudioEngine::silent(crate::audio::GAIN_DEFAULT),
+            queue: Vec::new(),
+            queue_suggested: Vec::new(),
+            last_started_from: "for you",
+            queue_status: String::new(),
+            queue_clear_ask: QueueClearAsk::default(),
+            template_delete_ask: TemplateDeleteAsk::default(),
+            queue_clear_keys: Vec::new(),
+            favourites: Vec::new(),
+            suggestions: Vec::new(),
+            album_suggestions: Vec::new(),
+            quick_pick: crate::dial::QuickPick::default(),
+            settings,
+            template_name: String::new(),
+            template_note: String::new(),
+            share_path: dir.join("share.json").to_string_lossy().into_owned(),
+            settings_status: String::new(),
+            settings_tone: StatusTone::Info,
+            open_album: None,
+            open_artist: None,
+            menu: None,
+            remote_cache: Vec::new(),
+            remote_asked: Vec::new(),
+            search_throttle: resonance_search::Throttle::new(300, 2),
+            remote_rx: None,
+            search_disk,
+            album_disk,
+            artist_disk,
+            api_cache,
+            qobuz_limiter: std::sync::Arc::new(std::sync::Mutex::new(
+                resonance_search::HostRateLimiter::for_host(
+                    resonance_search::HostKind::QobuzDiscovery,
+                ),
+            )),
+            candidate_pool: crate::providers::CandidatePool::default(),
+            impressions: crate::impressions::ImpressionStore::default(),
+            last_refresh_all_ms: None,
+            upstream_last_s: None,
+            pending_discoveries: 0,
+            topup_banner: String::new(),
+            nav: Vec::new(),
+            remote_album_page: None,
+            remote_artist_page: None,
+            album_rx: None,
+            artist_rx: None,
+            highlight_track: None,
+            play_after_merge: None,
+            page_gen: 0,
+            page_cache: None,
+            pages: Vec::new(),
+            page: 0,
+            queue_played: Vec::new(),
+            storage_status: String::new(),
+            audio_outputs: None,
+            frame_count: 0,
+            screenshot: None,
+            screenshot_frame: 120,
+            screenshot_asked: false,
+            screenshot_saved: false,
+            status: String::new(),
+            covers: ArtworkCache::new(),
+            qobuz: None,
+            pending: None,
+            handoff: None,
+            handoff_port: handoff::HANDOFF_PORT,
+            credentials: None,
+            qobuz_note: String::new(),
+            qobuz_note_tone: StatusTone::Info,
+            token_input: String::new(),
+            paste_url: String::new(),
+            remote: None,
+            remote_status: String::new(),
+            stream: None,
+            remote_favs: std::collections::HashSet::new(),
+            pw_user: String::new(),
+            pw_pass: String::new(),
+            library: qobuz::QobuzLibrary::default(),
+            lib_state: LibState::Ready,
+            library_status: String::new(),
+            lib_rx: None,
+            upstream_rx: None,
+            upstream_status: String::new(),
+            upstream_last: None,
+            upstream_rows: Vec::new(),
+            listen: None,
+            now_hour: Some(20),
+            hour_checked: None,
+            variety_salt: 11,
+            version: Tracker::open(false),
+            scene_run: crate::fixture::SceneRun::new(None),
+            scene_started: std::time::Instant::now(),
+        };
+        app.refresh_suggestions();
+        app
+    }
+
+    #[test]
+    fn refresh_all_debounces_rotates_with_zero_overlap_logs_impressions_and_keeps_back() {
+        let mut app = build_refresh_test_app();
+        let now_s = 1_760_000_000;
+        let first_tracks: Vec<usize> = app.suggestions.iter().map(|s| s.track_id).collect();
+        let first_albums: Vec<usize> = app.album_suggestions.iter().map(|a| a.album_id).collect();
+        assert!(!first_tracks.is_empty());
+        assert!(!first_albums.is_empty());
+        assert_eq!(app.pages.len(), 1);
+
+        // First Refresh all at t = 1000 ms succeeds.
+        let r1 = app.refresh_all_at(1_000, now_s);
+        assert!(matches!(r1, RefreshAllOutcome::Rotated { .. }));
+        assert_eq!(app.pages.len(), 2);
+        assert_eq!(app.page, 1);
+
+        let second_tracks: Vec<usize> = app.suggestions.iter().map(|s| s.track_id).collect();
+        let second_albums: Vec<usize> = app.album_suggestions.iter().map(|a| a.album_id).collect();
+        let first_t_set: std::collections::HashSet<usize> = first_tracks.iter().copied().collect();
+        let first_a_set: std::collections::HashSet<usize> = first_albums.iter().copied().collect();
+        assert!(
+            second_tracks.iter().all(|id| !first_t_set.contains(id)),
+            "Refresh all must yield 0% track overlap with previous batch"
+        );
+        assert!(
+            second_albums.iter().all(|id| !first_a_set.contains(id)),
+            "Refresh all must yield 0% album overlap with previous batch"
+        );
+        // Persistent impressions logged the previous batch and fed into recommender.
+        assert!(!app.impressions.tracks.is_empty());
+        assert!(!app.impressions.albums.is_empty());
+        assert!(!app.impressions.artists.is_empty());
+        assert!(!app.rec.impressions.is_empty());
+
+        // Rapid double-tap at +499 ms is debounced cleanly.
+        assert_eq!(
+            app.refresh_all_at(1_499, now_s),
+            RefreshAllOutcome::Debounced
+        );
+        assert_eq!(app.pages.len(), 2);
+        assert_eq!(
+            app.suggestions.iter().map(|s| s.track_id).collect::<Vec<_>>(),
+            second_tracks
+        );
+
+        // Tap at +500 ms succeeds.
+        assert!(matches!(
+            app.refresh_all_at(1_500, now_s + 1),
+            RefreshAllOutcome::Rotated { .. }
+        ));
+        assert_eq!(app.pages.len(), 3);
+
+        // `◀ back` steps cleanly back to batch 2, then exact batch 1 (tracks & albums).
+        assert!(app.step_page(-1));
+        assert_eq!(
+            app.suggestions.iter().map(|s| s.track_id).collect::<Vec<_>>(),
+            second_tracks
+        );
+        assert!(app.step_page(-1));
+        assert_eq!(
+            app.suggestions.iter().map(|s| s.track_id).collect::<Vec<_>>(),
+            first_tracks
+        );
+        assert_eq!(
+            app.album_suggestions
+                .iter()
+                .map(|a| a.album_id)
+                .collect::<Vec<_>>(),
+            first_albums
+        );
+    }
+
+    #[test]
+    fn background_topup_never_yanks_active_screen_and_clears_on_next_refresh_all() {
+        let mut app = build_refresh_test_app();
+        let now_s = 1_760_000_000;
+        let before_tracks: Vec<usize> = app.suggestions.iter().map(|s| s.track_id).collect();
+        let before_albums: Vec<usize> = app.album_suggestions.iter().map(|a| a.album_id).collect();
+        let before_pages = app.pages.len();
+
+        let output = crate::providers::ProviderOutput {
+            provider_id: "qobuz".into(),
+            tracks: vec![qobuz::RemoteTrack {
+                id: "fresh-tr-1".into(),
+                title: "Fresh Discovery Track".into(),
+                artist: "Fresh Artist".into(),
+                artist_id: "fresh-ar-1".into(),
+                album: "Fresh Album".into(),
+                album_id: "fresh-al-1".into(),
+                label: "Small Indie".into(),
+                label_id: "lbl-fresh".into(),
+                label_albums_count: 15,
+                genre: "Indie Rock".into(),
+                genre_id: 1,
+                genre_path: vec![1],
+                year: 2025,
+                duration_s: 200,
+                hires: false,
+                cover: None,
+                isrc: String::new(),
+                performers: String::new(),
+                composer: String::new(),
+                artist_albums_count: 2,
+                streamable: true,
+                album_tracks_count: 10,
+                album_release_type: "album".into(),
+                album_product_type: "album".into(),
+            }],
+            albums: vec![qobuz::RemoteAlbum {
+                id: "fresh-al-2".into(),
+                title: "Fresh Unexpanded Album".into(),
+                artist: "Fresh Artist 2".into(),
+                artist_id: "fresh-ar-2".into(),
+                label: "Small Indie".into(),
+                label_id: "lbl-fresh".into(),
+                label_albums_count: 15,
+                genre: "Indie Rock".into(),
+                genre_id: 1,
+                genre_path: vec![1],
+                year: 2025,
+                release_date: "2025-03-01".into(),
+                tracks_count: 9,
+                hires: false,
+                release_type: "album".into(),
+                product_type: "album".into(),
+                cover: None,
+                upc: String::new(),
+                artist_albums_count: 1,
+            }],
+            genre_parents: std::collections::HashMap::new(),
+            signals: crate::providers::SavedProviderSignals::default(),
+            notes: Vec::new(),
+            cache_hits: 1,
+            live_calls: 2,
+        };
+
+        app.apply_upstream_output(output, now_s);
+
+        // Screen was NOT yanked!
+        assert_eq!(
+            app.suggestions.iter().map(|s| s.track_id).collect::<Vec<_>>(),
+            before_tracks
+        );
+        assert_eq!(
+            app.album_suggestions
+                .iter()
+                .map(|a| a.album_id)
+                .collect::<Vec<_>>(),
+            before_albums
+        );
+        assert_eq!(app.pages.len(), before_pages);
+        // Quiet banner informs the user how many new discoveries await Refresh all.
+        assert!(app.pending_discoveries >= 2);
+        assert!(app
+            .topup_banner
+            .ends_with("new discoveries ready for your next Refresh all"));
+
+        // Next Refresh all consumes them and clears the quiet banner.
+        assert!(matches!(
+            app.refresh_all_at(2_000, now_s + 10),
+            RefreshAllOutcome::Rotated { .. }
+        ));
+        assert_eq!(app.pending_discoveries, 0);
+        assert!(app.topup_banner.is_empty());
+    }
+
+    #[test]
+    fn background_topup_populates_empty_screen_without_requiring_extra_click() {
+        let mut app = build_refresh_test_app();
+        app.suggestions.clear();
+        app.album_suggestions.clear();
+        app.pages.clear();
+        let now_s = 1_760_000_000;
+        let output = crate::providers::ProviderOutput {
+            provider_id: "qobuz".into(),
+            tracks: vec![qobuz::RemoteTrack {
+                id: "empty-fill-tr-1".into(),
+                title: "First Discovery".into(),
+                artist: "Fresh Artist".into(),
+                artist_id: "fresh-ar-99".into(),
+                album: "Fresh LP".into(),
+                album_id: "fresh-al-99".into(),
+                label: "Small Indie".into(),
+                label_id: "lbl-99".into(),
+                label_albums_count: 10,
+                genre: "Indie Rock".into(),
+                genre_id: 1,
+                genre_path: vec![1],
+                year: 2025,
+                duration_s: 200,
+                hires: false,
+                cover: None,
+                isrc: String::new(),
+                performers: String::new(),
+                composer: String::new(),
+                artist_albums_count: 2,
+                streamable: true,
+                album_tracks_count: 10,
+                album_release_type: "album".into(),
+                album_product_type: "album".into(),
+            }],
+            albums: Vec::new(),
+            genre_parents: std::collections::HashMap::new(),
+            signals: crate::providers::SavedProviderSignals::default(),
+            notes: Vec::new(),
+            cache_hits: 0,
+            live_calls: 1,
+        };
+        app.apply_upstream_output(output, now_s);
+        assert!(!app.suggestions.is_empty());
+        assert!(!app.album_suggestions.is_empty());
+        assert_eq!(app.pending_discoveries, 0);
+        assert!(app.topup_banner.is_empty());
+    }
+
+    #[test]
+    fn empty_seeds_do_not_burn_upstream_min_gap_timer() {
+        let mut app = build_refresh_test_app();
+        app.qobuz = Some(qobuz::Session {
+            app_id: "app".into(),
+            app_secret: "sec".into(),
+            signing_secret: String::new(),
+            token: "tok".into(),
+            user_id: Some("u-test".into()),
+            display_name: Some("Tester".into()),
+            plan: None,
+        });
+        app.history.clear();
+        app.library = qobuz::QobuzLibrary::default();
+        let now_s = 1_760_000_000;
+        assert!(!app.start_upstream_fetch(now_s));
+        assert!(
+            app.upstream_last_s.is_none() && app.upstream_last.is_none(),
+            "failed empty-seed fetch must not burn UPSTREAM_MIN_GAP_S"
+        );
     }
 
     fn fixture_groups(raw: &str) -> (String, RemoteGroups) {
