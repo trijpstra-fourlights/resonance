@@ -348,51 +348,51 @@
       "top_artists": [
         [
           "Bo Renn",
-          0.9770780801773071
+          0.9769583940505981
         ],
         [
           "Ada Larkin",
-          0.2010868638753891
+          0.20152555406093597
         ],
         [
           "Cyd Amari",
-          0.06987463682889938
+          0.0702831894159317
         ]
       ],
       "top_era": [
         2020,
-        0.9652687907218933
+        0.965194046497345
       ],
       "top_genres": [
         [
           "Pop",
-          0.9571542143821716
+          0.9570015668869019
         ],
         [
           "Neo-Soul",
-          0.22943517565727234
+          0.2299272119998932
         ],
         [
           "Rock",
-          0.15766791999340057
+          0.15764278173446655
         ],
         [
           "Ambient",
-          0.0797252431511879
+          0.08018842339515686
         ]
       ],
       "top_labels": [
         [
           "Southline",
-          0.9770780801773071
+          0.9769583940505981
         ],
         [
           "Northline",
-          0.2010868638753891
+          0.20152555406093597
         ],
         [
           "Far Records",
-          0.06987463682889938
+          0.0702831894159317
         ]
       ],
       "window_plays": 6
@@ -407,12 +407,40 @@
     ],
     "shelf": [
       {
+        "kind": "track",
+        "suggestion": {
+          "exploratory": false,
+          "reasons": [
+            {
+              "kind": "label_returning",
+              "label": "Northline"
+            },
+            {
+              "artist": "Ada Larkin",
+              "kind": "artist_played"
+            },
+            {
+              "decade": 2010,
+              "kind": "era"
+            },
+            {
+              "affinity": 0.2299272119998932,
+              "genre": "Neo-Soul",
+              "kind": "genre_affinity"
+            }
+          ],
+          "score": 0.5197783708572388,
+          "track_id": 5
+        },
+        "track_id": 5
+      },
+      {
         "album_id": 2,
-        "exploratory": true,
+        "exploratory": false,
         "first_track_id": 3,
         "kind": "release",
         "reason": {
-          "kind": "whole_release_of_track"
+          "kind": "upstream_track"
         },
         "track_ids": [
           3,
@@ -437,43 +465,15 @@
               "kind": "era"
             },
             {
-              "affinity": 0.15766791999340057,
+              "affinity": 0.15764278173446655,
               "genre": "Rock",
               "kind": "genre_affinity"
             }
           ],
-          "score": 0.12003375589847565,
+          "score": 0.01904178410768509,
           "track_id": 6
         },
         "track_id": 6
-      },
-      {
-        "kind": "track",
-        "suggestion": {
-          "exploratory": false,
-          "reasons": [
-            {
-              "kind": "label_returning",
-              "label": "Northline"
-            },
-            {
-              "artist": "Ada Larkin",
-              "kind": "artist_played"
-            },
-            {
-              "decade": 2010,
-              "kind": "era"
-            },
-            {
-              "affinity": 0.22943517565727234,
-              "genre": "Neo-Soul",
-              "kind": "genre_affinity"
-            }
-          ],
-          "score": 0.4357321858406067,
-          "track_id": 5
-        },
-        "track_id": 5
       },
       {
         "kind": "track",
@@ -493,69 +493,18 @@
               "kind": "era"
             },
             {
-              "affinity": 0.22943517565727234,
+              "affinity": 0.2299272119998932,
               "genre": "Neo-Soul",
               "kind": "genre_affinity"
             }
           ],
-          "score": -1.2878811359405518,
+          "score": -1.5310478210449219,
           "track_id": 1
         },
         "track_id": 1
       }
     ],
     "suggest": [
-      {
-        "exploratory": false,
-        "reasons": [
-          {
-            "kind": "upstream_track"
-          },
-          {
-            "kind": "label_returning",
-            "label": "Far Records"
-          },
-          {
-            "artist": "Cyd Amari",
-            "kind": "artist_played"
-          },
-          {
-            "decade": 2020,
-            "kind": "era"
-          },
-          {
-            "affinity": 0.0797252431511879,
-            "genre": "Ambient",
-            "kind": "genre_affinity"
-          }
-        ],
-        "score": 0.5620613098144531,
-        "track_id": 3
-      },
-      {
-        "exploratory": false,
-        "reasons": [
-          {
-            "kind": "label_returning",
-            "label": "Southline"
-          },
-          {
-            "artist": "Bo Renn",
-            "kind": "artist_played"
-          },
-          {
-            "decade": 2010,
-            "kind": "era"
-          },
-          {
-            "affinity": 0.15766791999340057,
-            "genre": "Rock",
-            "kind": "genre_affinity"
-          }
-        ],
-        "score": 0.12003375589847565,
-        "track_id": 6
-      },
       {
         "exploratory": false,
         "reasons": [
@@ -572,12 +521,12 @@
             "kind": "era"
           },
           {
-            "affinity": 0.22943517565727234,
+            "affinity": 0.2299272119998932,
             "genre": "Neo-Soul",
             "kind": "genre_affinity"
           }
         ],
-        "score": 0.4357321858406067,
+        "score": 0.5197783708572388,
         "track_id": 5
       },
       {
@@ -599,12 +548,63 @@
             "kind": "era"
           },
           {
-            "affinity": 0.0797252431511879,
+            "affinity": 0.08018842339515686,
             "genre": "Ambient",
             "kind": "genre_affinity"
           }
         ],
-        "score": -0.5678491592407227,
+        "score": 0.3479848802089691,
+        "track_id": 3
+      },
+      {
+        "exploratory": false,
+        "reasons": [
+          {
+            "kind": "label_returning",
+            "label": "Southline"
+          },
+          {
+            "artist": "Bo Renn",
+            "kind": "artist_played"
+          },
+          {
+            "decade": 2010,
+            "kind": "era"
+          },
+          {
+            "affinity": 0.15764278173446655,
+            "genre": "Rock",
+            "kind": "genre_affinity"
+          }
+        ],
+        "score": 0.01904178410768509,
+        "track_id": 6
+      },
+      {
+        "exploratory": false,
+        "reasons": [
+          {
+            "kind": "upstream_track"
+          },
+          {
+            "kind": "label_returning",
+            "label": "Far Records"
+          },
+          {
+            "artist": "Cyd Amari",
+            "kind": "artist_played"
+          },
+          {
+            "decade": 2020,
+            "kind": "era"
+          },
+          {
+            "affinity": 0.08018842339515686,
+            "genre": "Ambient",
+            "kind": "genre_affinity"
+          }
+        ],
+        "score": -2.372159004211426,
         "track_id": 4
       },
       {
@@ -623,12 +623,12 @@
             "kind": "era"
           },
           {
-            "affinity": 0.22943517565727234,
+            "affinity": 0.2299272119998932,
             "genre": "Neo-Soul",
             "kind": "genre_affinity"
           }
         ],
-        "score": -1.2878811359405518,
+        "score": -1.5310478210449219,
         "track_id": 1
       }
     ],
@@ -650,7 +650,7 @@
             "kind": "release_era"
           },
           {
-            "affinity": 0.15766791999340057,
+            "affinity": 0.15764278173446655,
             "genre": "Rock",
             "kind": "release_genre_affinity"
           },
@@ -659,7 +659,7 @@
             "kind": "release_tracks_to_explore"
           }
         ],
-        "score": 0.26551875472068787
+        "score": 0.010252445936203003
       },
       {
         "album_id": 2,
@@ -681,7 +681,7 @@
             "kind": "release_era"
           },
           {
-            "affinity": 0.0797252431511879,
+            "affinity": 0.08018842339515686,
             "genre": "Ambient",
             "kind": "release_genre_affinity"
           },
@@ -690,7 +690,7 @@
             "kind": "release_tracks_to_explore"
           }
         ],
-        "score": -0.33310115337371826
+        "score": -0.500938892364502
       }
     ],
     "top_rated": [

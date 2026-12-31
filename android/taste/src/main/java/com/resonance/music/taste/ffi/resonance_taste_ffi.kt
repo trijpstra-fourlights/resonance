@@ -800,6 +800,24 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -843,6 +861,8 @@ fun uniffi_resonance_taste_ffi_checksum_func_upstream_seed_order(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_func_variety_seed(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_clear_signals(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_cold_start_albums(
@@ -851,9 +871,17 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_mix(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_profile(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_remove_signals(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_set_impressions(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_set_library_signals(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_now_hour(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_rating(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_set_signals(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_set_tuning(
 ): Short
@@ -861,9 +889,17 @@ fun uniffi_resonance_taste_ffi_checksum_method_engine_set_variety_seed(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries(
 ): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries_excluding(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_stratified_seeds(
+): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_suggest(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_suggest_albums(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_suggest_albums_excluding(
+): Short
+fun uniffi_resonance_taste_ffi_checksum_method_engine_suggest_excluding(
 ): Short
 fun uniffi_resonance_taste_ffi_checksum_method_engine_top_rated(
 ): Short
@@ -952,6 +988,8 @@ fun uniffi_resonance_taste_ffi_fn_free_engine(`ptr`: Pointer,uniffi_out_err: Uni
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_constructor_engine_new(`catalog`: RustBuffer.ByValue,`tuning`: RustBuffer.ByValue,`rating`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Pointer
+fun uniffi_resonance_taste_ffi_fn_method_engine_clear_signals(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_cold_start(`ptr`: Pointer,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_cold_start_albums(`ptr`: Pointer,`n`: Int,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -960,9 +998,17 @@ fun uniffi_resonance_taste_ffi_fn_method_engine_mix(`ptr`: Pointer,`history`: Ru
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_profile(`ptr`: Pointer,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_remove_signals(`ptr`: Pointer,`provider`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_engine_set_impressions(`ptr`: Pointer,`impressions`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_engine_set_library_signals(`ptr`: Pointer,`signals`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_now_hour(`ptr`: Pointer,`hour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_rating(`ptr`: Pointer,`rating`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_resonance_taste_ffi_fn_method_engine_set_signals(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`signals`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_set_tuning(`ptr`: Pointer,`tuning`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -970,9 +1016,17 @@ fun uniffi_resonance_taste_ffi_fn_method_engine_set_variety_seed(`ptr`: Pointer,
 ): Unit
 fun uniffi_resonance_taste_ffi_fn_method_engine_shelf_entries(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_shelf_entries_excluding(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,`excludeTracks`: RustBuffer.ByValue,`excludeAlbums`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_stratified_seeds(`ptr`: Pointer,`history`: RustBuffer.ByValue,`recentlySeeded`: RustBuffer.ByValue,`seed`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_suggest(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_suggest_albums(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`dismissed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_suggest_albums_excluding(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`dismissed`: RustBuffer.ByValue,`excludeAlbums`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_resonance_taste_ffi_fn_method_engine_suggest_excluding(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,`skip`: RustBuffer.ByValue,`dismissed`: RustBuffer.ByValue,`excludeTracks`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_resonance_taste_ffi_fn_method_engine_top_rated(`ptr`: Pointer,`history`: RustBuffer.ByValue,`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1208,6 +1262,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_func_variety_seed() != 43213.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_clear_signals() != 40905.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_cold_start() != 9372.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1220,10 +1277,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_profile() != 22242.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_remove_signals() != 16611.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_impressions() != 9014.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_library_signals() != 997.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_now_hour() != 54864.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_rating() != 34666.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_signals() != 5359.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_set_tuning() != 8584.toShort()) {
@@ -1235,10 +1304,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries() != 40749.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_shelf_entries_excluding() != 12759.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_stratified_seeds() != 59802.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_suggest() != 33861.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_suggest_albums() != 46817.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_suggest_albums_excluding() != 28332.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_suggest_excluding() != 1027.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_resonance_taste_ffi_checksum_method_engine_top_rated() != 20357.toShort()) {
@@ -1728,6 +1809,11 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
 
 public interface EngineInterface {
     
+    /**
+     * Clear all provider signal contributions.
+     */
+    fun `clearSignals`()
+    
     fun `coldStart`(`n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<Suggestion>
     
     fun `coldStartAlbums`(`n`: kotlin.Int, `dismissed`: List<kotlin.Int>): List<AlbumSuggestion>
@@ -1735,6 +1821,22 @@ public interface EngineInterface {
     fun `mix`(`history`: List<PlayEvent>, `excluded`: List<kotlin.Int>, `target`: kotlin.Int, `seed`: kotlin.Long): List<kotlin.Int>
     
     fun `profile`(`history`: List<PlayEvent>): Profile
+    
+    /**
+     * Remove all signals previously supplied by `provider`.
+     */
+    fun `removeSignals`(`provider`: kotlin.String)
+    
+    /**
+     * Provide recently-shown impression ages (in seconds) for impression fatigue.
+     */
+    fun `setImpressions`(`impressions`: Impressions)
+    
+    /**
+     * Provide library-level signals beyond loaded tracks (unexpanded saved
+     * albums, followed artists, playlist membership counts).
+     */
+    fun `setLibrarySignals`(`signals`: LibrarySignals)
     
     /**
      * Tell the engine the phone's current local hour (0..=23), or `null` to
@@ -1748,6 +1850,13 @@ public interface EngineInterface {
     
     fun `setRating`(`rating`: RatingSettings)
     
+    /**
+     * Register or replace one provider's [`SignalContribution`] (labels,
+     * tags, credits, similarity edges, candidate provenance). Keyed by an
+     * opaque provider string (e.g. `"qobuz"`, `"musicbrainz"`, `"custom"`).
+     */
+    fun `setSignals`(`provider`: kotlin.String, `signals`: SignalContribution)
+    
     fun `setTuning`(`tuning`: Tuning)
     
     /**
@@ -1759,9 +1868,30 @@ public interface EngineInterface {
     
     fun `shelfEntries`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<ShelfEntry>
     
+    /**
+     * Collapsing shelf entries with prior-batch track and album exclusions.
+     */
+    fun `shelfEntriesExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>, `excludeTracks`: List<kotlin.Int>, `excludeAlbums`: List<kotlin.Int>): List<ShelfEntry>
+    
+    /**
+     * Stratified upstream seed track indices across taste clusters,
+     * incorporating `library_signals` and demoting `recently_seeded`.
+     */
+    fun `stratifiedSeeds`(`history`: List<PlayEvent>, `recentlySeeded`: List<kotlin.Int>, `seed`: kotlin.Long): List<kotlin.Int>
+    
     fun `suggest`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<Suggestion>
     
     fun `suggestAlbums`(`history`: List<PlayEvent>, `n`: kotlin.Int, `dismissed`: List<kotlin.Int>): List<AlbumSuggestion>
+    
+    /**
+     * Album suggestions with prior-batch exclusions (`exclude_albums`).
+     */
+    fun `suggestAlbumsExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `dismissed`: List<kotlin.Int>, `excludeAlbums`: List<kotlin.Int>): List<AlbumSuggestion>
+    
+    /**
+     * Track suggestions with prior-batch exclusions (`exclude_tracks`).
+     */
+    fun `suggestExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>, `excludeTracks`: List<kotlin.Int>): List<Suggestion>
     
     fun `topRated`(`history`: List<PlayEvent>, `n`: kotlin.Int): List<RatedItem>
     
@@ -1864,6 +1994,20 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
         }
     }
 
+    
+    /**
+     * Clear all provider signal contributions.
+     */override fun `clearSignals`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_clear_signals(
+        it, _status)
+}
+    }
+    
+    
+
     override fun `coldStart`(`n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<Suggestion> {
             return FfiConverterSequenceTypeSuggestion.lift(
     callWithPointer {
@@ -1914,6 +2058,49 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
 
     
     /**
+     * Remove all signals previously supplied by `provider`.
+     */override fun `removeSignals`(`provider`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_remove_signals(
+        it, FfiConverterString.lower(`provider`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Provide recently-shown impression ages (in seconds) for impression fatigue.
+     */override fun `setImpressions`(`impressions`: Impressions)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_impressions(
+        it, FfiConverterTypeImpressions.lower(`impressions`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Provide library-level signals beyond loaded tracks (unexpanded saved
+     * albums, followed artists, playlist membership counts).
+     */override fun `setLibrarySignals`(`signals`: LibrarySignals)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_library_signals(
+        it, FfiConverterTypeLibrarySignals.lower(`signals`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Tell the engine the phone's current local hour (0..=23), or `null` to
      * forget it. Plays made around this hour weigh more in every profile
      * built afterwards (the engine's `time_of_day_factor`); an hour outside
@@ -1937,6 +2124,22 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_rating(
         it, FfiConverterTypeRatingSettings.lower(`rating`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Register or replace one provider's [`SignalContribution`] (labels,
+     * tags, credits, similarity edges, candidate provenance). Keyed by an
+     * opaque provider string (e.g. `"qobuz"`, `"musicbrainz"`, `"custom"`).
+     */override fun `setSignals`(`provider`: kotlin.String, `signals`: SignalContribution)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_set_signals(
+        it, FfiConverterString.lower(`provider`),FfiConverterTypeSignalContribution.lower(`signals`),_status)
 }
     }
     
@@ -1981,6 +2184,37 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     }
     
 
+    
+    /**
+     * Collapsing shelf entries with prior-batch track and album exclusions.
+     */override fun `shelfEntriesExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>, `excludeTracks`: List<kotlin.Int>, `excludeAlbums`: List<kotlin.Int>): List<ShelfEntry> {
+            return FfiConverterSequenceTypeShelfEntry.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_shelf_entries_excluding(
+        it, FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterInt.lower(`n`),FfiConverterSequenceInt.lower(`skip`),FfiConverterSequenceInt.lower(`dismissed`),FfiConverterSequenceInt.lower(`excludeTracks`),FfiConverterSequenceInt.lower(`excludeAlbums`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Stratified upstream seed track indices across taste clusters,
+     * incorporating `library_signals` and demoting `recently_seeded`.
+     */override fun `stratifiedSeeds`(`history`: List<PlayEvent>, `recentlySeeded`: List<kotlin.Int>, `seed`: kotlin.Long): List<kotlin.Int> {
+            return FfiConverterSequenceInt.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_stratified_seeds(
+        it, FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterSequenceInt.lower(`recentlySeeded`),FfiConverterLong.lower(`seed`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `suggest`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>): List<Suggestion> {
             return FfiConverterSequenceTypeSuggestion.lift(
     callWithPointer {
@@ -1999,6 +2233,36 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_suggest_albums(
         it, FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterInt.lower(`n`),FfiConverterSequenceInt.lower(`dismissed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Album suggestions with prior-batch exclusions (`exclude_albums`).
+     */override fun `suggestAlbumsExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `dismissed`: List<kotlin.Int>, `excludeAlbums`: List<kotlin.Int>): List<AlbumSuggestion> {
+            return FfiConverterSequenceTypeAlbumSuggestion.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_suggest_albums_excluding(
+        it, FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterInt.lower(`n`),FfiConverterSequenceInt.lower(`dismissed`),FfiConverterSequenceInt.lower(`excludeAlbums`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Track suggestions with prior-batch exclusions (`exclude_tracks`).
+     */override fun `suggestExcluding`(`history`: List<PlayEvent>, `n`: kotlin.Int, `skip`: List<kotlin.Int>, `dismissed`: List<kotlin.Int>, `excludeTracks`: List<kotlin.Int>): List<Suggestion> {
+            return FfiConverterSequenceTypeSuggestion.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_resonance_taste_ffi_fn_method_engine_suggest_excluding(
+        it, FfiConverterSequenceTypePlayEvent.lower(`history`),FfiConverterInt.lower(`n`),FfiConverterSequenceInt.lower(`skip`),FfiConverterSequenceInt.lower(`dismissed`),FfiConverterSequenceInt.lower(`excludeTracks`),_status)
 }
     }
     )
@@ -2910,6 +3174,42 @@ public object FfiConverterTypeArtistWeight: FfiConverterRustBuffer<ArtistWeight>
 
 
 
+data class CandidateProvenance (
+    var `target`: EntityTarget, 
+    var `channel`: kotlin.String, 
+    var `editorialShelf`: kotlin.String? = null
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCandidateProvenance: FfiConverterRustBuffer<CandidateProvenance> {
+    override fun read(buf: ByteBuffer): CandidateProvenance {
+        return CandidateProvenance(
+            FfiConverterTypeEntityTarget.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CandidateProvenance) = (
+            FfiConverterTypeEntityTarget.allocationSize(value.`target`) +
+            FfiConverterString.allocationSize(value.`channel`) +
+            FfiConverterOptionalString.allocationSize(value.`editorialShelf`)
+    )
+
+    override fun write(value: CandidateProvenance, buf: ByteBuffer) {
+            FfiConverterTypeEntityTarget.write(value.`target`, buf)
+            FfiConverterString.write(value.`channel`, buf)
+            FfiConverterOptionalString.write(value.`editorialShelf`, buf)
+    }
+}
+
+
+
 data class CatalogData (
     var `tracks`: List<Track>, 
     var `albums`: List<Album>, 
@@ -3004,7 +3304,8 @@ data class Constants (
     var `skipFraction`: kotlin.Float, 
     var `completedFraction`: kotlin.Float, 
     var `completedTailS`: kotlin.Int, 
-    var `unknownDurationCompletedS`: kotlin.Int
+    var `unknownDurationCompletedS`: kotlin.Int, 
+    var `knownArtistShare`: kotlin.Float
 ) {
     
     companion object
@@ -3074,6 +3375,7 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.read(buf),
             FfiConverterInt.read(buf),
             FfiConverterInt.read(buf),
+            FfiConverterFloat.read(buf),
         )
     }
 
@@ -3135,7 +3437,8 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.allocationSize(value.`skipFraction`) +
             FfiConverterFloat.allocationSize(value.`completedFraction`) +
             FfiConverterInt.allocationSize(value.`completedTailS`) +
-            FfiConverterInt.allocationSize(value.`unknownDurationCompletedS`)
+            FfiConverterInt.allocationSize(value.`unknownDurationCompletedS`) +
+            FfiConverterFloat.allocationSize(value.`knownArtistShare`)
     )
 
     override fun write(value: Constants, buf: ByteBuffer) {
@@ -3197,6 +3500,79 @@ public object FfiConverterTypeConstants: FfiConverterRustBuffer<Constants> {
             FfiConverterFloat.write(value.`completedFraction`, buf)
             FfiConverterInt.write(value.`completedTailS`, buf)
             FfiConverterInt.write(value.`unknownDurationCompletedS`, buf)
+            FfiConverterFloat.write(value.`knownArtistShare`, buf)
+    }
+}
+
+
+
+data class CreditLink (
+    var `target`: EntityTarget, 
+    var `personName`: kotlin.String, 
+    var `role`: CreditRole, 
+    var `viaArtistName`: kotlin.String? = null
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCreditLink: FfiConverterRustBuffer<CreditLink> {
+    override fun read(buf: ByteBuffer): CreditLink {
+        return CreditLink(
+            FfiConverterTypeEntityTarget.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeCreditRole.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CreditLink) = (
+            FfiConverterTypeEntityTarget.allocationSize(value.`target`) +
+            FfiConverterString.allocationSize(value.`personName`) +
+            FfiConverterTypeCreditRole.allocationSize(value.`role`) +
+            FfiConverterOptionalString.allocationSize(value.`viaArtistName`)
+    )
+
+    override fun write(value: CreditLink, buf: ByteBuffer) {
+            FfiConverterTypeEntityTarget.write(value.`target`, buf)
+            FfiConverterString.write(value.`personName`, buf)
+            FfiConverterTypeCreditRole.write(value.`role`, buf)
+            FfiConverterOptionalString.write(value.`viaArtistName`, buf)
+    }
+}
+
+
+
+data class EntityTags (
+    var `target`: EntityTarget, 
+    var `tags`: List<WeightedTag>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntityTags: FfiConverterRustBuffer<EntityTags> {
+    override fun read(buf: ByteBuffer): EntityTags {
+        return EntityTags(
+            FfiConverterTypeEntityTarget.read(buf),
+            FfiConverterSequenceTypeWeightedTag.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EntityTags) = (
+            FfiConverterTypeEntityTarget.allocationSize(value.`target`) +
+            FfiConverterSequenceTypeWeightedTag.allocationSize(value.`tags`)
+    )
+
+    override fun write(value: EntityTags, buf: ByteBuffer) {
+            FfiConverterTypeEntityTarget.write(value.`target`, buf)
+            FfiConverterSequenceTypeWeightedTag.write(value.`tags`, buf)
     }
 }
 
@@ -3229,6 +3605,150 @@ public object FfiConverterTypeEraWeight: FfiConverterRustBuffer<EraWeight> {
     override fun write(value: EraWeight, buf: ByteBuffer) {
             FfiConverterInt.write(value.`decade`, buf)
             FfiConverterFloat.write(value.`value`, buf)
+    }
+}
+
+
+
+data class ImpressionEntry (
+    var `id`: kotlin.Int, 
+    var `ageS`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImpressionEntry: FfiConverterRustBuffer<ImpressionEntry> {
+    override fun read(buf: ByteBuffer): ImpressionEntry {
+        return ImpressionEntry(
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImpressionEntry) = (
+            FfiConverterInt.allocationSize(value.`id`) +
+            FfiConverterLong.allocationSize(value.`ageS`)
+    )
+
+    override fun write(value: ImpressionEntry, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`id`, buf)
+            FfiConverterLong.write(value.`ageS`, buf)
+    }
+}
+
+
+
+data class Impressions (
+    var `tracks`: List<ImpressionEntry> = listOf(), 
+    var `albums`: List<ImpressionEntry> = listOf(), 
+    var `artists`: List<ImpressionEntry> = listOf()
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImpressions: FfiConverterRustBuffer<Impressions> {
+    override fun read(buf: ByteBuffer): Impressions {
+        return Impressions(
+            FfiConverterSequenceTypeImpressionEntry.read(buf),
+            FfiConverterSequenceTypeImpressionEntry.read(buf),
+            FfiConverterSequenceTypeImpressionEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Impressions) = (
+            FfiConverterSequenceTypeImpressionEntry.allocationSize(value.`tracks`) +
+            FfiConverterSequenceTypeImpressionEntry.allocationSize(value.`albums`) +
+            FfiConverterSequenceTypeImpressionEntry.allocationSize(value.`artists`)
+    )
+
+    override fun write(value: Impressions, buf: ByteBuffer) {
+            FfiConverterSequenceTypeImpressionEntry.write(value.`tracks`, buf)
+            FfiConverterSequenceTypeImpressionEntry.write(value.`albums`, buf)
+            FfiConverterSequenceTypeImpressionEntry.write(value.`artists`, buf)
+    }
+}
+
+
+
+data class LabelMetadata (
+    var `labelKey`: kotlin.String, 
+    var `totalReleases`: kotlin.Int? = null, 
+    var `parentGroup`: kotlin.String? = null, 
+    var `isConglomerate`: kotlin.Boolean? = null
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLabelMetadata: FfiConverterRustBuffer<LabelMetadata> {
+    override fun read(buf: ByteBuffer): LabelMetadata {
+        return LabelMetadata(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LabelMetadata) = (
+            FfiConverterString.allocationSize(value.`labelKey`) +
+            FfiConverterOptionalInt.allocationSize(value.`totalReleases`) +
+            FfiConverterOptionalString.allocationSize(value.`parentGroup`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`isConglomerate`)
+    )
+
+    override fun write(value: LabelMetadata, buf: ByteBuffer) {
+            FfiConverterString.write(value.`labelKey`, buf)
+            FfiConverterOptionalInt.write(value.`totalReleases`, buf)
+            FfiConverterOptionalString.write(value.`parentGroup`, buf)
+            FfiConverterOptionalBoolean.write(value.`isConglomerate`, buf)
+    }
+}
+
+
+
+data class LibrarySignals (
+    var `savedAlbumIds`: List<kotlin.Int> = listOf(), 
+    var `followedArtistIds`: List<kotlin.Int> = listOf(), 
+    var `playlistTrackCounts`: List<PlaylistTrackCount> = listOf()
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibrarySignals: FfiConverterRustBuffer<LibrarySignals> {
+    override fun read(buf: ByteBuffer): LibrarySignals {
+        return LibrarySignals(
+            FfiConverterSequenceInt.read(buf),
+            FfiConverterSequenceInt.read(buf),
+            FfiConverterSequenceTypePlaylistTrackCount.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LibrarySignals) = (
+            FfiConverterSequenceInt.allocationSize(value.`savedAlbumIds`) +
+            FfiConverterSequenceInt.allocationSize(value.`followedArtistIds`) +
+            FfiConverterSequenceTypePlaylistTrackCount.allocationSize(value.`playlistTrackCounts`)
+    )
+
+    override fun write(value: LibrarySignals, buf: ByteBuffer) {
+            FfiConverterSequenceInt.write(value.`savedAlbumIds`, buf)
+            FfiConverterSequenceInt.write(value.`followedArtistIds`, buf)
+            FfiConverterSequenceTypePlaylistTrackCount.write(value.`playlistTrackCounts`, buf)
     }
 }
 
@@ -3294,6 +3814,38 @@ public object FfiConverterTypePlayEvent: FfiConverterRustBuffer<PlayEvent> {
             FfiConverterTypePlaySource.write(value.`source`, buf)
             FfiConverterBoolean.write(value.`skipped`, buf)
             FfiConverterOptionalInt.write(value.`localHour`, buf)
+    }
+}
+
+
+
+data class PlaylistTrackCount (
+    var `trackId`: kotlin.Int, 
+    var `count`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlaylistTrackCount: FfiConverterRustBuffer<PlaylistTrackCount> {
+    override fun read(buf: ByteBuffer): PlaylistTrackCount {
+        return PlaylistTrackCount(
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PlaylistTrackCount) = (
+            FfiConverterInt.allocationSize(value.`trackId`) +
+            FfiConverterInt.allocationSize(value.`count`)
+    )
+
+    override fun write(value: PlaylistTrackCount, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`trackId`, buf)
+            FfiConverterInt.write(value.`count`, buf)
     }
 }
 
@@ -3915,6 +4467,94 @@ public object FfiConverterTypeSeedPlan: FfiConverterRustBuffer<SeedPlan> {
 
 
 
+data class SignalContribution (
+    var `provider`: kotlin.String = "", 
+    var `labels`: List<LabelMetadata> = listOf(), 
+    var `entityTags`: List<EntityTags> = listOf(), 
+    var `credits`: List<CreditLink> = listOf(), 
+    var `similarityEdges`: List<SimilarityEdge> = listOf(), 
+    var `provenance`: List<CandidateProvenance> = listOf()
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignalContribution: FfiConverterRustBuffer<SignalContribution> {
+    override fun read(buf: ByteBuffer): SignalContribution {
+        return SignalContribution(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeLabelMetadata.read(buf),
+            FfiConverterSequenceTypeEntityTags.read(buf),
+            FfiConverterSequenceTypeCreditLink.read(buf),
+            FfiConverterSequenceTypeSimilarityEdge.read(buf),
+            FfiConverterSequenceTypeCandidateProvenance.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SignalContribution) = (
+            FfiConverterString.allocationSize(value.`provider`) +
+            FfiConverterSequenceTypeLabelMetadata.allocationSize(value.`labels`) +
+            FfiConverterSequenceTypeEntityTags.allocationSize(value.`entityTags`) +
+            FfiConverterSequenceTypeCreditLink.allocationSize(value.`credits`) +
+            FfiConverterSequenceTypeSimilarityEdge.allocationSize(value.`similarityEdges`) +
+            FfiConverterSequenceTypeCandidateProvenance.allocationSize(value.`provenance`)
+    )
+
+    override fun write(value: SignalContribution, buf: ByteBuffer) {
+            FfiConverterString.write(value.`provider`, buf)
+            FfiConverterSequenceTypeLabelMetadata.write(value.`labels`, buf)
+            FfiConverterSequenceTypeEntityTags.write(value.`entityTags`, buf)
+            FfiConverterSequenceTypeCreditLink.write(value.`credits`, buf)
+            FfiConverterSequenceTypeSimilarityEdge.write(value.`similarityEdges`, buf)
+            FfiConverterSequenceTypeCandidateProvenance.write(value.`provenance`, buf)
+    }
+}
+
+
+
+data class SimilarityEdge (
+    var `seed`: EntityTarget, 
+    var `candidate`: EntityTarget, 
+    var `weight`: kotlin.Float, 
+    var `kind`: SimilarityKind
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSimilarityEdge: FfiConverterRustBuffer<SimilarityEdge> {
+    override fun read(buf: ByteBuffer): SimilarityEdge {
+        return SimilarityEdge(
+            FfiConverterTypeEntityTarget.read(buf),
+            FfiConverterTypeEntityTarget.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterTypeSimilarityKind.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SimilarityEdge) = (
+            FfiConverterTypeEntityTarget.allocationSize(value.`seed`) +
+            FfiConverterTypeEntityTarget.allocationSize(value.`candidate`) +
+            FfiConverterFloat.allocationSize(value.`weight`) +
+            FfiConverterTypeSimilarityKind.allocationSize(value.`kind`)
+    )
+
+    override fun write(value: SimilarityEdge, buf: ByteBuffer) {
+            FfiConverterTypeEntityTarget.write(value.`seed`, buf)
+            FfiConverterTypeEntityTarget.write(value.`candidate`, buf)
+            FfiConverterFloat.write(value.`weight`, buf)
+            FfiConverterTypeSimilarityKind.write(value.`kind`, buf)
+    }
+}
+
+
+
 data class Suggestion (
     var `trackId`: kotlin.Int, 
     var `score`: kotlin.Float, 
@@ -4062,7 +4702,14 @@ data class Tuning (
      * window): the engine's `FLOW_WEIGHT` (0.6), estimated. Defaulted like
      * `library_share`.
      */
-    var `flow`: kotlin.Float = 0.6f
+    var `flow`: kotlin.Float = 0.6f, 
+    /**
+     * Maximum share of a discovery batch that may come from already-known
+     * artists (`KNOWN_ARTIST_SHARE` = 0.25 by default, ensuring ≥75% brand-new
+     * artists when candidates exist). Defaulted so every existing Kotlin
+     * `Tuning(...)` call keeps compiling.
+     */
+    var `knownArtistShare`: kotlin.Float = 0.25f
 ) {
     
     companion object
@@ -4087,6 +4734,7 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterBoolean.read(buf),
             FfiConverterFloat.read(buf),
             FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
         )
     }
 
@@ -4103,7 +4751,8 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterBoolean.allocationSize(value.`includeEpsInAlbums`) +
             FfiConverterBoolean.allocationSize(value.`albumLevelNewDiscoveries`) +
             FfiConverterFloat.allocationSize(value.`libraryShare`) +
-            FfiConverterFloat.allocationSize(value.`flow`)
+            FfiConverterFloat.allocationSize(value.`flow`) +
+            FfiConverterFloat.allocationSize(value.`knownArtistShare`)
     )
 
     override fun write(value: Tuning, buf: ByteBuffer) {
@@ -4120,6 +4769,7 @@ public object FfiConverterTypeTuning: FfiConverterRustBuffer<Tuning> {
             FfiConverterBoolean.write(value.`albumLevelNewDiscoveries`, buf)
             FfiConverterFloat.write(value.`libraryShare`, buf)
             FfiConverterFloat.write(value.`flow`, buf)
+            FfiConverterFloat.write(value.`knownArtistShare`, buf)
     }
 }
 
@@ -4157,6 +4807,38 @@ public object FfiConverterTypeWeight: FfiConverterRustBuffer<Weight> {
 
 
 
+data class WeightedTag (
+    var `name`: kotlin.String, 
+    var `weight`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWeightedTag: FfiConverterRustBuffer<WeightedTag> {
+    override fun read(buf: ByteBuffer): WeightedTag {
+        return WeightedTag(
+            FfiConverterString.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: WeightedTag) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterFloat.allocationSize(value.`weight`)
+    )
+
+    override fun write(value: WeightedTag, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterFloat.write(value.`weight`, buf)
+    }
+}
+
+
+
 data class Window (
     var `start`: kotlin.Int, 
     var `end`: kotlin.Int
@@ -4186,6 +4868,230 @@ public object FfiConverterTypeWindow: FfiConverterRustBuffer<Window> {
             FfiConverterInt.write(value.`end`, buf)
     }
 }
+
+
+
+sealed class CreditRole {
+    
+    object Producer : CreditRole()
+    
+    
+    object Engineer : CreditRole()
+    
+    
+    object Composer : CreditRole()
+    
+    
+    object BandMember : CreditRole()
+    
+    
+    object Founder : CreditRole()
+    
+    
+    object Collaborator : CreditRole()
+    
+    
+    data class Other(
+        val `role`: kotlin.String) : CreditRole() {
+        companion object
+    }
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCreditRole : FfiConverterRustBuffer<CreditRole>{
+    override fun read(buf: ByteBuffer): CreditRole {
+        return when(buf.getInt()) {
+            1 -> CreditRole.Producer
+            2 -> CreditRole.Engineer
+            3 -> CreditRole.Composer
+            4 -> CreditRole.BandMember
+            5 -> CreditRole.Founder
+            6 -> CreditRole.Collaborator
+            7 -> CreditRole.Other(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CreditRole) = when(value) {
+        is CreditRole.Producer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.Engineer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.Composer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.BandMember -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.Founder -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.Collaborator -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CreditRole.Other -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`role`)
+            )
+        }
+    }
+
+    override fun write(value: CreditRole, buf: ByteBuffer) {
+        when(value) {
+            is CreditRole.Producer -> {
+                buf.putInt(1)
+                Unit
+            }
+            is CreditRole.Engineer -> {
+                buf.putInt(2)
+                Unit
+            }
+            is CreditRole.Composer -> {
+                buf.putInt(3)
+                Unit
+            }
+            is CreditRole.BandMember -> {
+                buf.putInt(4)
+                Unit
+            }
+            is CreditRole.Founder -> {
+                buf.putInt(5)
+                Unit
+            }
+            is CreditRole.Collaborator -> {
+                buf.putInt(6)
+                Unit
+            }
+            is CreditRole.Other -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`role`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+sealed class EntityTarget {
+    
+    data class Track(
+        val `id`: kotlin.Int) : EntityTarget() {
+        companion object
+    }
+    
+    data class Album(
+        val `id`: kotlin.Int) : EntityTarget() {
+        companion object
+    }
+    
+    data class Artist(
+        val `id`: kotlin.Int) : EntityTarget() {
+        companion object
+    }
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEntityTarget : FfiConverterRustBuffer<EntityTarget>{
+    override fun read(buf: ByteBuffer): EntityTarget {
+        return when(buf.getInt()) {
+            1 -> EntityTarget.Track(
+                FfiConverterInt.read(buf),
+                )
+            2 -> EntityTarget.Album(
+                FfiConverterInt.read(buf),
+                )
+            3 -> EntityTarget.Artist(
+                FfiConverterInt.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: EntityTarget) = when(value) {
+        is EntityTarget.Track -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`id`)
+            )
+        }
+        is EntityTarget.Album -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`id`)
+            )
+        }
+        is EntityTarget.Artist -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterInt.allocationSize(value.`id`)
+            )
+        }
+    }
+
+    override fun write(value: EntityTarget, buf: ByteBuffer) {
+        when(value) {
+            is EntityTarget.Track -> {
+                buf.putInt(1)
+                FfiConverterInt.write(value.`id`, buf)
+                Unit
+            }
+            is EntityTarget.Album -> {
+                buf.putInt(2)
+                FfiConverterInt.write(value.`id`, buf)
+                Unit
+            }
+            is EntityTarget.Artist -> {
+                buf.putInt(3)
+                FfiConverterInt.write(value.`id`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -4345,6 +5251,43 @@ sealed class Reason {
     object WholeReleaseOfTrack : Reason()
     
     
+    data class NicheLabel(
+        val `label`: kotlin.String, 
+        val `releasesCount`: kotlin.Int?) : Reason() {
+        companion object
+    }
+    
+    data class SharedCollaborator(
+        val `name`: kotlin.String, 
+        val `role`: kotlin.String, 
+        val `viaArtist`: kotlin.String) : Reason() {
+        companion object
+    }
+    
+    data class BandConnection(
+        val `member`: kotlin.String, 
+        val `viaArtist`: kotlin.String) : Reason() {
+        companion object
+    }
+    
+    data class CoListenedWith(
+        val `viaArtists`: List<kotlin.String>, 
+        val `provider`: kotlin.String) : Reason() {
+        companion object
+    }
+    
+    data class TagMatch(
+        val `tags`: List<kotlin.String>) : Reason() {
+        companion object
+    }
+    
+    data class EditorialPick(
+        val `shelf`: kotlin.String, 
+        val `genre`: kotlin.String, 
+        val `provider`: kotlin.String) : Reason() {
+        companion object
+    }
+    
 
     
     companion object
@@ -4395,6 +5338,31 @@ public object FfiConverterTypeReason : FfiConverterRustBuffer<Reason>{
             17 -> Reason.LessLikeWavedAway
             18 -> Reason.StretchFromQobuzRelease
             19 -> Reason.WholeReleaseOfTrack
+            20 -> Reason.NicheLabel(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalInt.read(buf),
+                )
+            21 -> Reason.SharedCollaborator(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            22 -> Reason.BandConnection(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            23 -> Reason.CoListenedWith(
+                FfiConverterSequenceString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            24 -> Reason.TagMatch(
+                FfiConverterSequenceString.read(buf),
+                )
+            25 -> Reason.EditorialPick(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -4525,6 +5493,55 @@ public object FfiConverterTypeReason : FfiConverterRustBuffer<Reason>{
                 4UL
             )
         }
+        is Reason.NicheLabel -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`label`)
+                + FfiConverterOptionalInt.allocationSize(value.`releasesCount`)
+            )
+        }
+        is Reason.SharedCollaborator -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+                + FfiConverterString.allocationSize(value.`role`)
+                + FfiConverterString.allocationSize(value.`viaArtist`)
+            )
+        }
+        is Reason.BandConnection -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`member`)
+                + FfiConverterString.allocationSize(value.`viaArtist`)
+            )
+        }
+        is Reason.CoListenedWith -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceString.allocationSize(value.`viaArtists`)
+                + FfiConverterString.allocationSize(value.`provider`)
+            )
+        }
+        is Reason.TagMatch -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceString.allocationSize(value.`tags`)
+            )
+        }
+        is Reason.EditorialPick -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`shelf`)
+                + FfiConverterString.allocationSize(value.`genre`)
+                + FfiConverterString.allocationSize(value.`provider`)
+            )
+        }
     }
 
     override fun write(value: Reason, buf: ByteBuffer) {
@@ -4614,6 +5631,43 @@ public object FfiConverterTypeReason : FfiConverterRustBuffer<Reason>{
             }
             is Reason.WholeReleaseOfTrack -> {
                 buf.putInt(19)
+                Unit
+            }
+            is Reason.NicheLabel -> {
+                buf.putInt(20)
+                FfiConverterString.write(value.`label`, buf)
+                FfiConverterOptionalInt.write(value.`releasesCount`, buf)
+                Unit
+            }
+            is Reason.SharedCollaborator -> {
+                buf.putInt(21)
+                FfiConverterString.write(value.`name`, buf)
+                FfiConverterString.write(value.`role`, buf)
+                FfiConverterString.write(value.`viaArtist`, buf)
+                Unit
+            }
+            is Reason.BandConnection -> {
+                buf.putInt(22)
+                FfiConverterString.write(value.`member`, buf)
+                FfiConverterString.write(value.`viaArtist`, buf)
+                Unit
+            }
+            is Reason.CoListenedWith -> {
+                buf.putInt(23)
+                FfiConverterSequenceString.write(value.`viaArtists`, buf)
+                FfiConverterString.write(value.`provider`, buf)
+                Unit
+            }
+            is Reason.TagMatch -> {
+                buf.putInt(24)
+                FfiConverterSequenceString.write(value.`tags`, buf)
+                Unit
+            }
+            is Reason.EditorialPick -> {
+                buf.putInt(25)
+                FfiConverterString.write(value.`shelf`, buf)
+                FfiConverterString.write(value.`genre`, buf)
+                FfiConverterString.write(value.`provider`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -4746,6 +5800,98 @@ public object FfiConverterTypeShelfEntry : FfiConverterRustBuffer<ShelfEntry>{
 
 
 
+sealed class SimilarityKind {
+    
+    object CoListen : SimilarityKind()
+    
+    
+    object SimilarArtist : SimilarityKind()
+    
+    
+    object RelatedGraph : SimilarityKind()
+    
+    
+    data class Custom(
+        val `name`: kotlin.String) : SimilarityKind() {
+        companion object
+    }
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSimilarityKind : FfiConverterRustBuffer<SimilarityKind>{
+    override fun read(buf: ByteBuffer): SimilarityKind {
+        return when(buf.getInt()) {
+            1 -> SimilarityKind.CoListen
+            2 -> SimilarityKind.SimilarArtist
+            3 -> SimilarityKind.RelatedGraph
+            4 -> SimilarityKind.Custom(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SimilarityKind) = when(value) {
+        is SimilarityKind.CoListen -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SimilarityKind.SimilarArtist -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SimilarityKind.RelatedGraph -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SimilarityKind.Custom -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+    }
+
+    override fun write(value: SimilarityKind, buf: ByteBuffer) {
+        when(value) {
+            is SimilarityKind.CoListen -> {
+                buf.putInt(1)
+                Unit
+            }
+            is SimilarityKind.SimilarArtist -> {
+                buf.putInt(2)
+                Unit
+            }
+            is SimilarityKind.RelatedGraph -> {
+                buf.putInt(3)
+                Unit
+            }
+            is SimilarityKind.Custom -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -4804,6 +5950,38 @@ public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
         } else {
             buf.put(1)
             FfiConverterULong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalBoolean: FfiConverterRustBuffer<kotlin.Boolean?> {
+    override fun read(buf: ByteBuffer): kotlin.Boolean? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterBoolean.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Boolean?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterBoolean.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Boolean?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterBoolean.write(value, buf)
         }
     }
 }
@@ -5078,6 +6256,90 @@ public object FfiConverterSequenceTypeArtistWeight: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeCandidateProvenance: FfiConverterRustBuffer<List<CandidateProvenance>> {
+    override fun read(buf: ByteBuffer): List<CandidateProvenance> {
+        val len = buf.getInt()
+        return List<CandidateProvenance>(len) {
+            FfiConverterTypeCandidateProvenance.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CandidateProvenance>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCandidateProvenance.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CandidateProvenance>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCandidateProvenance.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCreditLink: FfiConverterRustBuffer<List<CreditLink>> {
+    override fun read(buf: ByteBuffer): List<CreditLink> {
+        val len = buf.getInt()
+        return List<CreditLink>(len) {
+            FfiConverterTypeCreditLink.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CreditLink>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCreditLink.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CreditLink>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCreditLink.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeEntityTags: FfiConverterRustBuffer<List<EntityTags>> {
+    override fun read(buf: ByteBuffer): List<EntityTags> {
+        val len = buf.getInt()
+        return List<EntityTags>(len) {
+            FfiConverterTypeEntityTags.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<EntityTags>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeEntityTags.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<EntityTags>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeEntityTags.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeEraWeight: FfiConverterRustBuffer<List<EraWeight>> {
     override fun read(buf: ByteBuffer): List<EraWeight> {
         val len = buf.getInt()
@@ -5106,6 +6368,62 @@ public object FfiConverterSequenceTypeEraWeight: FfiConverterRustBuffer<List<Era
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeImpressionEntry: FfiConverterRustBuffer<List<ImpressionEntry>> {
+    override fun read(buf: ByteBuffer): List<ImpressionEntry> {
+        val len = buf.getInt()
+        return List<ImpressionEntry>(len) {
+            FfiConverterTypeImpressionEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ImpressionEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeImpressionEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ImpressionEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeImpressionEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLabelMetadata: FfiConverterRustBuffer<List<LabelMetadata>> {
+    override fun read(buf: ByteBuffer): List<LabelMetadata> {
+        val len = buf.getInt()
+        return List<LabelMetadata>(len) {
+            FfiConverterTypeLabelMetadata.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LabelMetadata>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLabelMetadata.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LabelMetadata>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLabelMetadata.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePlayEvent: FfiConverterRustBuffer<List<PlayEvent>> {
     override fun read(buf: ByteBuffer): List<PlayEvent> {
         val len = buf.getInt()
@@ -5124,6 +6442,34 @@ public object FfiConverterSequenceTypePlayEvent: FfiConverterRustBuffer<List<Pla
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePlayEvent.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePlaylistTrackCount: FfiConverterRustBuffer<List<PlaylistTrackCount>> {
+    override fun read(buf: ByteBuffer): List<PlaylistTrackCount> {
+        val len = buf.getInt()
+        return List<PlaylistTrackCount>(len) {
+            FfiConverterTypePlaylistTrackCount.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PlaylistTrackCount>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePlaylistTrackCount.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PlaylistTrackCount>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePlaylistTrackCount.write(it, buf)
         }
     }
 }
@@ -5302,6 +6648,34 @@ public object FfiConverterSequenceTypeSearchStory: FfiConverterRustBuffer<List<S
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeSimilarityEdge: FfiConverterRustBuffer<List<SimilarityEdge>> {
+    override fun read(buf: ByteBuffer): List<SimilarityEdge> {
+        val len = buf.getInt()
+        return List<SimilarityEdge>(len) {
+            FfiConverterTypeSimilarityEdge.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SimilarityEdge>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSimilarityEdge.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SimilarityEdge>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSimilarityEdge.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSuggestion: FfiConverterRustBuffer<List<Suggestion>> {
     override fun read(buf: ByteBuffer): List<Suggestion> {
         val len = buf.getInt()
@@ -5376,6 +6750,34 @@ public object FfiConverterSequenceTypeWeight: FfiConverterRustBuffer<List<Weight
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeWeight.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeWeightedTag: FfiConverterRustBuffer<List<WeightedTag>> {
+    override fun read(buf: ByteBuffer): List<WeightedTag> {
+        val len = buf.getInt()
+        return List<WeightedTag>(len) {
+            FfiConverterTypeWeightedTag.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<WeightedTag>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeWeightedTag.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<WeightedTag>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeWeightedTag.write(it, buf)
         }
     }
 }

@@ -27,7 +27,8 @@ fun defaultTuning(): Tuning {
         // 2026-12-14: at most a quarter of a batch from the listener's own
         // library, and the batch ordered for flow
         libraryShare = c.libraryShare,
-        flow = c.flowWeight
+        flow = c.flowWeight,
+        knownArtistShare = c.knownArtistShare
     )
 }
 

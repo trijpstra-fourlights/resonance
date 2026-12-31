@@ -49,7 +49,13 @@ data class Tuning(
      *  the next against the raw score rank, 0..1 — the engine's [FLOW_WEIGHT].
      *  0 keeps the score order. Added 2026-12-14 for the same report ("I want
      *  it to have a better 'flow'"). The desktop's `taste::Tuning::flow`. */
-    val flow: Float = FLOW_WEIGHT
+    val flow: Float = FLOW_WEIGHT,
+    /** Maximum share of a discovery batch that may come from already-known
+     *  artists, 0..1 — the engine's [KNOWN_ARTIST_SHARE] (0.25 by default,
+     *  ensuring ≥75% brand-new artists when candidates exist). Lifted only
+     *  when the pool has too few new artists. The desktop's
+     *  `taste::Tuning::known_artist_share`. */
+    val knownArtistShare: Float = KNOWN_ARTIST_SHARE
 ) {
     /** The stretch share, clamped the way the slider and the engine expect it. */
     fun share(): Float = explorationShare.coerceIn(0f, 1f)

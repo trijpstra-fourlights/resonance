@@ -51,6 +51,61 @@ pub fn reason_text(reason: &Reason) -> String {
         Reason::WholeReleaseOfTrack => {
             "new to you — the whole release this track came from".to_string()
         }
+
+        // ── multi-signal / provider-agnostic reasons ────────────────────────
+        Reason::NicheLabel {
+            label,
+            releases_count,
+        } => match releases_count {
+            Some(c) => format!("small label {label} ({c} releases) matching your taste"),
+            None => format!("independent label {label} matching your taste"),
+        },
+        Reason::SharedCollaborator {
+            name,
+            role,
+            via_artist,
+        } => {
+            if via_artist.is_empty() {
+                format!("{role} {name}")
+            } else {
+                format!("{role} {name} (from {via_artist})")
+            }
+        }
+        Reason::BandConnection { member, via_artist } => {
+            if via_artist.is_empty() {
+                format!("band connection via {member}")
+            } else {
+                format!("{member} (from {via_artist})")
+            }
+        }
+        Reason::CoListenedWith {
+            via_artists,
+            provider,
+        } => {
+            let names = via_artists.join(", ");
+            if provider.is_empty() {
+                format!("co-listened with {names}")
+            } else {
+                format!("co-listened with {names} ({provider})")
+            }
+        }
+        Reason::TagMatch { tags } => format!("matching tags: {}", tags.join(", ")),
+        Reason::EditorialPick {
+            shelf,
+            genre,
+            provider,
+        } => {
+            let g = if genre.is_empty() {
+                String::new()
+            } else {
+                format!(" ({genre})")
+            };
+            if provider.is_empty() {
+                format!("{shelf}{g}")
+            } else {
+                format!("{shelf}{g} · {provider}")
+            }
+        }
     }
 }
 

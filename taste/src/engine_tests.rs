@@ -1024,7 +1024,10 @@ fn shelf_entries_collapse_picks_from_one_release() {
         ShelfEntry::Release { album_id, track_ids, reason, exploratory, .. } => {
             assert_eq!(cat.albums[*album_id].title, "New Release");
             assert_eq!(track_ids.len(), 2);
-            assert_eq!(*reason, Reason::WholeReleaseOfTrack);
+            assert!(
+                matches!(reason, Reason::UpstreamTrack | Reason::StretchFromQobuzTrack),
+                "release shelf preserves the underlying taste reason, got {reason:?}"
+            );
             assert!(*exploratory);
         }
         _ => unreachable!(),
@@ -1850,3 +1853,729 @@ fn qobuz_fills_the_batch_before_the_library() {
         );
     }
 }
+
+// ── Phase 1: Core Taste Algorithm & Provider-Agnostic Signal Contract ────────
+
+use crate::signals::{
+    CreditLink, CreditRole, EntityTags, EntityTarget, Impressions, LabelMetadata, LibrarySignals,
+    SignalContribution, SignalStore, SimilarityEdge, SimilarityKind, WeightedTag,
+};
+use crate::variety::stratified_seed_order;
+
+#[test]
+fn niche_indie_label_beats_known_artist_repeat_and_regional_major_imprint() {
+    // Listener plays tracks on both a tiny indie label ("Upset The Rhythm") and
+    // a regional major imprint ("Universal Music Latvia"), all in "Indie Rock".
+    // Candidates (all upstream, same genre & era):
+    //   track 2: unplayed track by already-known top artist 0
+    //   track 3: brand-new artist 2 on regional major "Universal Music Latvia" (albums_count = 25)
+    //   track 4: brand-new artist 3 on tiny indie "Upset The Rhythm" (albums_count = 25)
+    let cat = hand_catalog(&[
+        (0, "Indie Rock", "Rock", "Upset The Rhythm", 2022, 210, true), // 0 played (indie)
+        (1, "Indie Rock", "Rock", "Universal Music Latvia", 2022, 210, true), // 1 played (major)
+        (0, "Indie Rock", "Rock", "Upset The Rhythm", 2022, 210, false), // 2 known artist repeat
+        (2, "Indie Rock", "Rock", "Universal Music Latvia", 2022, 210, false), // 3 new artist, regional major
+        (3, "Indie Rock", "Rock", "Upset The Rhythm", 2022, 210, false), // 4 new artist, tiny indie
+    ]);
+    let history = vec![
+        ev(0, 3_600, true, false, PlaySource::Library),
+        ev(0, 7_200, true, false, PlaySource::Library),
+        ev(1, 3_600, true, false, PlaySource::Library),
+        ev(1, 7_200, true, false, PlaySource::Library),
+    ];
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "catalog-a",
+        SignalContribution {
+            provider: "catalog-a".into(),
+            labels: vec![
+                LabelMetadata {
+                    label_key: "Upset The Rhythm".into(),
+                    total_releases: Some(25),
+                    parent_group: None,
+                    is_conglomerate: None,
+                },
+                LabelMetadata {
+                    label_key: "Universal Music Latvia".into(),
+                    total_releases: Some(25),
+                    parent_group: None,
+                    is_conglomerate: None,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let tuning = Tuning {
+        exploration_share: 0.0,
+        flow: 0.0,
+        diversity_weight: 0.0,
+        known_artist_share: 1.0, // pure score order without cap masking
+        ..Tuning::default()
+    };
+    let rec = Recommender::with_tuning(&cat, tuning).with_signals(signals);
+    let out = rec.suggest_skipping(&cat, &profile, &history, 5, &empty_skip(), &empty_dismissed());
+    let pos = |t: usize| out.iter().position(|s| s.track_id == t).unwrap();
+    assert_eq!(
+        out[0].track_id, 4,
+        "brand-new artist on tiny indie label must rank #1, got {out:?}"
+    );
+    assert!(
+        pos(4) < pos(2),
+        "niche indie new artist ({}) must outrank known-artist repeat ({}): {out:?}",
+        pos(4),
+        pos(2)
+    );
+    assert!(
+        pos(4) < pos(3),
+        "niche indie ({}) must outrank regional major imprint ({}) at identical albums_count: {out:?}",
+        pos(4),
+        pos(3)
+    );
+    assert!(
+        out[0]
+            .reasons
+            .iter()
+            .any(|r| matches!(r, Reason::NicheLabel { label, .. } if label == "Upset The Rhythm")),
+        "niche label reason should surface: {:?}",
+        out[0].reasons
+    );
+}
+
+#[test]
+fn content_similarity_mmr_separates_unrelated_unheard_artists_and_caps_backfill() {
+    let cat = hand_catalog(&[
+        (0, "Jazz", "Jazz", "Label X", 1972, 260, false),
+        (1, "Electronic", "Electronic", "Label Y", 2023, 240, false),
+        (0, "Jazz", "Jazz", "Label X", 1974, 250, false),
+    ]);
+    let signals = SignalStore::new();
+    let unrelated = content_similarity_tracks(&cat, &signals, 0, 1);
+    let related = content_similarity_tracks(&cat, &signals, 0, 2);
+    assert!(
+        unrelated < 0.10,
+        "unrelated unheard tracks (1972 Jazz vs 2023 Electronic) must have ~0 similarity, got {unrelated}"
+    );
+    assert!(
+        related > 0.70,
+        "same artist/label/genre/era tracks must have high content similarity, got {related}"
+    );
+
+    // Backfill test: 1 known artist with 10 upstream tracks (would flood raw backfill),
+    // plus 12 diverse unheard artists with 1 upstream track each. With exploration_share = 0.5
+    // and known_artist_share = 0.25, the batch of 12 must not dump > max_per_artist from artist 0
+    // and must keep known artists ≤ 25%.
+    let mut specs: Vec<Spec> = vec![(0, "Rock", "Rock", "L0", 2005, 220, true)];
+    for _ in 0..10 {
+        specs.push((0, "Rock", "Rock", "L0", 2005, 220, false));
+    }
+    for i in 1..=12usize {
+        specs.push((i, "Rock", "Rock", "L_other", 2005, 220, false));
+    }
+    let cat2 = hand_catalog(&specs);
+    let history = vec![ev(0, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat2, &history);
+    let rec = Recommender::with_tuning(
+        &cat2,
+        Tuning {
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    );
+    let out = rec.suggest_skipping(&cat2, &profile, &history, 12, &empty_skip(), &empty_dismissed());
+    assert_eq!(out.len(), 12);
+    let known = out
+        .iter()
+        .filter(|s| cat2.tracks[s.track_id].artist_id == 0)
+        .count();
+    assert!(
+        known <= 3,
+        "known artist cap (25% of 12 = 3) and max_per_artist (2) must hold through backfill, got {known}: {out:?}"
+    );
+    assert!(
+        known <= MAX_PER_ARTIST,
+        "artist 0 must not exceed max_per_artist={MAX_PER_ARTIST} when 12 other artists exist, got {known}"
+    );
+}
+
+#[test]
+fn zero_overlap_refresh_all_and_graceful_degradation_when_pool_exhausted() {
+    let mut specs: Vec<Spec> = vec![(0, "Soul", "Soul", "L0", 2000, 220, true)];
+    for i in 1..=24usize {
+        specs.push((i, "Soul", "Soul", "L1", 2000, 220, false));
+    }
+    let cat = hand_catalog(&specs);
+    let history = vec![ev(0, 60, true, false, PlaySource::Library)];
+    let profile = TasteProfile::build(&cat, &history);
+
+    let rec1 = Recommender::new(&cat).with_seed(variety_seed(1, 20_000, 10));
+    let batch1 = rec1.suggest_excluding(
+        &cat,
+        &profile,
+        &history,
+        10,
+        &empty_skip(),
+        &empty_dismissed(),
+        &HashSet::new(),
+    );
+    assert_eq!(batch1.len(), 10);
+    let exclude1: HashSet<usize> = batch1.iter().map(|s| s.track_id).collect();
+    let mut imp = Impressions::default();
+    for &t in &exclude1 {
+        imp.track_last_shown_age_s.insert(t, 5);
+        imp.artist_last_shown_age_s
+            .insert(cat.tracks[t].artist_id, 5);
+    }
+
+    let rec2 = Recommender::new(&cat)
+        .with_seed(variety_seed(2, 20_000, 10))
+        .with_impressions(imp.clone());
+    let batch2 = rec2.suggest_excluding(
+        &cat,
+        &profile,
+        &history,
+        10,
+        &empty_skip(),
+        &empty_dismissed(),
+        &exclude1,
+    );
+    assert_eq!(batch2.len(), 10);
+    let overlap: usize = batch2
+        .iter()
+        .filter(|s| exclude1.contains(&s.track_id))
+        .count();
+    assert_eq!(
+        overlap, 0,
+        "second Refresh all must have 0% overlap while pool allows, got {overlap}"
+    );
+
+    // Exhausted pool: excluding 22 of 25 tracks still returns a full batch of 10 (graceful degradation).
+    let exclude_many: HashSet<usize> = (1..=22).collect();
+    let batch3 = rec2.suggest_excluding(
+        &cat,
+        &profile,
+        &history,
+        10,
+        &empty_skip(),
+        &empty_dismissed(),
+        &exclude_many,
+    );
+    assert_eq!(
+        batch3.len(),
+        10,
+        "when non-excluded pool is smaller than n, gracefully backfill to full batch"
+    );
+    // Album exclusion: 0% overlap too.
+    let alb1 = rec1.suggest_albums_excluding(&cat, &profile, &history, 8, &empty_dismissed(), &HashSet::new());
+    let ex_alb: HashSet<usize> = alb1.iter().map(|a| a.album_id).collect();
+    let alb2 = rec2.suggest_albums_excluding(&cat, &profile, &history, 8, &empty_dismissed(), &ex_alb);
+    assert_eq!(alb2.len(), 8);
+    assert_eq!(
+        alb2.iter().filter(|a| ex_alb.contains(&a.album_id)).count(),
+        0,
+        "album Refresh all must have 0% overlap while pool allows"
+    );
+}
+
+#[test]
+fn full_library_signals_and_flat_non_rotting_library_seeds() {
+    // Catalogue with 1 loaded track (Rock, artist 0) plus an UNEXPANDED saved album
+    // (Ambient, Warp Records, artist 1, track_ids = []) and a followed artist 2 (Jazz).
+    let mut cat = hand_catalog(&[(0, "Rock", "Rock", "Plain", 2000, 200, true)]);
+    cat.artists.push(Artist {
+        id: 1,
+        qobuz_id: "ar1".into(),
+        name: "Boards".into(),
+        main_genre: "Ambient".into(),
+        plays: 0,
+        cover: None,
+    });
+    cat.artists.push(Artist {
+        id: 2,
+        qobuz_id: "ar2".into(),
+        name: "Miles".into(),
+        main_genre: "Jazz".into(),
+        plays: 0,
+        cover: None,
+    });
+    cat.albums.push(Album {
+        id: 1,
+        qobuz_id: "al_warp".into(),
+        title: "Geogaddi".into(),
+        artist_id: 1,
+        genre: "Ambient".into(),
+        parent_genre: "Electronic".into(),
+        label: "Warp Records".into(),
+        year: 2002,
+        hires: true,
+        track_ids: vec![], // unexpanded!
+        plays: 0,
+        popularity: 10.0,
+        cover: None,
+        tracks_count: 14,
+        release_type: "album".into(),
+        product_type: "album".into(),
+    });
+    let lib_sig = LibrarySignals {
+        saved_album_ids: vec![1],
+        followed_artist_ids: vec![2],
+        playlist_track_counts: vec![],
+    };
+    let profile =
+        TasteProfile::build_with_signals(&cat, &[], None, &lib_sig, &SignalStore::default());
+    assert!(!profile.is_empty(), "saved albums & followed artists build a non-empty profile");
+    assert!(
+        profile.label.contains_key("Warp Records"),
+        "unexpanded saved album label must enter profile: {:?}",
+        profile.label
+    );
+    assert!(
+        profile.genre.contains_key("Ambient") && profile.genre.contains_key("Jazz"),
+        "unexpanded album genre and followed artist genre must enter profile: {:?}",
+        profile.genre
+    );
+    assert!(profile.artist.contains_key(&1) && profile.artist.contains_key(&2));
+
+    // LibrarySeed must NOT rot after 100 days.
+    let cat2 = hand_catalog(&[
+        (0, "Jazz", "Jazz", "L1", 2000, 200, true),
+        (1, "Metal", "Rock", "L2", 2000, 200, true),
+    ]);
+    let history = vec![
+        ev(0, 0, false, false, PlaySource::LibrarySeed),
+        ev(1, 100 * 86_400, false, false, PlaySource::LibrarySeed),
+    ];
+    let p2 = TasteProfile::build(&cat2, &history);
+    assert!(
+        (p2.artist[&0] - p2.artist[&1]).abs() < 1e-5,
+        "100-day-old LibrarySeed must have equal weight to fresh LibrarySeed: {:?}",
+        p2.artist
+    );
+
+    // seed_track_ids must exclude LibrarySeed rows.
+    assert!(
+        seed_track_ids(&history).is_empty(),
+        "LibrarySeed rows are not real plays and must not be excluded by seed_track_ids"
+    );
+
+    // 600 flat LibrarySeed rows with age_s = 0 must never crowd real plays out
+    // of rating_history / launch_and_play_counts / top_rated_items.
+    let mut many_seeds: Vec<PlayEvent> = (0..600)
+        .map(|i| ev(i % 2, 0, false, false, PlaySource::LibrarySeed))
+        .collect();
+    many_seeds.push(ev(0, 3_600, true, false, PlaySource::Library));
+    let counts = launch_and_play_counts(&many_seeds);
+    assert_eq!(
+        counts.get(&0).map(|&(_, l, p)| (l, p)),
+        Some((1, 1)),
+        "flat age_s=0 LibrarySeed rows must not evict real plays from rating_history"
+    );
+}
+
+#[test]
+fn multi_provider_signals_merge_corroborate_and_retract_cleanly() {
+    // 1 played track (artist 0) + 3 unheard upstream candidates (artists 1, 2, 3) with identical basic metadata.
+    // Provider "catalog-a" endorses artist 1 (1 seed) and artist 2 (2 seeds via artist 0 + artist 4).
+    // Provider "graph-b" ALSO endorses artist 2 (multi-provider corroboration!) and attaches tags + producer credit to artist 3.
+    let cat = hand_catalog(&[
+        (0, "Rock", "Rock", "Plain", 2010, 220, true),  // 0 played
+        (4, "Rock", "Rock", "Plain", 2010, 220, true),  // 1 played (second seed)
+        (1, "Rock", "Rock", "Plain", 2010, 220, false), // 2 single-seed, single-provider
+        (2, "Rock", "Rock", "Plain", 2010, 220, false), // 3 multi-seed + multi-provider corroborated
+        (3, "Rock", "Rock", "Plain", 2010, 220, false), // 4 shared producer + matching tags
+    ]);
+    let history = vec![
+        ev(0, 3_600, true, false, PlaySource::Library),
+        ev(1, 3_600, true, false, PlaySource::Library),
+    ];
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "catalog-a",
+        SignalContribution {
+            provider: "catalog-a".into(),
+            similarity_edges: vec![
+                SimilarityEdge {
+                    seed: EntityTarget::Artist { id: 0 },
+                    candidate: EntityTarget::Artist { id: 1 },
+                    weight: 0.7,
+                    kind: SimilarityKind::SimilarArtist,
+                },
+                SimilarityEdge {
+                    seed: EntityTarget::Artist { id: 0 },
+                    candidate: EntityTarget::Artist { id: 2 },
+                    weight: 0.7,
+                    kind: SimilarityKind::SimilarArtist,
+                },
+                SimilarityEdge {
+                    seed: EntityTarget::Artist { id: 4 },
+                    candidate: EntityTarget::Artist { id: 2 },
+                    weight: 0.7,
+                    kind: SimilarityKind::SimilarArtist,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    signals.set_provider(
+        "graph-b",
+        SignalContribution {
+            provider: "graph-b".into(),
+            similarity_edges: vec![SimilarityEdge {
+                seed: EntityTarget::Artist { id: 0 },
+                candidate: EntityTarget::Artist { id: 2 },
+                weight: 0.8,
+                kind: SimilarityKind::CoListen,
+            }],
+            entity_tags: vec![
+                EntityTags {
+                    target: EntityTarget::Artist { id: 0 },
+                    tags: vec![WeightedTag { name: "krautrock".into(), weight: 1.0 }],
+                },
+                EntityTags {
+                    target: EntityTarget::Artist { id: 3 },
+                    tags: vec![WeightedTag { name: "krautrock".into(), weight: 1.0 }],
+                },
+            ],
+            credits: vec![
+                CreditLink {
+                    target: EntityTarget::Track { id: 0 },
+                    person_name: "Conny Plank".into(),
+                    role: CreditRole::Producer,
+                    via_artist_name: Some("Artist 0".into()),
+                },
+                CreditLink {
+                    target: EntityTarget::Track { id: 4 },
+                    person_name: "Conny Plank".into(),
+                    role: CreditRole::Producer,
+                    via_artist_name: None,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+
+    let tuning = Tuning {
+        exploration_share: 0.0,
+        flow: 0.0,
+        diversity_weight: 0.0,
+        ..Tuning::default()
+    };
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let rec = Recommender::with_tuning(&cat, tuning).with_signals(signals.clone());
+    let out = rec.suggest_skipping(&cat, &profile, &history, 5, &empty_skip(), &empty_dismissed());
+    let score_of = |v: &[Suggestion], t: usize| v.iter().find(|s| s.track_id == t).unwrap().score;
+    assert!(
+        score_of(&out, 3) > score_of(&out, 2),
+        "multi-seed & multi-provider corroborated candidate (3) must outrank single-seed (2): {out:?}"
+    );
+    let s3 = out.iter().find(|s| s.track_id == 3).unwrap();
+    assert!(
+        s3.reasons
+            .iter()
+            .any(|r| matches!(r, Reason::CoListenedWith { via_artists, .. } if via_artists.len() >= 2)),
+        "corroborated candidate should report CoListenedWith via multiple artists: {:?}",
+        s3.reasons
+    );
+    let s4 = out.iter().find(|s| s.track_id == 4).unwrap();
+    assert!(
+        s4.reasons
+            .iter()
+            .any(|r| matches!(r, Reason::SharedCollaborator { name, .. } if name == "Conny Plank")),
+        "shared producer should produce SharedCollaborator: {:?}",
+        s4.reasons
+    );
+    assert!(
+        s4.reasons
+            .iter()
+            .any(|r| matches!(r, Reason::TagMatch { tags } if tags.iter().any(|t| t == "krautrock"))),
+        "matching tags should produce TagMatch: {:?}",
+        s4.reasons
+    );
+
+    // Retracting "graph-b" cleanly removes its boost and reasons.
+    let mut retracted = signals;
+    retracted.remove_provider("graph-b");
+    let profile_after = TasteProfile::build_with_signals(
+        &cat,
+        &history,
+        None,
+        &LibrarySignals::default(),
+        &retracted,
+    );
+    let rec_after = Recommender::with_tuning(&cat, tuning).with_signals(retracted);
+    let out_after =
+        rec_after.suggest_skipping(&cat, &profile_after, &history, 5, &empty_skip(), &empty_dismissed());
+    assert!(
+        score_of(&out_after, 4) < score_of(&out, 4) - 0.10,
+        "retracting graph-b must remove tag + credit boost from track 4"
+    );
+    let s4_after = out_after.iter().find(|s| s.track_id == 4).unwrap();
+    assert!(
+        !s4_after
+            .reasons
+            .iter()
+            .any(|r| matches!(r, Reason::SharedCollaborator { .. } | Reason::TagMatch { .. })),
+        "retracted provider reasons must vanish: {:?}",
+        s4_after.reasons
+    );
+}
+
+#[test]
+fn shelf_entries_preserve_reasons_exploratory_flag_and_backfill_collapsed_slots() {
+    // 1 played library artist (Ada), 2 upstream tracks on one release by Ada (KNOWN artist -> exploratory = false),
+    // plus 2 upstream tracks on distinct releases by unheard artists Bo and Cyd (exploratory = true).
+    let mut lib = Lib::default();
+    lib.tracks.push(rt_album("held", "Held", "1", "Ada", "Held Release", "7"));
+    let mut cat = catalog_of(lib);
+    add_upstream(
+        &mut cat,
+        &[
+            rt_album("a_new1", "Ada New 1", "1", "Ada", "Ada New Release", "8"),
+            rt_album("a_new2", "Ada New 2", "1", "Ada", "Ada New Release", "8"),
+            rt_album("b1", "Bo 1", "2", "Bo", "Bo Release", "9"),
+            rt_album("c1", "Cyd 1", "3", "Cyd", "Cyd Release", "10"),
+        ],
+    );
+    let history = plays(1);
+    let profile = TasteProfile::build(&cat, &history);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            known_artist_share: 1.0,
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    );
+    // Ask for 3 entries: even though a_new1 and a_new2 collapse into 1 Release entry,
+    // shelf_entries must backfill so we still get 3 entries!
+    let entries = rec.shelf_entries(&cat, &profile, &history, 3, &empty_skip(), &empty_dismissed());
+    assert_eq!(entries.len(), 3, "collapsed duplicate-album slots must backfill to n: {entries:?}");
+
+    for e in &entries {
+        if let ShelfEntry::Release {
+            album_id,
+            reason,
+            exploratory,
+            ..
+        } = e
+        {
+            assert_ne!(
+                *reason,
+                Reason::WholeReleaseOfTrack,
+                "underlying taste reason must be preserved, not erased to WholeReleaseOfTrack"
+            );
+            let artist_id = cat.albums[*album_id].artist_id;
+            if artist_id == cat.tracks[0].artist_id {
+                assert!(
+                    !*exploratory,
+                    "an upstream release by an already-known artist must NOT be marked exploratory=true"
+                );
+            } else {
+                assert!(*exploratory, "unheard artist upstream release should stay exploratory=true");
+            }
+        }
+    }
+}
+
+#[test]
+fn smooth_era_kernel_bridges_decade_boundaries_and_stratified_seeds_cover_clusters() {
+    assert!(era_kernel(1999, 2000) > 0.99);
+    assert!(era_kernel(2000, 2008) > 0.55 && era_kernel(2000, 2008) < 0.65);
+    assert!(era_kernel(1960, 2020) < 0.01);
+
+    // Eclectic library: 10 Jazz tracks + 10 Electronic tracks + 10 Classical tracks.
+    let mut specs: Vec<Spec> = Vec::new();
+    for i in 0..10usize {
+        specs.push((i, "Jazz", "Jazz", "LJ", 1965, 240, true));
+    }
+    for i in 10..20usize {
+        specs.push((i, "Techno", "Electronic", "LE", 2020, 240, true));
+    }
+    for i in 20..30usize {
+        specs.push((i, "Classical", "Classical", "LC", 1980, 240, true));
+    }
+    let cat = hand_catalog(&specs);
+    let history: Vec<PlayEvent> = (0..30)
+        .map(|i| ev(i, 3_600, true, false, PlaySource::Library))
+        .collect();
+    let recently: HashSet<usize> = [0, 1, 2].into_iter().collect();
+    let seeds = stratified_seed_order(
+        &cat,
+        &history,
+        &LibrarySignals::default(),
+        &recently,
+        None,
+        variety_seed(7, 20_000, 10),
+    );
+    assert_eq!(seeds.len(), 30);
+    let top3_genres: HashSet<&str> = seeds[..3]
+        .iter()
+        .map(|&t| cat.tracks[t].parent_genre.as_str())
+        .collect();
+    assert_eq!(
+        top3_genres.len(),
+        3,
+        "stratified_seed_order top 3 must cover all 3 clusters, got {top3_genres:?}"
+    );
+}
+
+#[test]
+fn stretch_prefers_adjacent_bridges_over_disconnected_candidates() {
+    let cat = hand_catalog(&[
+        (0, "Post-Rock", "Rock", "Constellation", 2002, 300, true), // 0 played
+        (1, "Pop", "Pop", "Universal Music UK", 2024, 180, false),  // 1 disconnected chart pop
+        (2, "Ambient", "Electronic", "Constellation", 2004, 300, false), // 2 unheard artist, adjacent niche-label + band bridge!
+    ]);
+    let history = vec![ev(0, 3_600, true, false, PlaySource::Library)];
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "catalog-a",
+        SignalContribution {
+            provider: "catalog-a".into(),
+            labels: vec![LabelMetadata {
+                label_key: "Constellation".into(),
+                total_releases: Some(40),
+                parent_group: None,
+                is_conglomerate: None,
+            }],
+            credits: vec![
+                CreditLink {
+                    target: EntityTarget::Artist { id: 0 },
+                    person_name: "Efrim Menuck".into(),
+                    role: CreditRole::BandMember,
+                    via_artist_name: Some("Artist 0".into()),
+                },
+                CreditLink {
+                    target: EntityTarget::Artist { id: 2 },
+                    person_name: "Efrim Menuck".into(),
+                    role: CreditRole::BandMember,
+                    via_artist_name: None,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            exploration_share: 1.0,
+            flow: 0.0,
+            ..Tuning::default()
+        },
+    )
+    .with_signals(signals);
+    let out = rec.suggest_skipping(&cat, &profile, &history, 1, &empty_skip(), &empty_dismissed());
+    assert_eq!(
+        out[0].track_id, 2,
+        "stretch must prefer adjacent bridge (2) over disconnected pop (1), got {out:?}"
+    );
+}
+
+#[test]
+fn album_known_artist_cap_impression_fatigue_and_editorial_band_reasons() {
+    // 1 played artist (0) with 6 upstream albums + 6 unheard artists (1..=6) with 1 upstream album each.
+    let mut specs: Vec<Spec> = vec![(0, "Jazz", "Jazz", "L0", 2005, 240, true)];
+    for _ in 0..6 {
+        specs.push((0, "Jazz", "Jazz", "L0", 2005, 240, false));
+    }
+    for i in 1..=6usize {
+        specs.push((i, "Jazz", "Jazz", "L1", 2005, 240, false));
+    }
+    let cat = hand_catalog(&specs);
+    let history = vec![ev(0, 3_600, true, false, PlaySource::Library)];
+
+    let mut signals = SignalStore::new();
+    signals.set_provider(
+        "editorial-provider",
+        SignalContribution {
+            provider: "editorial-provider".into(),
+            provenance: vec![crate::signals::CandidateProvenance {
+                target: EntityTarget::Album { id: 7 }, // artist 1
+                channel: "editorial".into(),
+                editorial_shelf: Some("Press Awards".into()),
+            }],
+            credits: vec![
+                CreditLink {
+                    target: EntityTarget::Artist { id: 0 },
+                    person_name: "Alice Coltrane".into(),
+                    role: CreditRole::Founder,
+                    via_artist_name: Some("Artist 0".into()),
+                },
+                CreditLink {
+                    target: EntityTarget::Artist { id: 2 },
+                    person_name: "Alice Coltrane".into(),
+                    role: CreditRole::BandMember,
+                    via_artist_name: None,
+                },
+            ],
+            ..Default::default()
+        },
+    );
+
+    let profile =
+        TasteProfile::build_with_signals(&cat, &history, None, &LibrarySignals::default(), &signals);
+    let rec = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            max_albums_per_artist: 4,
+            exploration_share: 0.0,
+            ..Tuning::default()
+        },
+    )
+    .with_signals(signals);
+    let albums = rec.suggest_albums(&cat, &profile, &history, 6, &empty_dismissed());
+    assert_eq!(albums.len(), 6);
+    let known = albums
+        .iter()
+        .filter(|a| cat.albums[a.album_id].artist_id == 0)
+        .count();
+    assert!(
+        known <= 1,
+        "album shelf known_artist_share (floor(6*0.25)=1) must cap known artists: got {known}"
+    );
+    let ed = albums.iter().find(|a| a.album_id == 7).unwrap();
+    assert!(
+        ed.reasons
+            .iter()
+            .any(|r| matches!(r, Reason::EditorialPick { shelf, .. } if shelf == "Press Awards")),
+        "editorial provenance must produce EditorialPick: {:?}",
+        ed.reasons
+    );
+    let band = albums
+        .iter()
+        .find(|a| cat.albums[a.album_id].artist_id == 2)
+        .unwrap();
+    assert!(
+        band.reasons
+            .iter()
+            .any(|r| matches!(r, Reason::BandConnection { member, .. } if member == "Alice Coltrane")),
+        "band member credit must produce BandConnection: {:?}",
+        band.reasons
+    );
+
+    // Impression fatigue: showing album 8 just now (age 10s) penalizes it below an unshown identical album (9).
+    let mut imp = Impressions::default();
+    imp.album_last_shown_age_s.insert(8, 10);
+    let rec_imp = Recommender::with_tuning(
+        &cat,
+        Tuning {
+            exploration_share: 0.0,
+            diversity_weight: 0.0,
+            ..Tuning::default()
+        },
+    )
+    .with_impressions(imp);
+    let with_imp = rec_imp.suggest_albums(&cat, &profile, &history, 12, &empty_dismissed());
+    let s8 = with_imp.iter().find(|a| a.album_id == 8).unwrap().score;
+    let s9 = with_imp.iter().find(|a| a.album_id == 9).unwrap().score;
+    assert!(
+        s9 > s8 + 0.30,
+        "just-shown album (8: {s8}) must suffer impression fatigue below unshown twin (9: {s9})"
+    );
+}
+
+

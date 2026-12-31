@@ -2574,6 +2574,122 @@
    "unit": "× the per-artist ceiling",
    "estimated": true,
    "note": "resonance_taste::UPSTREAM_OVERFLOW_PER_ARTIST — before a track or album batch falls back on the account's library, music it does not hold may fill up to 3 × max_per_artist (max_albums_per_artist) per artist (engine_tests::qobuz_fills_the_batch_before_the_library). The report of 2026-12-20 (\"de suggesties komen nog steeds voor 80% uit m'n bestaande library\")."
+  },
+  {
+   "name": "known-artist cap on discovery shelves",
+   "group": "recommendations",
+   "value": 0.25,
+   "unit": "share of batch",
+   "estimated": true,
+   "note": "resonance_taste::KNOWN_ARTIST_SHARE (and Tuning::known_artist_share / android KNOWN_ARTIST_SHARE) — at most 25% of a discovery batch may come from already-known artists (ensuring ≥75% brand-new artists when candidates exist), lifted only when new artists are scarce; MECHANICS.md §74."
+  },
+  {
+   "name": "score saturation half-point",
+   "group": "recommendations",
+   "value": 0.25,
+   "estimated": true,
+   "note": "resonance_taste::SCORE_SATURATION_K — x / (x + k) bounds each positive taste axis into [0, 1) so unbounded L2 × local-IDF can no longer swamp other dimensions; MECHANICS.md §74."
+  },
+  {
+   "name": "era Gaussian kernel width",
+   "group": "recommendations",
+   "value": 8,
+   "unit": "years",
+   "estimated": true,
+   "note": "resonance_taste::ERA_SIGMA_YEARS — smooth Gaussian era kernel exp(-Δy² / (2·8²)) replacing hard decade boundaries (1999 vs 2000 now scores 0.992 instead of 0); MECHANICS.md §74."
+  },
+  {
+   "name": "known-artist familiarity cap",
+   "group": "recommendations",
+   "value": 0.12,
+   "unit": "score",
+   "estimated": true,
+   "note": "resonance_taste::ARTIST_FAMILIARITY_CAP — upper bound on the positive score bonus for already-known artists so known artists cannot swamp brand-new discoveries; MECHANICS.md §74."
+  },
+  {
+   "name": "novelty for an unheard artist",
+   "group": "recommendations",
+   "value": 1.0,
+   "estimated": true,
+   "note": "resonance_taste::NOVELTY_UNHEARD_ARTIST — decoupled novelty for brand-new artists (never collapsed by dominant genre affinity); MECHANICS.md §74."
+  },
+  {
+   "name": "novelty for an unplayed upstream track by a known artist",
+   "group": "recommendations",
+   "value": 0.4,
+   "estimated": true,
+   "note": "resonance_taste::NOVELTY_KNOWN_ARTIST_UNPLAYED — decoupled novelty for unplayed discovery candidates by already-known artists; MECHANICS.md §74."
+  },
+  {
+   "name": "novelty for an unplayed library track by a known artist",
+   "group": "recommendations",
+   "value": 0.85,
+   "estimated": true,
+   "note": "resonance_taste::NOVELTY_LIBRARY_KNOWN_ARTIST_UNPLAYED — gentler novelty factor for unplayed tracks inside the listener's own library by artists they play; MECHANICS.md §74."
+  },
+  {
+   "name": "multi-axis scoring weights",
+   "group": "recommendations",
+   "value": "niche_label 0.26, co_listen 0.22, genre 0.20, tags 0.20, credits 0.18, era 0.10, parent_genre 0.08",
+   "estimated": true,
+   "note": "resonance_taste::WEIGHT_NICHE_LABEL / WEIGHT_CO_LISTEN / WEIGHT_GENRE / WEIGHT_TAGS / WEIGHT_CREDITS / WEIGHT_ERA / WEIGHT_PARENT_GENRE — bounded [0, 1] per-axis weights; MECHANICS.md §74."
+  },
+  {
+   "name": "conglomerate label dampening factor",
+   "group": "recommendations",
+   "value": 0.25,
+   "estimated": true,
+   "note": "resonance_taste::CONGLOMERATE_DAMPING — multiplies label_specificity for major conglomerates, regional major imprints, and bulk distributors; MECHANICS.md §74."
+  },
+  {
+   "name": "label specificity release pivot",
+   "group": "recommendations",
+   "value": 30,
+   "unit": "releases",
+   "estimated": true,
+   "note": "resonance_taste::LABEL_SPECIFICITY_PIVOT — 1 / (1 + ln(1 + albums_count / 30)), with priors DEFAULT_LABEL_RELEASES = 150 and DEFAULT_CONGLOMERATE_RELEASES = 5000 when a provider omits total_releases; MECHANICS.md §74."
+  },
+  {
+   "name": "multi-seed and multi-provider similarity multipliers",
+   "group": "recommendations",
+   "value": "+0.35 per extra seed (cap 3), +0.30 per extra provider (cap 2)",
+   "estimated": true,
+   "note": "resonance_taste::MULTI_SEED_BONUS_PER_SEED and MULTI_PROVIDER_BONUS_PER_PROVIDER — boosts candidates triangulated by ≥2 independent listener seeds or corroborated across ≥2 independent providers; MECHANICS.md §74."
+  },
+  {
+   "name": "taste cluster rotation",
+   "group": "recommendations",
+   "value": "up to 5 clusters, +0.12 spotlight bonus",
+   "estimated": true,
+   "note": "resonance_taste::MAX_TASTE_CLUSTERS = 5 and CLUSTER_SPOTLIGHT_BONUS = 0.12 — gently rotates cluster emphasis per variety_seed (0 when unseeded); MECHANICS.md §74."
+  },
+  {
+   "name": "content-similarity MMR weights",
+   "group": "recommendations",
+   "value": "artist 0.35, label 0.20, genre 0.15, tags 0.15, parent 0.05, era 0.05, source 0.05",
+   "estimated": true,
+   "note": "resonance_taste::MMR_SIM_ARTIST / MMR_SIM_LABEL / MMR_SIM_GENRE / MMR_SIM_TAGS / MMR_SIM_PARENT / MMR_SIM_ERA / MMR_SIM_SOURCE — pairwise content similarity replacing Vec5::cosine across all MMR and backfill passes, plus MAX_LABEL_SHARE = 0.25 per-label cap; MECHANICS.md §74."
+  },
+  {
+   "name": "impression fatigue decay and retention",
+   "group": "recommendations",
+   "value": "penalty 0.45 (artist share 0.45), 5-day e-fold, 14-day / 2000-entry cap",
+   "estimated": true,
+   "note": "resonance_taste::SHOWN_RECENTLY_PENALTY = 0.45, SHOWN_ARTIST_PENALTY_SHARE = 0.45, IMPRESSION_DECAY_DAYS = 5, IMPRESSIONS_MAX_AGE_S = 1209600, IMPRESSIONS_CAP = 2000; MECHANICS.md §74."
+  },
+  {
+   "name": "library signals weights",
+   "group": "recommendations",
+   "value": "expanded album boost 0.35, playlist weight 0.25",
+   "estimated": true,
+   "note": "resonance_taste::LIBRARY_EXPANDED_ALBUM_BOOST = 0.35 (unexpanded saved albums and followed artists receive 1.0 × seed_weight) and LIBRARY_PLAYLIST_WEIGHT = 0.25; MECHANICS.md §74."
+  },
+  {
+   "name": "stratified seed recently-seeded damping",
+   "group": "recommendations",
+   "value": 0.1,
+   "estimated": true,
+   "note": "resonance_taste::variety::RECENTLY_SEEDED_DAMPING — demotes tracks used in recent upstream pulls during stratified_seed_order so pulls rotate across taste clusters; MECHANICS.md §74."
   }
  ]
 }

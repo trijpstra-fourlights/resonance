@@ -223,6 +223,7 @@ from the engine's own `constants()`:
 | `albumLevelNewDiscoveries` | true | `shelfEntries` offers a new discovery as its whole release |
 | `libraryShare` | 0.25 | the most of a batch (and of the album shelf) the account already holds; lifted only when the catalogue has too little else |
 | `flow` | 0.60 | how much the batch's order follows smooth transitions (genre, era, label, length) against the score rank; 0 keeps the score order |
+| `knownArtistShare` | 0.25 | maximum share of already-known artists on discovery shelves (ensuring ≥75% brand-new artists when candidates exist); lifted only when the pool has too few new artists |
 
 `RatingSettings` defaults: a 7-day rolling window and a 7-day launch decay, at
 most 5 launches and 30 plays, and the weights 4 (recency), 2 (launches) and
@@ -376,6 +377,59 @@ its track ids and the track to start playing (`firstTrackQobuzId`).
 The same code is compiled and run by `QuickStartTest` in this module, so this
 section cannot drift from the API.
 
+## 6a. Pluggable external signals, library signals & zero-overlap rotation
+
+The engine is **100% provider-agnostic**: it knows nothing about Qobuz,
+MusicBrainz, ListenBrainz, Last.fm, Discogs, or your own backend. Any data
+source can attach structured signals keyed by an opaque `provider` string via
+`SignalContribution`:
+
+- `LabelMetadata`: catalog size (`totalReleases`), `parentGroup`, and optional
+  `isConglomerate` flag — drives conglomerate-dampened niche-label discovery.
+- `EntityTags`: weighted folksonomy tags, subgenres, or moods attached to a
+  track, album, or artist (`EntityTarget`).
+- `CreditLink`: producer, engineer, composer, band-member, founder, or
+  collaborator links (`CreditRole`).
+- `SimilarityEdge`: directed co-listen / similar-artist / related-graph edges
+  from a seed entity to a candidate (`SimilarityKind`). Endorsements from
+  multiple independent seeds or multiple independent providers receive
+  triangulation and corroboration multipliers.
+- `CandidateProvenance`: which provider and channel surfaced a candidate (plus
+  optional `editorialShelf`), used for source diversity in MMR and editorial
+  explanations.
+
+```kotlin
+engine.setSignals("my-graph", SignalContribution(
+    provider = "my-graph",
+    labels = listOf(LabelMetadata(labelKey = "Warp Records", totalReleases = 420)),
+    entityTags = listOf(EntityTags(EntityTarget.Artist(artistId), listOf(WeightedTag("idm", 1f)))),
+    credits = listOf(CreditLink(EntityTarget.Artist(artistId), "Producer Name", CreditRole.Producer)),
+    similarityEdges = listOf(SimilarityEdge(EntityTarget.Artist(seedId), EntityTarget.Artist(candId), 0.85f, SimilarityKind.CoListen)),
+    provenance = listOf(CandidateProvenance(EntityTarget.Album(albumId), channel = "editorial", editorialShelf = "Press Awards"))
+))
+
+// Retract one provider cleanly (e.g. when a Settings toggle turns it off):
+engine.removeSignals("my-graph")
+engine.clearSignals()
+```
+
+Additional pure inputs on `Engine`:
+
+- `engine.setLibrarySignals(LibrarySignals(savedAlbumIds, followedArtistIds, playlistTrackCounts))`
+  so unexpanded saved albums (0 loaded tracks), followed artists, and playlist
+  membership shape the taste profile.
+- `engine.setImpressions(Impressions(tracks, albums, artists))` — recently-shown
+  ages in seconds (5-day exponential fatigue decay, capped at 2,000 entries /
+  14-day retention).
+- `engine.suggestExcluding(history, n, skip, dismissed, excludeTracks)`,
+  `engine.suggestAlbumsExcluding(history, n, dismissed, excludeAlbums)`, and
+  `engine.shelfEntriesExcluding(history, n, skip, dismissed, excludeTracks, excludeAlbums)`
+  for 0%-overlap rotation against the previous batch (gracefully backfilling
+  only if the remaining pool is smaller than `n`).
+- `engine.stratifiedSeeds(history, recentlySeeded, seed)` to pick upstream
+  pull seeds stratified across taste clusters while demoting recently-seeded
+  tracks.
+
 ## 7. Lifecycle and threading
 
 - **Call off the main thread.** Every call is synchronous. Calls on one `Engine`
@@ -434,6 +488,30 @@ fun reasonText(reason: Reason): String = when (reason) {
     Reason.LessLikeWavedAway -> "less like the release you waved away"
     Reason.StretchFromQobuzRelease -> "new to you — a whole release picked from a Qobuz record like the ones you play"
     Reason.WholeReleaseOfTrack -> "new to you — the whole release this track came from"
+    is Reason.NicheLabel -> reason.releasesCount?.let {
+        "small label ${reason.label} ($it releases) matching your taste"
+    } ?: "independent label ${reason.label} matching your taste"
+    is Reason.SharedCollaborator -> if (reason.viaArtist.isBlank()) {
+        "${reason.role} ${reason.name}"
+    } else {
+        "${reason.role} ${reason.name} (from ${reason.viaArtist})"
+    }
+    is Reason.BandConnection -> if (reason.viaArtist.isBlank()) {
+        "band connection via ${reason.member}"
+    } else {
+        "${reason.member} (from ${reason.viaArtist})"
+    }
+    is Reason.CoListenedWith -> {
+        val names = reason.viaArtists.joinToString(", ")
+        if (reason.provider.isBlank()) "co-listened with $names"
+        else "co-listened with $names (${reason.provider})"
+    }
+    is Reason.TagMatch -> "matching tags: ${reason.tags.joinToString(", ")}"
+    is Reason.EditorialPick -> {
+        val g = if (reason.genre.isBlank()) "" else " (${reason.genre})"
+        if (reason.provider.isBlank()) "${reason.shelf}$g"
+        else "${reason.shelf}$g · ${reason.provider}"
+    }
 }
 ```
 

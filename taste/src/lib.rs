@@ -15,6 +15,7 @@
 pub mod engine;
 pub mod model;
 pub mod reasons;
+pub mod signals;
 pub mod variety;
 
 #[cfg(test)]
@@ -25,4 +26,16 @@ mod test_support;
 pub use engine::*;
 pub use model::{Album, Artist, Catalog, Catalogue, Track};
 pub use reasons::Reason;
-pub use variety::{day_part, upstream_seed_order, variety_jitter, variety_seed, VARIETY_JITTER};
+pub use signals::{
+    is_conglomerate_name, label_specificity, label_specificity_from, CandidateProvenance,
+    CreditLink, CreditRole, EntityTags, EntityTarget, Impressions, LabelMetadata, LibrarySignals,
+    SignalContribution, SignalStore, SimilarityEdge, SimilarityKind, WeightedTag,
+    CONGLOMERATE_DAMPING, DEFAULT_CONGLOMERATE_RELEASES, DEFAULT_LABEL_RELEASES,
+    IMPRESSIONS_CAP, IMPRESSIONS_MAX_AGE_S, IMPRESSION_DECAY_DAYS, LABEL_SPECIFICITY_PIVOT,
+    LIBRARY_EXPANDED_ALBUM_BOOST, LIBRARY_PLAYLIST_WEIGHT, SHOWN_ARTIST_PENALTY_SHARE,
+    SHOWN_RECENTLY_PENALTY,
+};
+pub use variety::{
+    day_part, stratified_seed_order, upstream_seed_order, variety_jitter, variety_seed,
+    VARIETY_JITTER,
+};

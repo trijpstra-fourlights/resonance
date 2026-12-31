@@ -128,6 +128,7 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
             // own `taste::Tuning` names
             .put("library_share", t.libraryShare.toDouble())
             .put("flow", t.flow.toDouble())
+            .put("known_artist_share", t.knownArtistShare.toDouble())
 
         /** The desktop build's own field names are used throughout, so a file
          *  written by either copy reads into the other. Anything missing keeps
@@ -158,7 +159,8 @@ class SettingsStore(private val prefs: android.content.SharedPreferences) {
                 ),
                 // a file written before 2026-12-14 has neither: the defaults
                 libraryShare = f("library_share", d.libraryShare).coerceIn(0f, 1f),
-                flow = f("flow", d.flow).coerceIn(0f, 1f)
+                flow = f("flow", d.flow).coerceIn(0f, 1f),
+                knownArtistShare = f("known_artist_share", d.knownArtistShare).coerceIn(0f, 1f)
             )
         }
 

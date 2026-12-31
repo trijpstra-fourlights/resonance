@@ -115,6 +115,32 @@ pub fn local_hour(unix_s: u64) -> Option<u8> {
     None
 }
 
+/// The local day number (days since the Unix epoch, in local time) at `unix_s`,
+/// matching Android's `localDayOf` so `variety_seed` stays aligned with
+/// `local_hour` instead of mixing UTC day with local hour. In a `--fixture`
+/// run returns the UTC day so screenshots stay timezone-independent.
+#[cfg(unix)]
+pub fn local_day(unix_s: u64) -> u64 {
+    if crate::fixture::now_unix().is_some() {
+        return unix_s / 86_400;
+    }
+    let Ok(t) = libc::time_t::try_from(unix_s) else {
+        return unix_s / 86_400;
+    };
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&t, &mut tm).is_null() };
+    if !ok {
+        return unix_s / 86_400;
+    }
+    let shifted = (unix_s as i128) + (tm.tm_gmtoff as i128);
+    shifted.div_euclid(86_400).max(0) as u64
+}
+
+#[cfg(not(unix))]
+pub fn local_day(unix_s: u64) -> u64 {
+    unix_s / 86_400
+}
+
 /// `<data>/resonance/plays-<user>.jsonl` — the play-history folder for this
 /// platform (see `paths`).
 pub fn path(user_id: &str) -> PathBuf {

@@ -25,7 +25,11 @@
 //! at what hour they were played, so each pull asks about a different slice of
 //! the person's listening — leaning on what they play at this time of day.
 
+use std::collections::HashSet;
+
 use crate::engine::{time_of_day_factor, PlayEvent, LAUNCH_DECAY_DAYS};
+use crate::model::Catalogue;
+use crate::signals::LibrarySignals;
 
 /// How far the variety seed may move a candidate's score, either way. Designed
 /// for this rebuild (2026-12-20): the taste terms of a score sit between 0 and
@@ -92,13 +96,18 @@ pub fn upstream_seed_order(history: &[PlayEvent], now_hour: Option<u8>, seed: u6
     let decay = (LAUNCH_DECAY_DAYS * 86_400) as f64;
     let mut weight: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
     for e in history.iter().filter(|e| !e.skipped) {
-        let recency = (-(e.age_s as f64) / decay).exp().max(1e-6);
         let tod = match (e.local_hour, now_hour) {
             (Some(h), Some(n)) => time_of_day_factor(h, n) as f64,
             _ => 1.0,
         };
-        let kind = if e.is_library_seed() { UPSTREAM_SEED_LIBRARY_WEIGHT } else { 1.0 };
-        *weight.entry(e.track_id).or_insert(0.0) += recency * tod * kind;
+        let w = if e.is_library_seed() {
+            // Library seeds represent saved ownership, not a decaying play.
+            UPSTREAM_SEED_LIBRARY_WEIGHT * tod
+        } else {
+            let recency = (-(e.age_s as f64) / decay).exp().max(1e-6);
+            recency * tod
+        };
+        *weight.entry(e.track_id).or_insert(0.0) += w;
     }
     let mut keyed: Vec<(f64, usize)> = weight
         .into_iter()
@@ -114,6 +123,139 @@ pub fn upstream_seed_order(history: &[PlayEvent], now_hour: Option<u8>, seed: u6
         .collect();
     keyed.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     keyed.into_iter().map(|(_, t)| t).collect()
+}
+
+/// Multiplier applied to tracks in `recently_seeded` by [`stratified_seed_order`]
+/// so consecutive upstream pulls rotate through untapped seeds.
+pub const RECENTLY_SEEDED_DAMPING: f64 = 0.10;
+
+/// Stratified upstream seed selection across taste clusters, incorporating
+/// [`LibrarySignals`] (saved albums and playlist membership) and demoting
+/// `recently_seeded` tracks so consecutive upstream pulls explore untapped
+/// facets of an eclectic library.
+pub fn stratified_seed_order(
+    cat: &impl Catalogue,
+    history: &[PlayEvent],
+    library_signals: &LibrarySignals,
+    recently_seeded: &HashSet<usize>,
+    now_hour: Option<u8>,
+    seed: u64,
+) -> Vec<usize> {
+    let tracks = cat.tracks();
+    let albums = cat.albums();
+    let decay = (LAUNCH_DECAY_DAYS * 86_400) as f64;
+    let mut weight: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
+
+    for e in history.iter().filter(|e| !e.skipped && e.track_id < tracks.len()) {
+        let tod = match (e.local_hour, now_hour) {
+            (Some(h), Some(n)) => time_of_day_factor(h, n) as f64,
+            _ => 1.0,
+        };
+        let w = if e.is_library_seed() {
+            UPSTREAM_SEED_LIBRARY_WEIGHT * tod
+        } else {
+            let recency = (-(e.age_s as f64) / decay).exp().max(1e-6);
+            recency * tod
+        };
+        *weight.entry(e.track_id).or_insert(0.0) += w;
+    }
+
+    // Saved albums that carry loaded tracks also seed upstream pulls.
+    for &aid in &library_signals.saved_album_ids {
+        let Some(al) = albums.get(aid) else {
+            continue;
+        };
+        for &tid in &al.track_ids {
+            if tid < tracks.len() {
+                *weight.entry(tid).or_insert(0.0) += UPSTREAM_SEED_LIBRARY_WEIGHT * 0.5;
+            }
+        }
+    }
+
+    // Playlist membership gently boosts seed weight.
+    for &(tid, count) in &library_signals.playlist_track_counts {
+        if count > 0 && tid < tracks.len() {
+            *weight.entry(tid).or_insert(0.0) +=
+                UPSTREAM_SEED_LIBRARY_WEIGHT * 0.35 * (1.0 + (count as f64).ln());
+        }
+    }
+
+    // Demote tracks used in recent upstream pulls so pulls rotate across the library.
+    for (&tid, w) in weight.iter_mut() {
+        if recently_seeded.contains(&tid) {
+            *w *= RECENTLY_SEEDED_DAMPING;
+        }
+    }
+
+    // Partition candidate seeds into genre/parent-genre clusters.
+    let mut clusters: std::collections::BTreeMap<String, Vec<(f64, usize)>> =
+        std::collections::BTreeMap::new();
+    let mut cluster_mass: std::collections::BTreeMap<String, f64> =
+        std::collections::BTreeMap::new();
+
+    for (tid, w) in weight {
+        let tr = &tracks[tid];
+        let ckey = if !tr.parent_genre.is_empty() && tr.parent_genre != crate::engine::NO_GENRE {
+            tr.parent_genre.to_ascii_lowercase()
+        } else if !tr.genre.is_empty() && tr.genre != crate::engine::NO_GENRE {
+            tr.genre.to_ascii_lowercase()
+        } else {
+            String::from("_other")
+        };
+        *cluster_mass.entry(ckey.clone()).or_insert(0.0) += w;
+        let k = if seed == 0 {
+            w
+        } else {
+            unit(seed, tid as u64).max(f64::MIN_POSITIVE).ln() / w.max(1e-12)
+        };
+        clusters.entry(ckey).or_default().push((k, tid));
+    }
+
+    for list in clusters.values_mut() {
+        list.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    }
+
+    // Order clusters by total weight (or seeded weighted order when seed != 0).
+    let mut cluster_order: Vec<(f64, String)> = cluster_mass
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (k, mass))| {
+            let order_key = if seed == 0 {
+                mass
+            } else {
+                unit(seed ^ 0x517C_C1B7_2722_0A95, idx as u64)
+                    .max(f64::MIN_POSITIVE)
+                    .ln()
+                    / mass.max(1e-12)
+            };
+            (order_key, k)
+        })
+        .collect();
+    cluster_order.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    // Round-robin across clusters so top seeds represent every taste facet.
+    let mut queues: Vec<std::collections::VecDeque<usize>> = cluster_order
+        .into_iter()
+        .filter_map(|(_, k)| {
+            clusters
+                .remove(&k)
+                .map(|v| v.into_iter().map(|(_, t)| t).collect())
+        })
+        .collect();
+    let mut out = Vec::new();
+    loop {
+        let mut progressed = false;
+        for q in &mut queues {
+            if let Some(tid) = q.pop_front() {
+                out.push(tid);
+                progressed = true;
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
